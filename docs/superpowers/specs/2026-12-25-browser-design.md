@@ -22,6 +22,8 @@ Extensions, phone or Mac versions, sync, accounts, saved passwords.
 1. **WebView2 (picked by the user).** Microsoft updates the engine; SmartScreen is included; small download. Windows only.
 2. **Electron.** Could also run on Mac, but every engine fix needs our own release, there is no built-in scam-site filter, and the download is bigger.
 
+**Language: Rust (picked by the user, 2026-12-25).** The first safety rules and storage were written in C#; they are rewritten in Rust with the same tests.
+
 ## Interface
 - One slim toolbar: back, forward, centered address bar with connection indicator, reload, downloads, new tab.
 - Tab row below it, hidden when only one tab is open. Tabs open, close, reorder and reopen; normal tabs return after restart.
@@ -47,6 +49,6 @@ Extensions, phone or Mac versions, sync, accounts, saved passwords.
 Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 
 ## Left to the builder (builder's calls)
-- C# with WPF, local storage format, installer tool, project layout.
+- Local storage format, installer tool, project layout, how the toolbar is drawn.
 - Default search engine: DuckDuckGo, changeable in settings.
 - Working name until the user picks one: "Browser".
