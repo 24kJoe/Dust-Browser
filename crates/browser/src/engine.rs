@@ -1,0 +1,410 @@
+//! Everything that sets up WebView2. A view that cannot be locked down is not used.
+
+use crate::events::*;
+use crate::shortcuts::shortcut;
+use browser_core::{Url, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}};
+use std::{cell::RefCell, path::Path, rc::Rc, sync::mpsc};
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
+use windows::Win32::{
+    Foundation::{E_POINTER, HWND},
+    UI::{Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT}, Shell::SHCreateMemStream},
+};
+use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
+
+/// ".invalid" is reserved and never exists on the internet; we answer every request to it ourselves.
+const UI_ORIGIN: &str = "https://browser-ui.invalid/";
+const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; \
+    form-action 'none'; base-uri 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Profile {
+    Interface,
+    Normal,
+    Private,
+}
+
+/// Reads one of the engine's text values.
+pub fn text(read: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
+    let mut value = PWSTR::null();
+    if read(&mut value).is_ok() { take_pwstr(value) } else { String::new() }
+}
+
+/// Reads one of the engine's yes/no values.
+pub fn flag(read: impl FnOnce(*mut BOOL) -> Result<()>) -> bool {
+    let mut value = BOOL(0);
+    read(&mut value).is_ok() && value.as_bool()
+}
+
+fn get<T: Default>(read: impl FnOnce(*mut T) -> Result<()>) -> T {
+    let mut value = T::default();
+    let _ = read(&mut value);
+    value
+}
+
+pub fn create_environment(data_dir: &Path) -> webview2_com::Result<ICoreWebView2Environment> {
+    let options = CoreWebView2EnvironmentOptions::default();
+    unsafe {
+        options.set_allow_single_sign_on_using_os_primary_account(false);
+        options.set_enable_tracking_prevention(true);
+        options.set_are_browser_extensions_enabled(false);
+        // Crash reports stay on this computer.
+        options.set_is_custom_crash_reporting_enabled(true);
+    }
+    let options: ICoreWebView2EnvironmentOptions = options.into();
+    let folder = HSTRING::from(data_dir.join("Engine").as_os_str());
+    let (tx, rx) = mpsc::channel();
+    CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
+        Box::new(move |handler| unsafe {
+            CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &folder, &options, &handler)
+                .map_err(webview2_com::Error::WindowsError)
+        }),
+        Box::new(move |error, environment| {
+            error?;
+            let _ = tx.send(environment.ok_or_else(|| windows::core::Error::from(E_POINTER)));
+            Ok(())
+        }),
+    )?;
+    Ok(rx.recv().map_err(|_| webview2_com::Error::SendError)??)
+}
+
+pub fn create_view(
+    environment: &ICoreWebView2Environment, parent: HWND, profile: Profile,
+    done: impl Fn(Result<ICoreWebView2Controller>) + 'static,
+) -> Result<()> {
+    unsafe {
+        let environment: ICoreWebView2Environment10 = environment.cast()?;
+        let options = environment.CreateCoreWebView2ControllerOptions()?;
+        options.SetProfileName(match profile {
+            Profile::Interface => w!("Interface"),
+            Profile::Normal => w!("Browsing"),
+            Profile::Private => w!("Private"),
+        })?;
+        options.SetIsInPrivateModeEnabled(profile != Profile::Normal)?;
+        environment.CreateCoreWebView2ControllerWithOptions(
+            parent,
+            &options,
+            &CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |error, controller| {
+                done(error.and_then(|()| controller.ok_or_else(|| E_POINTER.into())));
+                Ok(())
+            })),
+        )
+    }
+}
+
+fn add_shortcuts(controller: &ICoreWebView2Controller, window: WindowId) -> Result<()> {
+    unsafe {
+        controller.add_AcceleratorKeyPressed(
+            &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let kind = get(|v| args.KeyEventKind(v));
+                if kind != COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN && kind != COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN {
+                    return Ok(());
+                }
+                let held = |key: u16| GetKeyState(key.into()) < 0;
+                if let Some(found) = shortcut(get(|v| args.VirtualKey(v)), held(VK_CONTROL.0), held(VK_SHIFT.0), held(VK_MENU.0)) {
+                    args.SetHandled(true)?;
+                    post(Event::Shortcut(window, found));
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )
+    }
+}
+
+fn block_all_permissions(core: &ICoreWebView2) -> Result<()> {
+    unsafe {
+        core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(|_, args| {
+                args.map_or(Ok(()), |a| a.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY))
+            })),
+            &mut 0,
+        )
+    }
+}
+
+/// Our own interface: built-in files only, and the only view allowed to talk to the program.
+pub fn setup_interface(
+    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, window: WindowId,
+) -> Result<ICoreWebView2> {
+    unsafe {
+        let core = controller.CoreWebView2()?;
+        let settings: ICoreWebView2Settings9 = core.Settings()?.cast()?;
+        settings.SetAreHostObjectsAllowed(false)?;
+        settings.SetAreDevToolsEnabled(false)?;
+        settings.SetIsStatusBarEnabled(false)?;
+        settings.SetIsZoomControlEnabled(false)?;
+        settings.SetIsPinchZoomEnabled(false)?;
+        settings.SetIsSwipeNavigationEnabled(false)?;
+        settings.SetAreBrowserAcceleratorKeysEnabled(false)?;
+        settings.SetIsPasswordAutosaveEnabled(false)?;
+        settings.SetIsGeneralAutofillEnabled(false)?;
+        settings.SetIsNonClientRegionSupportEnabled(true)?;
+        block_all_permissions(&core)?;
+
+        core.AddWebResourceRequestedFilter(w!("*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_ALL)?;
+        let environment = environment.clone();
+        core.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let request = args.Request()?;
+                let uri = text(|v| request.Uri(v));
+                let file: Option<(&str, &str)> = match uri.strip_prefix(UI_ORIGIN) {
+                    Some("") => Some((include_str!("../ui/index.html"), "text/html")),
+                    Some("ui.css") => Some((include_str!("../ui/ui.css"), "text/css")),
+                    Some("ui.js") => Some((include_str!("../ui/ui.js"), "text/javascript")),
+                    _ => None,
+                };
+                let (body, kind) = file.unwrap_or(("", "text/plain"));
+                let (status, reason) = if file.is_some() { (200, w!("OK")) } else { (404, w!("Not Found")) };
+                let headers = HSTRING::from(format!("Content-Type: {kind}; charset=utf-8\r\n{UI_HEADERS}"));
+                let stream = SHCreateMemStream(Some(body.as_bytes()));
+                args.SetResponse(&environment.CreateWebResourceResponse(stream.as_ref(), status, reason, &headers)?)
+            })),
+            &mut 0,
+        )?;
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(|_, args| {
+                let Some(args) = args else { return Ok(()) };
+                if text(|v| args.Uri(v)) == UI_ORIGIN { Ok(()) } else { args.SetCancel(true) }
+            })),
+            &mut 0,
+        )?;
+        core.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(|_, args| args.map_or(Ok(()), |a| a.SetHandled(true)))),
+            &mut 0,
+        )?;
+        core.add_WebMessageReceived(
+            &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                if text(|v| args.Source(v)) == UI_ORIGIN
+                    && let Ok(command) = serde_json::from_str(&text(|v| args.WebMessageAsJson(v)))
+                {
+                    post(Event::Ui(window, command));
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let kind = get(|v| args.ProcessFailedKind(v));
+                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                    post(Event::EngineExited);
+                } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                    post(Event::UiCrashed(window));
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        add_shortcuts(controller, window)?;
+        core.Navigate(&HSTRING::from(UI_ORIGIN))?;
+        Ok(core)
+    }
+}
+
+fn permission_name(kind: COREWEBVIEW2_PERMISSION_KIND) -> &'static str {
+    match kind {
+        COREWEBVIEW2_PERMISSION_KIND_CAMERA => "Camera",
+        COREWEBVIEW2_PERMISSION_KIND_MICROPHONE => "Microphone",
+        COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION => "Geolocation",
+        COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => "Notifications",
+        COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => "ClipboardRead",
+        _ => "Other",
+    }
+}
+
+/// A view for websites: every protection on, and no way to reach the program.
+pub fn setup_site(
+    controller: &ICoreWebView2Controller, window: WindowId, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>,
+) -> Result<ICoreWebView2> {
+    unsafe {
+        let core = controller.CoreWebView2()?;
+        let settings: ICoreWebView2Settings9 = core.Settings()?.cast()?;
+        settings.SetAreHostObjectsAllowed(false)?;
+        settings.SetIsWebMessageEnabled(false)?;
+        settings.SetIsReputationCheckingRequired(true)?;
+        settings.SetIsPasswordAutosaveEnabled(false)?;
+        settings.SetIsGeneralAutofillEnabled(false)?;
+        settings.SetIsNonClientRegionSupportEnabled(false)?;
+        let profile: ICoreWebView2Profile6 = core.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
+        profile.SetPreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED)?;
+        profile.SetIsPasswordAutosaveEnabled(false)?;
+        profile.SetIsGeneralAutofillEnabled(false)?;
+
+        core.add_NavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let url = Url::parse(&text(|v| args.Uri(v))).ok();
+                let Some(url) = url else {
+                    post(Event::Started { tab, url: None });
+                    return Ok(());
+                };
+                if matches!(url.scheme(), "file" | "edge" | "chrome" | "chrome-extension" | "devtools" | "view-source") {
+                    return args.SetCancel(true);
+                }
+                match policy.borrow_mut().decide(&url) {
+                    HttpsAction::Allow => post(Event::Started { tab, url: Some(url) }),
+                    HttpsAction::Upgrade => {
+                        args.SetCancel(true)?;
+                        post(Event::Upgrade { tab, url });
+                    }
+                    HttpsAction::Warn => {
+                        args.SetCancel(true)?;
+                        post(Event::Insecure { tab, url });
+                    }
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_NavigationCompleted(
+            &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                post(Event::Finished { tab, ok: flag(|v| args.IsSuccess(v)), status: get(|v| args.WebErrorStatus(v)) });
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_ContentLoading(
+            &ContentLoadingEventHandler::create(Box::new(move |_, args| {
+                post(Event::Loaded { tab, error_page: args.is_some_and(|a| flag(|v| a.IsErrorPage(v))) });
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_SourceChanged(
+            &SourceChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
+        core.add_HistoryChanged(
+            &HistoryChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
+        core.add_DocumentTitleChanged(
+            &DocumentTitleChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
+        core.add_ContainsFullScreenElementChanged(
+            &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })),
+            &mut 0,
+        )?;
+        core.add_WindowCloseRequested(
+            &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| { post(Event::PageClosedItself(tab)); Ok(()) })),
+            &mut 0,
+        )?;
+        core.cast::<ICoreWebView2_14>()?.add_ServerCertificateErrorDetected(
+            &ServerCertificateErrorDetectedEventHandler::create(Box::new(move |_, args| {
+                // Only noted, so the address bar never shows a lock. The engine's own warning stays in charge.
+                if let Some(args) = args
+                    && let Ok(url) = Url::parse(&text(|v| args.RequestUri(v)))
+                    && let Some(host) = url.host_str()
+                {
+                    post(Event::BadCertificate { tab, host: host.to_owned() });
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_PermissionRequested(
+            &PermissionRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let kind = get(|v| args.PermissionKind(v));
+                if kind == COREWEBVIEW2_PERMISSION_KIND_AUTOPLAY {
+                    return Ok(());
+                }
+                args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?;
+                args.cast::<ICoreWebView2PermissionRequestedEventArgs3>()?.SetSavesInProfile(false)?;
+                let kind = permission_name(kind);
+                if let Ok(origin) = Url::parse(&text(|v| args.Uri(v)))
+                    && permission::decide(kind, &origin) == PermissionAction::Ask
+                {
+                    let deferral = args.GetDeferral()?;
+                    post(Event::Permission { tab, request: PermissionRequest { kind, origin, args, deferral } });
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_NewWindowRequested(
+            &NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                if flag(|v| args.IsUserInitiated(v)) {
+                    let deferral = args.GetDeferral()?;
+                    post(Event::NewWindow { tab, opener: Opener { args, deferral } });
+                } else {
+                    args.SetHandled(true)?;
+                    post(Event::PopupBlocked { tab, url: text(|v| args.Uri(v)) });
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.cast::<ICoreWebView2_4>()?.add_DownloadStarting(
+            &DownloadStartingEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let operation = args.DownloadOperation()?;
+                operation.add_BytesReceivedChanged(
+                    &BytesReceivedChangedEventHandler::create(Box::new(|_, _| { post(Event::DownloadChanged); Ok(()) })), &mut 0)?;
+                operation.add_StateChanged(
+                    &StateChangedEventHandler::create(Box::new(|_, _| { post(Event::DownloadChanged); Ok(()) })), &mut 0)?;
+                args.SetHandled(true)?;
+                post(Event::Download { tab, operation, path: text(|v| args.ResultFilePath(v)) });
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_ProcessFailed(
+            &ProcessFailedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let kind = get(|v| args.ProcessFailedKind(v));
+                if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
+                    post(Event::EngineExited);
+                } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
+                    post(Event::PageCrashed(tab));
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        add_shortcuts(controller, window)?;
+        Ok(core)
+    }
+}
+
+pub fn set_dark(core: &ICoreWebView2, dark: bool) {
+    let scheme = if dark { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK } else { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT };
+    unsafe {
+        let _ = core.cast::<ICoreWebView2_13>().and_then(|c| c.Profile()?.SetPreferredColorScheme(scheme));
+    }
+}
+
+pub fn clear_data(core: &ICoreWebView2) -> Result<()> {
+    unsafe {
+        let profile: ICoreWebView2Profile2 = core.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
+        profile.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(Box::new(|result| {
+            post(Event::DataCleared(result.is_ok()));
+            Ok(())
+        })))
+    }
+}
+
+/// The page's search tool, reporting match counts as they change. Call once per view.
+pub fn finder(core: &ICoreWebView2) -> Result<ICoreWebView2Find> {
+    unsafe {
+        let find = core.cast::<ICoreWebView2_28>()?.Find()?;
+        find.add_MatchCountChanged(
+            &FindMatchCountChangedEventHandler::create(Box::new(move |_, _| { post(Event::FindChanged); Ok(()) })), &mut 0)?;
+        find.add_ActiveMatchIndexChanged(
+            &FindActiveMatchIndexChangedEventHandler::create(Box::new(move |_, _| { post(Event::FindChanged); Ok(()) })),
+            &mut 0,
+        )?;
+        Ok(find)
+    }
+}
+
+pub fn start_find(environment: &ICoreWebView2Environment, find: &ICoreWebView2Find, term: &str) -> Result<()> {
+    unsafe {
+        let options = environment.cast::<ICoreWebView2Environment15>()?.CreateFindOptions()?;
+        options.SetFindTerm(&HSTRING::from(term))?;
+        options.SetShouldHighlightAllMatches(true)?;
+        options.SetSuppressDefaultFindDialog(true)?;
+        find.Start(&options, &FindStartCompletedHandler::create(Box::new(move |_| { post(Event::FindChanged); Ok(()) })))
+    }
+}

@@ -170,6 +170,7 @@ fn history_survives_a_restart_newest_first() {
     let mut store = HistoryStore::open(dir.path());
     store.add(page("https://one.test/", "")).unwrap();
     store.add(page("https://two.test/", "")).unwrap();
+    assert_eq!(store.newest(), Some(&page("https://two.test/", "")));
     assert_eq!(urls(HistoryStore::open(dir.path()).search("")), ["https://two.test/", "https://one.test/"]);
 }
 #[test]

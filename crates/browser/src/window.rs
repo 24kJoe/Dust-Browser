@@ -1,0 +1,213 @@
+//! The native window: a normal Windows frame without a title bar.
+
+use crate::events::*;
+use std::{ffi::c_void, path::Path};
+use windows::Win32::{
+    Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Graphics::{
+        Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
+        Gdi::{CreateSolidBrush, DeleteObject, FillRect, HDC, InvalidateRect, ScreenToClient, ClientToScreen},
+    },
+    System::{LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
+    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Shell::ShellExecuteW, WindowsAndMessaging::*},
+};
+use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
+
+const DARK_BAR: COLORREF = COLORREF(0x2d2a2a);
+const LIGHT_BAR: COLORREF = COLORREF(0xf5f4f4);
+const DARK_FLAG: usize = 1 << (usize::BITS - 1);
+
+pub fn register_classes() -> Result<HINSTANCE> {
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        let class = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            lpfnWndProc: Some(window_proc),
+            hInstance: instance,
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            hIcon: LoadIconW(Some(instance), PCWSTR(1 as _)).unwrap_or_default(),
+            lpszClassName: w!("BrowserWindow"),
+            ..Default::default()
+        };
+        RegisterClassExW(&class);
+        Ok(instance)
+    }
+}
+
+/// Created hidden; shown once its interface has loaded.
+pub fn create(id: WindowId, dark: bool) -> Result<HWND> {
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        let hwnd = CreateWindowExW(
+            Default::default(), w!("BrowserWindow"), w!("Browser"), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, None, None, Some(instance), None,
+        )?;
+        let dpi = GetDpiForWindow(hwnd) as i32;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, id as isize);
+        set_dark(hwnd, dark);
+        SetWindowPos(hwnd, None, 0, 0, 1280 * dpi / 96, 860 * dpi / 96, SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED)?;
+        Ok(hwnd)
+    }
+}
+
+pub fn set_dark(hwnd: HWND, dark: bool) {
+    unsafe {
+        let id = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as usize & !DARK_FLAG;
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (id | if dark { DARK_FLAG } else { 0 }) as isize);
+        let value = BOOL::from(dark);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &raw const value as *const c_void, 4);
+        let _ = InvalidateRect(Some(hwnd), None, true);
+    }
+}
+
+pub fn is_maximized(hwnd: HWND) -> bool {
+    unsafe { IsZoomed(hwnd).as_bool() }
+}
+
+pub fn client_size(hwnd: HWND) -> (i32, i32) {
+    let mut rect = RECT::default();
+    unsafe {
+        let _ = GetClientRect(hwnd, &mut rect);
+    }
+    (rect.right, rect.bottom)
+}
+
+/// The strip above the interface that is left free, so the window can be resized from the top.
+pub fn top_strip(hwnd: HWND) -> i32 {
+    if is_maximized(hwnd) || !has_frame(hwnd) { 0 } else { unsafe { 4 * GetDpiForWindow(hwnd) as i32 / 96 } }
+}
+
+fn has_frame(hwnd: HWND) -> bool {
+    unsafe { GetWindowLongPtrW(hwnd, GWL_STYLE) as u32 & WS_CAPTION.0 == WS_CAPTION.0 }
+}
+
+/// Covers the whole screen, and returns what is needed to undo it.
+pub fn enter_fullscreen(hwnd: HWND) -> WINDOWPLACEMENT {
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
+    let mut before = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetWindowPlacement(hwnd, &mut before);
+        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        let _ = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_OVERLAPPEDWINDOW.0 as isize));
+        let r = info.rcMonitor;
+        let _ = SetWindowPos(hwnd, Some(HWND_TOP), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_FRAMECHANGED | SWP_NOOWNERZORDER);
+    }
+    before
+}
+
+pub fn leave_fullscreen(hwnd: HWND, before: &WINDOWPLACEMENT) {
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
+        SetWindowLongPtrW(hwnd, GWL_STYLE, style | WS_OVERLAPPEDWINDOW.0 as isize);
+        let _ = SetWindowPlacement(hwnd, before);
+        let _ = SetWindowPos(hwnd, None, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED);
+    }
+}
+
+/// Asks a yes/no question; "No" is the default.
+pub fn confirm(hwnd: HWND, question: &str) -> bool {
+    unsafe {
+        MessageBoxW(Some(hwnd), &HSTRING::from(question), w!("Browser"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
+    }
+}
+
+pub fn tell(hwnd: Option<HWND>, message: &str) {
+    unsafe {
+        MessageBoxW(hwnd, &HSTRING::from(message), w!("Browser"), MB_OK | MB_ICONERROR);
+    }
+}
+
+/// Shows a menu at a point inside the window and returns the chosen item's number.
+pub fn menu(hwnd: HWND, x: i32, y: i32, items: &[(usize, String)]) -> usize {
+    unsafe {
+        let Ok(menu) = CreatePopupMenu() else { return 0 };
+        for (id, label) in items {
+            let kind = if *id == 0 { MF_SEPARATOR } else { MF_STRING };
+            let _ = AppendMenuW(menu, kind, *id, &HSTRING::from(label.as_str()));
+        }
+        let mut at = POINT { x, y };
+        let _ = ClientToScreen(hwnd, &mut at);
+        let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, at.x, at.y, None, hwnd, None);
+        let _ = DestroyMenu(menu);
+        chosen.0 as usize
+    }
+}
+
+pub fn open_file(hwnd: HWND, path: &Path) -> bool {
+    unsafe { ShellExecuteW(Some(hwnd), w!("open"), &HSTRING::from(path.as_os_str()), None, None, SW_SHOWNORMAL).0 as usize > 32 }
+}
+
+pub fn show_in_folder(hwnd: HWND, path: &Path) {
+    let argument = HSTRING::from(format!("/select,\"{}\"", path.display()));
+    unsafe {
+        ShellExecuteW(Some(hwnd), None, w!("explorer.exe"), &argument, None, SW_SHOWNORMAL);
+    }
+}
+
+pub fn windows_is_dark() -> bool {
+    let (mut light, mut size) = (1u32, 4u32);
+    unsafe {
+        let _ = RegGetValueW(
+            HKEY_CURRENT_USER, w!("Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"),
+            w!("AppsUseLightTheme"), RRF_RT_REG_DWORD, None, Some(&raw mut light as *mut c_void), Some(&mut size),
+        );
+    }
+    light == 0
+}
+
+unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    unsafe {
+        let data = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as usize;
+        let id = data & !DARK_FLAG;
+        match message {
+            WM_NCCALCSIZE if wparam.0 != 0 && has_frame(hwnd) => {
+                // Keep the normal side and bottom borders, and give the title bar's space to us.
+                let rect = &mut (*(lparam.0 as *mut NCCALCSIZE_PARAMS)).rgrc[0];
+                let top = rect.top;
+                let result = DefWindowProcW(hwnd, message, wparam, lparam);
+                let dpi = GetDpiForWindow(hwnd);
+                let frame = GetSystemMetricsForDpi(SM_CYFRAME, dpi) + GetSystemMetricsForDpi(SM_CXPADDEDBORDER, dpi);
+                rect.top = if is_maximized(hwnd) { top + frame } else { top };
+                return result;
+            }
+            WM_NCHITTEST => {
+                let hit = DefWindowProcW(hwnd, message, wparam, lparam);
+                let mut at = POINT { x: lparam.0 as i16 as i32, y: (lparam.0 >> 16) as i16 as i32 };
+                let _ = ScreenToClient(hwnd, &mut at);
+                if hit.0 == HTCLIENT as isize && at.y < top_strip(hwnd) {
+                    return LRESULT(HTTOP as isize);
+                }
+                return hit;
+            }
+            WM_ERASEBKGND => {
+                let mut rect = RECT::default();
+                let _ = GetClientRect(hwnd, &mut rect);
+                let brush = CreateSolidBrush(if data & DARK_FLAG != 0 { DARK_BAR } else { LIGHT_BAR });
+                FillRect(HDC(wparam.0 as _), &rect, brush);
+                let _ = DeleteObject(brush.into());
+                return LRESULT(1);
+            }
+            WM_GETMINMAXINFO => {
+                let dpi = GetDpiForWindow(hwnd) as i32;
+                (*(lparam.0 as *mut MINMAXINFO)).ptMinTrackSize = POINT { x: 520 * dpi / 96, y: 360 * dpi / 96 };
+                return LRESULT(0);
+            }
+            WM_DPICHANGED => {
+                let r = *(lparam.0 as *const RECT);
+                let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+                return LRESULT(0);
+            }
+            WM_SIZE | WM_MOVE if id != 0 => post(Event::Resized(id)),
+            WM_SETFOCUS if id != 0 => post(Event::Focused(id)),
+            WM_SETTINGCHANGE if id != 0 => post(Event::ThemeChanged),
+            WM_CLOSE => {
+                post(Event::CloseWindow(id));
+                return LRESULT(0);
+            }
+            _ => {}
+        }
+        DefWindowProcW(hwnd, message, wparam, lparam)
+    }
+}

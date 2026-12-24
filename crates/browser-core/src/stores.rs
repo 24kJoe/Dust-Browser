@@ -52,6 +52,10 @@ impl HistoryStore {
         json_file::save(&self.path, &self.items)
     }
 
+    pub fn newest(&self) -> Option<&PageEntry> {
+        self.items.first()
+    }
+
     pub fn search(&self, text: &str) -> Vec<&PageEntry> {
         matching(&self.items, text)
     }

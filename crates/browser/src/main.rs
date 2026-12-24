@@ -1,1 +1,158 @@
-fn main() {}
+#![windows_subsystem = "windows"]
+
+mod app;
+mod downloads;
+mod engine;
+mod events;
+mod shortcuts;
+mod tab;
+mod window;
+
+use app::App;
+use events::*;
+use std::{cell::RefCell, hash::{DefaultHasher, Hash, Hasher}, path::PathBuf, thread::sleep, time::Duration};
+use windows::Win32::{
+    Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM},
+    System::{
+        Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
+        LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories},
+        Threading::CreateMutexW,
+    },
+    UI::{
+        HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
+        WindowsAndMessaging::*,
+    },
+};
+use windows::core::{HSTRING, Result, w};
+
+thread_local! {
+    static APP: RefCell<Option<App>> = const { RefCell::new(None) };
+}
+
+fn main() {
+    if let Err(message) = run() {
+        window::tell(None, &message);
+        std::process::exit(1);
+    }
+}
+
+fn run() -> std::result::Result<(), String> {
+    unsafe {
+        let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
+        let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    }
+    let mut data_dir = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Browser"));
+    let mut restarted = false;
+    let mut args = std::env::args_os().skip(1);
+    while let Some(arg) = args.next() {
+        if arg == "--data-dir" {
+            data_dir = args.next().map(PathBuf::from);
+        } else if arg == "--restart" {
+            restarted = true;
+        }
+    }
+    let data_dir = data_dir.ok_or("The folder for the browser's data couldn't be found.")?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| format!("The browser's data folder couldn't be created: {e}"))?;
+    let data_dir = std::fs::canonicalize(&data_dir).unwrap_or(data_dir);
+    // The engine does not accept the \\?\ form.
+    let data_dir = PathBuf::from(data_dir.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+
+    let mut hasher = DefaultHasher::new();
+    data_dir.to_string_lossy().to_lowercase().hash(&mut hasher);
+    let name = HSTRING::from(format!("Browser-{:016x}", hasher.finish()));
+    let Some(_only_copy) = claim(&name, if restarted { 100 } else { 1 }) else {
+        wake_existing(&name);
+        return Ok(());
+    };
+    start(&name, data_dir).map_err(|e| {
+        format!("The browser couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.\n\nDetails: {e}")
+    })
+}
+
+/// Only one copy may use a data folder at a time.
+fn claim(name: &HSTRING, attempts: u32) -> Option<HANDLE> {
+    for attempt in 0..attempts {
+        if attempt > 0 {
+            sleep(Duration::from_millis(100));
+        }
+        unsafe {
+            let handle = CreateMutexW(None, false, name).ok()?;
+            if GetLastError() != ERROR_ALREADY_EXISTS {
+                return Some(handle);
+            }
+            let _ = CloseHandle(handle);
+        }
+    }
+    None
+}
+
+fn wake_existing(name: &HSTRING) {
+    unsafe {
+        if let Ok(other) = FindWindowExW(Some(HWND_MESSAGE), None, w!("BrowserDispatcher"), name) {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            let _ = PostMessageW(Some(other), WM_ACTIVATE_EXISTING, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+fn start(name: &HSTRING, data_dir: PathBuf) -> webview2_com::Result<()> {
+    unsafe {
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let instance = window::register_classes()?;
+        set_dispatcher(create_dispatcher(instance, name)?);
+        let mut app = App::new(data_dir)?;
+        app.open_window(false)?;
+        APP.set(Some(app));
+        drain();
+        let mut message = MSG::default();
+        while GetMessageW(&mut message, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        APP.set(None);
+    }
+    Ok(())
+}
+
+fn create_dispatcher(instance: windows::Win32::Foundation::HINSTANCE, name: &HSTRING) -> Result<HWND> {
+    unsafe {
+        RegisterClassW(&WNDCLASSW {
+            lpfnWndProc: Some(dispatcher_proc),
+            hInstance: instance,
+            lpszClassName: w!("BrowserDispatcher"),
+            ..Default::default()
+        });
+        CreateWindowExW(
+            Default::default(), w!("BrowserDispatcher"), name, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None,
+            Some(instance), None,
+        )
+    }
+}
+
+/// Handles queued events in order. While a menu or question is open this does nothing; the outer call continues after it.
+fn drain() {
+    APP.with(|cell| {
+        if let Ok(mut app) = cell.try_borrow_mut()
+            && let Some(app) = app.as_mut()
+        {
+            while let Some(event) = next() {
+                app.handle(event);
+            }
+        }
+    });
+}
+
+unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match message {
+        WM_DRAIN => drain(),
+        WM_ACTIVATE_EXISTING => post(Event::SecondLaunch),
+        WM_TIMER => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), wparam.0);
+            }
+            post(Event::UpgradeTimeout(wparam.0));
+        }
+        _ => return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
+    LRESULT(0)
+}
