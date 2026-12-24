@@ -1,0 +1,52 @@
+# Browser design
+
+Status: approach and design approved in chat, 2026-12-25.
+
+## Intent
+In the user's words: a browser "that I can use like Chrome", that they "actually can download and use", "very secure", and "simple like Safari".
+
+## Goals
+- Everyday browsing on Windows 11, installed with a normal installer.
+- Secure defaults that need no setup.
+- A quiet, Safari-like interface.
+
+## Non-goals (first version)
+Extensions, phone or Mac versions, sync, accounts, saved passwords.
+
+## Anti-goals
+- Claiming to be safer than established browsers.
+- Silently weakening an engine protection.
+- Clutter: anything not used constantly belongs in the menu.
+
+## Approaches
+1. **WebView2 (picked by the user).** Microsoft updates the engine; SmartScreen is included; small download. Windows only.
+2. **Electron.** Could also run on Mac, but every engine fix needs our own release, there is no built-in scam-site filter, and the download is bigger.
+
+## Interface
+- One slim toolbar: back, forward, centered address bar with connection indicator, reload, downloads, new tab.
+- Tab row below it, hidden when only one tab is open. Tabs open, close, reorder and reopen; normal tabs return after restart.
+- Address bar opens addresses and searches the web for anything else.
+- One small menu: bookmarks, history, private window, find, zoom, settings.
+- Start page: search box and favorites.
+- Light and dark themes.
+- Shortcuts: Ctrl+T, W, Shift+T, L, R, F, D, H, J, Shift+N, Tab, plus/minus/0.
+
+## Security and privacy
+- HTTPS first; a warning page before any insecure site, with an explicit choice to continue.
+- SmartScreen on; tracking prevention on.
+- Ask before camera, microphone or location; other sensitive permissions are asked or denied, never silently granted.
+- Warn before opening risky downloaded file types.
+- Private windows use a separate temporary profile; no history or cookies kept after closing.
+- Password saving and form autofill off.
+- Certificate errors are never bypassed automatically.
+- Web pages get no access to app internals: no host objects, and messages accepted only from the app's own pages.
+- Links to other apps ask first.
+- History and bookmarks stay on the computer. SmartScreen may send some site and download information to Microsoft.
+
+## Packaging
+Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
+
+## Left to the builder (builder's calls)
+- C# with WPF, local storage format, installer tool, project layout.
+- Default search engine: DuckDuckGo, changeable in settings.
+- Working name until the user picks one: "Browser".
