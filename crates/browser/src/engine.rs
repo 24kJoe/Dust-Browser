@@ -2,7 +2,7 @@
 
 use crate::events::*;
 use crate::shortcuts::shortcut;
-use browser_core::{Url, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}};
+use browser_core::{Url, download_risk::is_risky, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}};
 use std::{cell::RefCell, path::Path, rc::Rc, sync::mpsc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
@@ -218,7 +218,7 @@ fn permission_name(kind: COREWEBVIEW2_PERMISSION_KIND) -> &'static str {
 
 /// A view for websites: every protection on, and no way to reach the program.
 pub fn setup_site(
-    controller: &ICoreWebView2Controller, window: WindowId, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>,
+    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, window: WindowId, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>,
 ) -> Result<ICoreWebView2> {
     unsafe {
         let core = controller.CoreWebView2()?;
@@ -234,6 +234,21 @@ pub fn setup_site(
         profile.SetIsPasswordAutosaveEnabled(false)?;
         profile.SetIsGeneralAutofillEnabled(false)?;
 
+        // Canceling a navigation is too late to stop its first request, so that is refused here.
+        let environment = environment.clone();
+        let requests = policy.clone();
+        core.AddWebResourceRequestedFilter(w!("http://*"), COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT)?;
+        core.add_WebResourceRequested(
+            &WebResourceRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let request = args.Request()?;
+                if Url::parse(&text(|v| request.Uri(v))).is_ok_and(|url| requests.borrow().may_send(&url)) {
+                    return Ok(());
+                }
+                args.SetResponse(&environment.CreateWebResourceResponse(None, 403, w!("Blocked"), w!("Cache-Control: no-store"))?)
+            })),
+            &mut 0,
+        )?;
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
@@ -344,8 +359,10 @@ pub fn setup_site(
                     &BytesReceivedChangedEventHandler::create(Box::new(|_, _| { post(Event::DownloadChanged); Ok(()) })), &mut 0)?;
                 operation.add_StateChanged(
                     &StateChangedEventHandler::create(Box::new(|_, _| { post(Event::DownloadChanged); Ok(()) })), &mut 0)?;
-                args.SetHandled(true)?;
-                post(Event::Download { tab, operation, path: text(|v| args.ResultFilePath(v)) });
+                let path = text(|v| args.ResultFilePath(v));
+                // For files that can run programs, the engine checks them and asks in its own prompt, so that stays visible.
+                args.SetHandled(!is_risky(&path))?;
+                post(Event::Download { tab, operation, path });
                 Ok(())
             })),
             &mut 0,

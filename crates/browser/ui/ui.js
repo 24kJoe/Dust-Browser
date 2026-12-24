@@ -34,7 +34,7 @@ $("address").onblur = () => showAddress();
 $("address").onkeydown = e => { if (e.key === "Escape") { $("address").blur(); send("focus_page"); } };
 
 function showAddress() {
-  if (document.activeElement !== $("address")) $("address").value = state.host;
+  if (!(document.hasFocus() && document.activeElement === $("address"))) $("address").value = state.host;
   const security = $("security");
   const [icon, label] = {
     secure: ["\uE72E", "Secure connection"], insecure: ["Not secure", "Not secure"],

@@ -1,6 +1,6 @@
 use crate::engine::text;
 use crate::events::TabId;
-use browser_core::{Url, address::display_host};
+use browser_core::{Url, address::display_host, download_risk::is_risky};
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -54,7 +54,9 @@ impl Download {
     }
 
     pub fn describe(&self) -> Value {
-        let status = if self.active() {
+        let status = if self.active() && self.total > 0 && self.received >= self.total && is_risky(&self.name()) {
+            "Waiting for your answer in the download prompt".into()
+        } else if self.active() {
             if self.total > 0 { format!("{} of {}", size(self.received), size(self.total)) } else { size(self.received) }
         } else if self.done() {
             format!("Done, {} from {}", size(self.received), self.from)

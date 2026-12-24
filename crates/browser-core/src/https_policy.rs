@@ -27,7 +27,7 @@ pub struct HttpsPolicy {
 impl HttpsPolicy {
     pub fn decide(&mut self, url: &Url) -> HttpsAction {
         let host = url.host_str().unwrap_or_default().to_owned();
-        if url.scheme() != "http" || is_local(url) || self.allowed.contains(&host) {
+        if self.may_send(url) {
             return HttpsAction::Allow;
         }
         // The same host on http again means its https address sent us back.
@@ -42,6 +42,11 @@ impl HttpsPolicy {
         recent.push(Instant::now());
         self.upgraded.insert(host);
         HttpsAction::Upgrade
+    }
+
+    /// Whether a request to this address may leave the computer at all. Changes nothing.
+    pub fn may_send(&self, url: &Url) -> bool {
+        url.scheme() != "http" || is_local(url) || self.allowed.contains(url.host_str().unwrap_or_default())
     }
 
     pub fn upgrade_failed(&mut self, host: &str) {

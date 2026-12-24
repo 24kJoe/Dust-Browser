@@ -273,3 +273,13 @@ fn closed_tabs_come_back_latest_first_and_keep_25() {
     assert_eq!(closed.pop().as_deref(), Some("29"));
     assert_eq!(std::iter::from_fn(|| closed.pop()).count(), 24);
 }
+#[test]
+fn an_insecure_request_may_be_sent_only_after_continuing() {
+    let mut policy = HttpsPolicy::default();
+    assert!(!policy.may_send(&url(INSECURE)));
+    policy.decide(&url(INSECURE));
+    assert!(!policy.may_send(&url(INSECURE)));
+    policy.allow_insecure("a.test");
+    assert!(policy.may_send(&url(INSECURE)));
+    assert!(policy.may_send(&url("https://b.test/")) && policy.may_send(&url("http://localhost:3000/")));
+}

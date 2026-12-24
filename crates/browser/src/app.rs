@@ -350,6 +350,7 @@ impl App {
     }
 
     fn tab_ready(&mut self, id: TabId, result: Result<ICoreWebView2Controller>) {
+        let environment = self.environment.clone();
         let Some(w) = self.window_of(id) else {
             if let Ok(controller) = result {
                 unsafe {
@@ -361,7 +362,7 @@ impl App {
         let (window, policy, private) = (w.id, w.policy.clone(), w.private);
         w.last_layout = None;
         let result = result.and_then(|controller| {
-            let core = engine::setup_site(&controller, window, id, policy)?;
+            let core = engine::setup_site(&environment, &controller, window, id, policy)?;
             Ok((controller, core))
         });
         let dark = self.dark(private);
