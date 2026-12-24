@@ -484,3 +484,5 @@ $RECYCLE.BIN/
 publish/
 dist/
 .superpowers/
+tools/
+target/

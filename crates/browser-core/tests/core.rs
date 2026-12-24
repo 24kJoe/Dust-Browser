@@ -1,0 +1,274 @@
+use browser_core::{
+    Url, address,
+    closed_tabs::ClosedTabs,
+    download_risk::is_risky,
+    https_policy::{HttpsAction::*, HttpsPolicy},
+    json_file,
+    permission::{self, PermissionAction},
+    stores::*,
+};
+use std::fs;
+
+fn url(text: &str) -> Url {
+    Url::parse(text).unwrap()
+}
+
+/// One named test per case, so a failure says exactly which input broke.
+macro_rules! cases {
+    ($check:ident: $($name:ident($($arg:expr),+);)+) => { $(#[test] fn $name() { $check($($arg),+) })+ };
+}
+
+// Address bar
+
+fn opens(text: &str, expected: &str) {
+    assert_eq!(address::resolve(text, DEFAULT_SEARCH).as_str(), expected);
+}
+fn searches(text: &str, query: &str) {
+    opens(text, &format!("{DEFAULT_SEARCH}{query}"));
+}
+
+cases! { opens:
+    opens_a_bare_domain("example.com", "https://example.com/");
+    opens_a_path_with_spaces_around("  example.com/a?b=c ", "https://example.com/a?b=c");
+    opens_a_port("example.com:8443/x", "https://example.com:8443/x");
+    opens_localhost_over_http("localhost:3000", "http://localhost:3000/");
+    opens_a_loopback_address("127.0.0.1:8080/a", "http://127.0.0.1:8080/a");
+    keeps_a_typed_http_address("http://example.com", "http://example.com/");
+    opens_mixed_case("HTTPS://Example.com", "https://example.com/");
+}
+cases! { searches:
+    searches_a_question("what is node.js", "what%20is%20node.js");
+    searches_a_word("cats", "cats");
+    searches_escape_symbols("a&b=c #1", "a%26b%3Dc%20%231");
+    searches_javascript("javascript:alert(1)", "javascript%3Aalert%281%29");
+    searches_data("data:text/html,hi", "data%3Atext%2Fhtml%2Chi");
+    searches_file("file:///C:/secret.txt", "file%3A%2F%2F%2FC%3A%2Fsecret.txt");
+    searches_a_number("3.14", "3.14");
+    searches_an_email("me@example.com", "me%40example.com");
+}
+#[test]
+fn shows_the_real_host_when_the_address_carries_a_fake_one() {
+    assert_eq!(address::display_host(&url("https://apple.com@evil.example/")), "evil.example");
+}
+#[test]
+fn shows_lookalike_letters_as_punycode() {
+    assert!(address::display_host(&url("https://\u{430}pple.com/")).starts_with("xn--"));
+}
+#[test]
+fn shows_a_nonstandard_port() {
+    assert_eq!(address::display_host(&url("https://example.com:8443/")), "example.com:8443");
+}
+
+// HTTPS first
+
+fn allowed(text: &str) {
+    assert_eq!(HttpsPolicy::default().decide(&url(text)), Allow);
+}
+cases! { allowed:
+    allows_https("https://example.com");
+    allows_localhost("http://localhost:3000");
+    allows_loopback_v4("http://127.0.0.1");
+    allows_loopback_v6("http://[::1]/");
+}
+const INSECURE: &str = "http://a.test/page";
+#[test]
+fn upgrades_an_insecure_site_first() {
+    assert_eq!(HttpsPolicy::default().decide(&url(INSECURE)), Upgrade);
+}
+#[test]
+fn warns_instead_of_looping_when_a_site_redirects_back_to_http() {
+    let mut policy = HttpsPolicy::default();
+    policy.decide(&url(INSECURE));
+    assert_eq!(policy.decide(&url(INSECURE)), Warn);
+    assert_eq!(policy.decide(&url(INSECURE)), Warn);
+}
+#[test]
+fn warns_after_a_failed_upgrade() {
+    let mut policy = HttpsPolicy::default();
+    policy.upgrade_failed("A.test");
+    assert_eq!(policy.decide(&url(INSECURE)), Warn);
+}
+#[test]
+fn continuing_applies_to_that_host_only() {
+    let mut policy = HttpsPolicy::default();
+    policy.allow_insecure("a.test");
+    assert_eq!(policy.decide(&url(INSECURE)), Allow);
+    assert_eq!(policy.decide(&url("http://b.a.test/")), Upgrade);
+}
+#[test]
+fn tries_https_again_after_a_secure_load() {
+    let mut policy = HttpsPolicy::default();
+    policy.decide(&url(INSECURE));
+    policy.clear_upgrade("a.test");
+    assert_eq!(policy.decide(&url(INSECURE)), Upgrade);
+}
+#[test]
+fn warns_when_a_page_keeps_bouncing_back_to_http() {
+    let mut policy = HttpsPolicy::default();
+    for _ in 0..5 {
+        assert_eq!(policy.decide(&url(INSECURE)), Upgrade);
+        policy.clear_upgrade("a.test");
+    }
+    assert_eq!(policy.decide(&url(INSECURE)), Warn);
+}
+
+// Permissions
+
+fn asks(kind: &str) {
+    assert_eq!(permission::decide(kind, &url("https://example.com")), PermissionAction::Ask);
+    assert_eq!(permission::decide(kind, &url("http://localhost:3000")), PermissionAction::Ask);
+    assert_eq!(permission::decide(kind, &url("http://example.com")), PermissionAction::Deny);
+}
+cases! { asks:
+    asks_for_camera("Camera");
+    asks_for_microphone("Microphone");
+    asks_for_location("Geolocation");
+    asks_for_notifications("Notifications");
+    asks_for_clipboard("ClipboardRead");
+}
+#[test]
+fn denies_kinds_it_does_not_know() {
+    assert_eq!(permission::decide("SomethingNew", &url("https://example.com")), PermissionAction::Deny);
+}
+
+// Downloads
+
+fn risky(name: &str) {
+    assert!(is_risky(name));
+}
+fn ordinary(name: &str) {
+    assert!(!is_risky(name));
+}
+cases! { risky:
+    flags_exe("a.exe");
+    flags_a_disguised_exe("invoice.pdf.exe");
+    flags_upper_case("a.MSI");
+    flags_powershell("a.ps1");
+    flags_script("a.js");
+    flags_shortcut("a.lnk");
+    flags_disk_image("a.iso");
+    flags_trailing_dots_and_spaces("a.exe. ");
+}
+cases! { ordinary:
+    leaves_pdf("a.pdf");
+    leaves_jpg("a.jpg");
+    leaves_zip("a.zip");
+    leaves_a_name_without_extension("exe");
+}
+
+// Storage
+
+fn page(url: &str, title: &str) -> PageEntry {
+    PageEntry { url: url.into(), title: title.into(), at: 0 }
+}
+fn urls(entries: Vec<&PageEntry>) -> Vec<String> {
+    entries.into_iter().map(|e| e.url.clone()).collect()
+}
+#[test]
+fn history_survives_a_restart_newest_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = HistoryStore::open(dir.path());
+    store.add(page("https://one.test/", "")).unwrap();
+    store.add(page("https://two.test/", "")).unwrap();
+    assert_eq!(urls(HistoryStore::open(dir.path()).search("")), ["https://two.test/", "https://one.test/"]);
+}
+#[test]
+fn history_search_matches_title_and_address_ignoring_case() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = HistoryStore::open(dir.path());
+    store.add(page("https://one.test/", "Cat pictures")).unwrap();
+    store.add(page("https://CATS.test/", "Other")).unwrap();
+    store.add(page("https://three.test/", "Dogs")).unwrap();
+    assert_eq!(store.search("cat").len(), 2);
+}
+#[test]
+fn history_removes_one_entry_or_all() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = HistoryStore::open(dir.path());
+    store.add(page("https://one.test/", "")).unwrap();
+    store.add(page("https://two.test/", "")).unwrap();
+    store.remove(&page("https://one.test/", "")).unwrap();
+    assert_eq!(urls(HistoryStore::open(dir.path()).search("")), ["https://two.test/"]);
+    store.clear().unwrap();
+    assert!(HistoryStore::open(dir.path()).search("").is_empty());
+}
+#[test]
+fn history_drops_the_oldest_past_ten_thousand() {
+    let dir = tempfile::tempdir().unwrap();
+    let full: Vec<_> = (0..10_000).map(|i| page(&format!("https://{i}.test/"), "")).collect();
+    json_file::save(&dir.path().join("history.json"), &full).unwrap();
+    let mut store = HistoryStore::open(dir.path());
+    store.add(page("https://new.test/", "")).unwrap();
+    let all = urls(store.search(""));
+    assert_eq!(all.len(), 10_000);
+    assert_eq!(all[0], "https://new.test/");
+    assert_eq!(all[9_999], "https://9998.test/");
+}
+#[test]
+fn favorites_toggle_on_and_off_and_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    FavoritesStore::open(dir.path()).toggle(page("https://one.test/", "")).unwrap();
+    let mut store = FavoritesStore::open(dir.path());
+    assert!(store.contains("https://one.test/"));
+    store.toggle(page("https://one.test/", "Renamed")).unwrap();
+    assert!(FavoritesStore::open(dir.path()).search("").is_empty());
+}
+#[test]
+fn settings_have_defaults_and_survive_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut store = SettingsStore::open(dir.path());
+    assert_eq!(store.search_prefix(), "https://duckduckgo.com/?q=");
+    assert_eq!(store.theme(), Theme::System);
+    assert!(store.restore_tabs());
+    store.set_search_prefix("https://www.google.com/search?q=").unwrap();
+    store.set_theme(Theme::Dark).unwrap();
+    store.set_restore_tabs(false).unwrap();
+    let again = SettingsStore::open(dir.path());
+    assert_eq!(again.search_prefix(), "https://www.google.com/search?q=");
+    assert_eq!(again.theme(), Theme::Dark);
+    assert!(!again.restore_tabs());
+}
+#[test]
+fn a_search_address_that_is_not_https_falls_back_to_the_default() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("settings.json"), r#"{"search_prefix":"http://evil.test/?q="}"#).unwrap();
+    assert_eq!(SettingsStore::open(dir.path()).search_prefix(), DEFAULT_SEARCH);
+}
+#[test]
+fn session_survives_a_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let session = Session { urls: vec!["https://one.test/".into(), "https://two.test/".into()], active: 1 };
+    SessionStore::open(dir.path()).save(&session).unwrap();
+    assert_eq!(SessionStore::open(dir.path()).load(), session);
+}
+fn survives_damage(content: &str) {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("history.json"), content).unwrap();
+    let mut store = HistoryStore::open(dir.path());
+    assert!(store.search("").is_empty());
+    store.add(page("https://one.test/", "")).unwrap();
+    assert_eq!(HistoryStore::open(dir.path()).search("").len(), 1);
+}
+cases! { survives_damage:
+    survives_broken_json("{ not json");
+    survives_an_empty_file("");
+    survives_null("null");
+    survives_a_null_entry("[null]");
+}
+#[test]
+fn a_damaged_file_is_kept_as_bad() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("settings.json"), "{ not json").unwrap();
+    assert_eq!(SettingsStore::open(dir.path()).theme(), Theme::System);
+    assert_eq!(fs::read_to_string(dir.path().join("settings.json.bad")).unwrap(), "{ not json");
+}
+#[test]
+fn closed_tabs_come_back_latest_first_and_keep_25() {
+    let mut closed = ClosedTabs::default();
+    assert_eq!(closed.pop(), None);
+    for i in 0..30 {
+        closed.push(i.to_string());
+    }
+    assert_eq!(closed.pop().as_deref(), Some("29"));
+    assert_eq!(std::iter::from_fn(|| closed.pop()).count(), 24);
+}
