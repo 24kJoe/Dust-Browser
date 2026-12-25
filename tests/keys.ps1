@@ -1,5 +1,5 @@
 # Sends real keys to the browser under test, and only while its window is really in front.
-# Reads one request per line: "keys <SendKeys text>", "click" (Ctrl+click in the middle), "minimize", "raise" or "front".
+# Reads one request per line: "keys <SendKeys text>", "click" (Ctrl+click in the middle), "drag <x y> <right down>" (from the window's inside corner), "minimize", "raise" or "front".
 param([int]$ProcessId)
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
@@ -12,6 +12,7 @@ public static class Front {
   [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int how);
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr h);
   [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  [DllImport("user32.dll")] public static extern bool ClientToScreen(IntPtr h, ref POINT p);
   [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
   [DllImport("user32.dll")] public static extern bool SetCursorPos(int x, int y);
   [DllImport("user32.dll")] public static extern IntPtr WindowFromPoint(POINT p);
@@ -26,6 +27,8 @@ public static class Front {
 '@
 [void][Front]::SetProcessDPIAware()
 $none = [UIntPtr]::Zero
+$names = @{ TAB = 9; ENTER = 13; ESC = 27; PGUP = 33; PGDN = 34; END = 35; HOME = 36; LEFT = 37; RIGHT = 39; DEL = 46; '+' = 187; ',' = 188; '-' = 189 }
+foreach ($i in 1..12) { $names["F$i"] = 111 + $i }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $what, $text = $line -split ' ', 2
   if ($what -eq 'front') { "$([Front]::Class())"; continue }
@@ -33,13 +36,34 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   if ($what -eq 'raise') {
     $window = (Get-Process -Id $ProcessId).MainWindowHandle
     if ([Front]::Owner() -ne $ProcessId) { [void][Front]::ShowWindow($window, 6); [void][Front]::ShowWindow($window, 9); [void][Front]::SetForegroundWindow($window); Start-Sleep -Milliseconds 500 }
-    if ([Front]::Owner() -eq $ProcessId) { 'sent' } else { 'not in front' }; continue
+    if ([Front]::Owner() -eq $ProcessId) { 'sent' } else { "not in front: $((Get-Process -Id ([Front]::Owner())).ProcessName) $([Front]::Class())" }; continue
   }
-  if ([Front]::Owner() -ne $ProcessId) { 'not in front'; continue }
-  if ($what -eq 'keys') { [Windows.Forms.SendKeys]::SendWait($text); 'sent'; continue }
+  if ([Front]::Owner() -ne $ProcessId) { "not in front: $((Get-Process -Id ([Front]::Owner())).ProcessName) $([Front]::Class())"; continue }
+  if ($what -eq 'keys') {
+    # Shortcuts are pressed as real keys: with a layout such as Arabic, SendKeys would send letters as text instead.
+    if ($text -cmatch '^([+^%]*)(?:\{(.+)\}|(.))$') {
+      $with = $Matches[1]; $name = "$($Matches[2])$($Matches[3])".ToUpper()
+      $held = @(); if ($with.Contains('^')) { $held += 17 }; if ($with.Contains('+')) { $held += 16 }; if ($with.Contains('%')) { $held += 18 }
+      $key = if ($names.ContainsKey($name)) { $names[$name] } else { [int][char]$name }
+      $far = if ($key -ge 33 -and $key -le 46) { 1 } else { 0 }
+      foreach ($k in $held) { [Front]::keybd_event($k, 0, 0, $none) }
+      [Front]::keybd_event($key, 0, $far, $none); Start-Sleep -Milliseconds 30; [Front]::keybd_event($key, 0, $far + 2, $none)
+      foreach ($k in $held) { [Front]::keybd_event($k, 0, 2, $none) }
+    } else { [Windows.Forms.SendKeys]::SendWait($text) }
+    'sent'; continue
+  }
+  if ($what -eq 'drag') {
+    $n = -split $text | ForEach-Object { [int]$_ }
+    $hwnd = [Front]::GetForegroundWindow(); $p = New-Object Front+POINT; [void][Front]::ClientToScreen($hwnd, [ref]$p); $p.X += $n[0]; $p.Y += $n[1]
+    if ([Front]::GetAncestor([Front]::WindowFromPoint($p), 2) -ne $hwnd) { "not in front: $((Get-Process -Id ([Front]::Owner())).ProcessName) $([Front]::Class())"; continue }
+    $was = New-Object Front+POINT; [void][Front]::GetCursorPos([ref]$was)
+    [void][Front]::SetCursorPos($p.X, $p.Y); Start-Sleep -Milliseconds 80; [Front]::mouse_event(2, 0, 0, 0, $none)
+    foreach ($i in 1..40) { [void][Front]::SetCursorPos($p.X + $n[2] * $i / 40, $p.Y + $n[3] * $i / 40); [Front]::mouse_event(1, 0, 0, 0, $none); Start-Sleep -Milliseconds 25 }
+    Start-Sleep -Milliseconds 300; [Front]::mouse_event(4, 0, 0, 0, $none); [void][Front]::SetCursorPos($was.X, $was.Y); 'sent'; continue
+  }
   $hwnd = [Front]::GetForegroundWindow(); $r = New-Object Front+RECT; [void][Front]::GetWindowRect($hwnd, [ref]$r)
   $p = New-Object Front+POINT; $p.X = ($r.L + $r.R) / 2; $p.Y = ($r.T + $r.B) / 2
-  if ([Front]::GetAncestor([Front]::WindowFromPoint($p), 2) -ne $hwnd) { 'not in front'; continue }
+  if ([Front]::GetAncestor([Front]::WindowFromPoint($p), 2) -ne $hwnd) { "not in front: $((Get-Process -Id ([Front]::Owner())).ProcessName) $([Front]::Class())"; continue }
   $was = New-Object Front+POINT; [void][Front]::GetCursorPos([ref]$was)
   [void][Front]::SetCursorPos($p.X, $p.Y); Start-Sleep -Milliseconds 80
   [Front]::keybd_event(17, 0, 0, $none); [Front]::mouse_event(2, 0, 0, 0, $none); [Front]::mouse_event(4, 0, 0, 0, $none); Start-Sleep -Milliseconds 150; [Front]::keybd_event(17, 0, 2, $none)

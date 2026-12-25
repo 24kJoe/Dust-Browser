@@ -17,6 +17,9 @@ body { background: var(--page); color: var(--text); font: 13px "Segoe UI Variabl
 button, input { font: inherit; color: inherit; }
 button { border: 0; border-radius: 6px; background: transparent; padding: 6px 12px; }
 button:hover:enabled { background: var(--hover); }
+button, .tab { transition: background-color .12s, color .12s, opacity .12s, scale .12s; }
+button:active:enabled { scale: .94; }
+button.caption:active:enabled { scale: 1; }
 button:disabled { opacity: .35; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
 .icon { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-size: 14px; }
@@ -44,13 +47,16 @@ button.caption { width: 44px; height: 100%; border-radius: 0; font-size: 10px; }
 #star.on { color: var(--mote); }
 #downloads.busy { color: var(--accent); }
 
-#tabs { display: flex; min-width: 0; height: 34px; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+#tabs { position: relative; display: flex; min-width: 0; height: 34px; gap: 2px; overflow-x: auto; scrollbar-width: none; }
 #tabs::-webkit-scrollbar { display: none; }
 #new-tab { flex: none; margin: 0 4px 3px; }
 /* Tabs shrink until their names stop being readable, then the row scrolls. */
-.tab { flex: 0 1 232px; min-width: 104px; display: flex; align-items: center; gap: 8px; padding: 0 5px 0 10px; border-radius: 9px 9px 0 0; color: var(--muted); }
+.tab { flex: 0 1 232px; min-width: 104px; max-width: 232px; overflow: hidden; display: flex; align-items: center; gap: 8px; padding: 0 5px 0 10px; border-radius: 9px 9px 0 0; color: var(--muted); }
 .tab:hover { background: var(--hover); }
 .tab[aria-selected=true] { background: var(--bar); color: var(--text); }
+#tabs.sorting .tab { transition: transform .18s cubic-bezier(.2, 0, 0, 1); }
+#tabs.sorting .tab.dragging { transition: none; z-index: 1; background: var(--bar); color: var(--text); }
+.tab.closing { pointer-events: none; }
 .tab.pinned { flex: none; min-width: 0; width: 40px; padding: 0; justify-content: center; }
 .tab.pinned .name, .tab.pinned .close { display: none; }
 .tab .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -66,7 +72,8 @@ button.caption { width: 44px; height: 100%; border-radius: 0; font-size: 10px; }
 .tab.loading .site { font-size: 0; }
 @keyframes spin { to { transform: rotate(1turn); } }
 
-.bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border-top: 1px solid var(--line); }
+@keyframes appear { from { opacity: 0; } }
+.bar { animation: appear .18s ease-out; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border-top: 1px solid var(--line); }
 #prompt-text { flex: 1; overflow-wrap: anywhere; }
 .bar button:not(.icon) { background: var(--field); }
 #find { justify-content: flex-end; }
@@ -104,6 +111,8 @@ p { margin: 0 0 16px; line-height: 1.5; color: var(--muted); max-width: 62ch; ov
 .tile .face { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--field); font-size: 22px; font-weight: 600; }
 .tile .face img { width: 30px; height: 30px; object-fit: contain; border-radius: 5px; }
 .tile .open span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tile .face { transition: transform .18s cubic-bezier(.2, 0, 0, 1); }
+.tile .open:hover .face { transform: translateY(-3px); }
 .tile .remove { position: absolute; top: 4px; right: 6px; width: 22px; height: 22px; padding: 0; border-radius: 11px; font-size: 8px; background: var(--bar); border: 1px solid var(--line); opacity: 0; }
 .tile:hover .remove, .tile .remove:focus-visible { opacity: 1; }
 .tile .remove:hover:enabled { background: var(--field); }
@@ -125,4 +134,4 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 progress { width: 100%; height: 4px; accent-color: var(--accent); }
 @media (max-width: 760px) { #toolbar { grid-template-columns: auto minmax(120px, 1fr) auto; gap: 6px; } .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } #captions { padding-left: 16px; } }
 @media (max-height: 620px) { .home { padding-top: 5vh; } .clock { font-size: 56px; } }
-@media (prefers-reduced-motion: reduce) { #motes { animation: none; } .tab.loading .site { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { button, .tab, .tile .face, #tabs.sorting .tab { transition: none; } button:active:enabled { scale: 1; } .tile .open:hover .face { transform: none; } .bar { animation: none; } #motes { animation: none; } .tab.loading .site { animation-duration: 3s; } }

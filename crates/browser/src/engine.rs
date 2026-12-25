@@ -91,7 +91,7 @@ pub fn create_view(
     }
 }
 
-fn add_shortcuts(controller: &ICoreWebView2Controller, window: WindowId, is_page: bool) -> Result<()> {
+fn add_shortcuts(controller: &ICoreWebView2Controller, is_page: bool, event: impl Fn(Shortcut) -> Event + 'static) -> Result<()> {
     unsafe {
         controller.add_AcceleratorKeyPressed(
             &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
@@ -111,7 +111,7 @@ fn add_shortcuts(controller: &ICoreWebView2Controller, window: WindowId, is_page
                     let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
                     args.PhysicalKeyStatus(&mut status)?;
                     if !status.WasKeyDown.as_bool() || found.repeats() {
-                        post(Event::Shortcut(window, found));
+                        post(event(found));
                     }
                 }
                 Ok(())
@@ -208,7 +208,7 @@ pub fn setup_interface(
             })),
             &mut 0,
         )?;
-        add_shortcuts(controller, window, false)?;
+        add_shortcuts(controller, false, move |found| Event::Shortcut(window, found))?;
         core.Navigate(&HSTRING::from(UI_ORIGIN))?;
         Ok(core)
     }
@@ -228,7 +228,7 @@ fn permission_name(kind: COREWEBVIEW2_PERMISSION_KIND) -> &'static str {
 
 /// A view for websites: every protection on, and no way to reach the program.
 pub fn setup_site(
-    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, window: WindowId, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>,
+    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>,
 ) -> Result<ICoreWebView2> {
     unsafe {
         let core = controller.CoreWebView2()?;
@@ -420,7 +420,7 @@ pub fn setup_site(
             &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
         sound.add_IsMutedChanged(
             &IsMutedChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
-        add_shortcuts(controller, window, true)?;
+        add_shortcuts(controller, true, move |found| Event::TabShortcut(tab, found))?;
         Ok(core)
     }
 }

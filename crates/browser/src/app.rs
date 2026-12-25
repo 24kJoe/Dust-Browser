@@ -14,7 +14,7 @@ use browser_core::{
 use serde_json::json;
 use std::{collections::HashSet, path::PathBuf, time::{Instant, SystemTime, UNIX_EPOCH}};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
-use windows::Win32::{Foundation::{HWND, RECT}, UI::WindowsAndMessaging::*};
+use windows::Win32::{Foundation::{HWND, POINT, RECT}, UI::WindowsAndMessaging::*};
 use windows::core::{HSTRING, Result};
 
 const ENGINES: [(&str, &str); 4] = [
@@ -129,6 +129,8 @@ impl Window {
 }
 
 pub struct App {
+    /// The window being moved by its only tab.
+    carried: Option<WindowId>,
     environment: ICoreWebView2Environment,
     engine_version: String,
     history: HistoryStore,
@@ -155,6 +157,7 @@ impl App {
     pub fn new(data: Data) -> webview2_com::Result<Self> {
         let environment = engine::create_environment(&data.dir)?;
         Ok(Self {
+            carried: None,
             engine_version: engine::text(|v| unsafe { environment.BrowserVersionString(v) }),
             environment,
             history: data.history,
@@ -219,6 +222,85 @@ impl App {
         engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result)))
     }
 
+    /// Gives a tab that was pulled out of the row its own window, and lets the mouse carry that window.
+    fn tear_tab(&mut self, window: WindowId, id: TabId, x: i32, y: i32) -> Result<()> {
+        let Some(w) = self.window(window).filter(|w| w.tabs.iter().any(|t| t.id == id)) else { return Ok(()) };
+        let (old, private) = (w.hwnd, w.private);
+        if w.tabs.len() == 1 {
+            self.carried = Some(window);
+            window::drag(old, x, y);
+            return Ok(());
+        }
+        let new = self.id();
+        let hwnd = window::create(new, self.dark(private), window::placement(old))?;
+        let Some(w) = self.window(window) else { return Ok(()) };
+        let window_like_it = Window {
+            id: new, hwnd, private, ui: None, ready: false, chrome_height: w.chrome_height, tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
+            focus: None, maximize: false, bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false,
+            last_state: String::new(), last_layout: None,
+        };
+        self.windows.push(window_like_it);
+        self.hand_over(id, new);
+        self.carried = Some(new);
+        self.refresh();
+        window::drag(hwnd, x, y);
+        engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(new, result)))
+    }
+
+    /// Moves a tab with its living page to the end of another window's row.
+    fn hand_over(&mut self, id: TabId, to: WindowId) {
+        let Some(w) = self.window_of(id) else { return };
+        let (from, was_active, bad_hosts) = (w.id, w.active == id, w.bad_hosts.clone());
+        if was_active {
+            Self::close_find(w);
+        }
+        let Some(at) = w.tabs.iter().position(|t| t.id == id) else { return };
+        let mut tab = w.tabs.remove(at);
+        w.last_layout = None;
+        let next = w.tabs.get(at.min(w.tabs.len().saturating_sub(1))).map(|t| t.id);
+        if let (true, Some(next)) = (was_active, next) {
+            self.select(from, next);
+            // The keyboard goes with the tab.
+            if let Some(w) = self.window(from) {
+                w.focus = None;
+            }
+        }
+        let Some(w) = self.window(to) else { return };
+        tab.pinned = false;
+        if let Some(controller) = &tab.controller {
+            unsafe {
+                let _ = controller.SetParentWindow(w.hwnd);
+            }
+        }
+        w.tabs.push(tab);
+        w.bad_hosts.extend(bad_hosts);
+        w.last_layout = None;
+        self.downloads.iter_mut().filter(|d| d.tab == id).for_each(|d| d.window = to);
+        self.select(to, id);
+        self.send_icon(id);
+    }
+
+    /// A carried window that is let go over another window's row of tabs joins it.
+    fn window_dropped(&mut self, id: WindowId, mouse: POINT) {
+        if self.carried.take() != Some(id) {
+            return;
+        }
+        let Some(w) = self.window(id).filter(|w| w.tabs.len() == 1) else { return };
+        let (hwnd, private, tab) = (w.hwnd, w.private, w.active);
+        let Some((behind, x)) = window::tabs_behind(hwnd, mouse) else { return };
+        let Some(target) = self.windows.iter().find(|w| w.hwnd == behind && w.private == private && w.ready && w.fullscreen.is_none()) else { return };
+        let to = target.id;
+        self.hand_over(tab, to);
+        self.close_window(id);
+        self.refresh();
+        if let Some(w) = self.window(to) {
+            w.send(&json!({ "type": "place_tab", "id": tab, "x": x }));
+            unsafe {
+                let _ = SetForegroundWindow(w.hwnd);
+            }
+        }
+    }
+
     fn window(&mut self, id: WindowId) -> Option<&mut Window> {
         self.windows.iter_mut().find(|w| w.id == id)
     }
@@ -263,6 +345,12 @@ impl App {
             }
             Event::CloseWindow(id) => self.close_window(id),
             Event::Shortcut(id, shortcut) => self.shortcut(id, shortcut),
+            Event::TabShortcut(tab, shortcut) => {
+                if let Some(id) = self.window_of(tab).map(|w| w.id) {
+                    self.shortcut(id, shortcut);
+                }
+            }
+            Event::WindowDropped { window, x, y } => self.window_dropped(window, POINT { x, y }),
             Event::UiReady(id, result) => self.ui_ready(id, result),
             Event::UiCrashed(id) => {
                 if let Some(w) = self.window(id) {
@@ -505,11 +593,19 @@ impl App {
             }
             return;
         };
-        let (window, private) = (w.id, w.private);
+        let (window, private, hwnd) = (w.id, w.private, w.hwnd);
         w.last_layout = None;
         let Some(policy) = w.tabs.iter().find(|t| t.id == id).map(|t| t.policy.clone()) else { return };
         let result = result.and_then(|controller| {
-            let core = engine::setup_site(&environment, &controller, window, id, policy)?;
+            // The tab may have moved to another window while its view was starting.
+            let mut parent = HWND::default();
+            unsafe {
+                controller.ParentWindow(&mut parent)?;
+                if parent != hwnd {
+                    controller.SetParentWindow(hwnd)?;
+                }
+            }
+            let core = engine::setup_site(&environment, &controller, id, policy)?;
             Ok((controller, core))
         });
         let dark = self.dark(private);
@@ -1131,6 +1227,7 @@ impl App {
                     self.select(id, tab);
                 }
             }
+            Command::TearTab { id: tab, x, y } => self.report(|app| app.tear_tab(id, tab, x.clamp(0, 2000), y.clamp(0, 200))),
             Command::MoveTab { id: tab, to } => {
                 if let Some(from) = w.tabs.iter().position(|t| t.id == tab) {
                     let tab = w.tabs.remove(from);

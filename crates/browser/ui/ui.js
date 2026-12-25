@@ -9,8 +9,12 @@ const el = (tag, props = {}, ...children) => {
 };
 const button = (text, onclick, className = "") => el("button", { type: "button", textContent: text, onclick, className });
 
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+/** Runs an animation, or nothing for people who asked Windows for less movement. */
+const play = (node, frames, duration) => calm.matches ? null : node.animate(frames, { duration, easing: "cubic-bezier(.2, 0, 0, 1)" });
+
 let state = null;
-let shownView = "";
+let shownView = "", shownPlace = "";
 
 // Toolbar
 
@@ -26,7 +30,10 @@ const below = node => {
 };
 $("menu").onclick = e => send("menu", below(e.currentTarget));
 $("home").onclick = () => send("shortcut", { name: "home" });
-$("star").onclick = () => send("shortcut", { name: "favorite" });
+$("star").onclick = () => {
+  send("shortcut", { name: "favorite" });
+  play($("star"), [{ transform: "scale(1)" }, { transform: "scale(1.35)" }, { transform: "scale(1)" }], 280);
+};
 $("address-form").onsubmit = e => {
   e.preventDefault();
   const text = $("address").value.trim();
@@ -62,8 +69,8 @@ function showAddress() {
 
 // Tabs
 
-let dragging = null;
-let shownActive = null;
+let drag = null;
+let shownActive = null, shownOrder = null;
 const tabNodes = new Map(); // kept between updates, so a click is never lost to a redraw
 const tabIcons = new Map();
 
@@ -76,7 +83,8 @@ function makeTab(id) {
   node.role = "tab";
   node.onpointerdown = e => {
     if (e.button !== 0 || e.target === close || e.target === sound) return;
-    dragging = id;
+    drag = { id, node, startX: e.clientX, startY: e.clientY, x: e.clientX, grab: e.clientX - node.getBoundingClientRect().left, live: false };
+    node.setPointerCapture(e.pointerId); // keeps the drag going outside the window
     if (id !== state.active) send("select_tab", { id });
   };
   node.onauxclick = e => { if (e.button === 1) send("close_tab", { id }); };
@@ -85,14 +93,42 @@ function makeTab(id) {
   node.onkeydown = e => { if (e.key === "Enter" && e.target === node) send("select_tab", { id }); };
   return { node, icon, name, sound, close, shownIcon: null };
 }
+const orderOf = tabs => tabs.map(t => `${t.id}${t.pinned ? "p" : ""}`).join();
+const SHUT = { maxWidth: "0px", minWidth: "0px", paddingLeft: "0px", paddingRight: "0px", marginRight: "-2px", opacity: 0 };
+
+function removeTab(id) {
+  const { node } = tabNodes.get(id);
+  tabNodes.delete(id);
+  tabIcons.delete(id);
+  const width = `${node.offsetWidth}px`;
+  node.className = "closing " + node.className;
+  node.removeAttribute("aria-selected");
+  node.role = "presentation";
+  const shrink = play(node, [{ maxWidth: width, minWidth: width, opacity: 1 }, SHUT], 160);
+  if (shrink) shrink.onfinish = () => node.remove(); else node.remove();
+}
+
 function showTabs() {
   const bar = $("tabs");
-  for (const id of tabNodes.keys()) if (!state.tabs.some(t => t.id === id)) { tabNodes.get(id).node.remove(); tabNodes.delete(id); tabIcons.delete(id); }
-  state.tabs.forEach((tab, at) => {
-    if (!tabNodes.has(tab.id)) tabNodes.set(tab.id, makeTab(tab.id));
+  const order = orderOf(state.tabs);
+  const moved = order !== shownOrder || drag?.done;
+  // Tabs were added, closed or moved by something else, so a drag no longer fits.
+  if (drag?.live && moved) drag = null;
+  const before = new Map();
+  if (moved) {
+    for (const [id, { node }] of tabNodes) before.set(id, node.getBoundingClientRect().left);
+    bar.classList.remove("sorting");
+    for (const { node } of tabNodes.values()) node.style.transform = "";
+    for (const id of [...tabNodes.keys()]) if (!state.tabs.some(t => t.id === id)) removeTab(id);
+  }
+  const added = [];
+  let next = bar.firstElementChild;
+  for (const tab of state.tabs) {
+    if (!tabNodes.has(tab.id)) { tabNodes.set(tab.id, makeTab(tab.id)); added.push(tab.id); }
     const t = tabNodes.get(tab.id);
-    if (bar.children[at] !== t.node) bar.insertBefore(t.node, bar.children[at] ?? null);
-    t.node.className = `tab${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}`;
+    while (next?.classList.contains("closing")) next = next.nextElementSibling;
+    if (next === t.node) next = next.nextElementSibling; else bar.insertBefore(t.node, next);
+    t.node.className = `tab${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
     t.node.title = t.node.ariaLabel = tab.title;
     t.node.ariaSelected = String(tab.id === state.active);
     t.name.textContent = tab.title;
@@ -106,24 +142,101 @@ function showTabs() {
       t.icon.classList.toggle("icon", !icon.startsWith("data:"));
       t.icon.replaceChildren(icon.startsWith("data:") ? el("img", { src: icon, alt: "" }) : icon);
     }
-  });
-  if (shownActive !== state.active) { shownActive = state.active; tabNodes.get(state.active)?.node.scrollIntoView({ inline: "nearest", block: "nearest" }); }
+  }
+  const active = tabNodes.get(state.active)?.node;
+  const reveal = () => active?.scrollIntoView({ inline: "nearest", block: "nearest" });
+  if (shownActive !== state.active && !drag?.live) { shownActive = state.active; reveal(); }
+  if (moved && shownOrder !== null) {
+    for (const id of added) {
+      const grow = play(tabNodes.get(id).node, [{ ...SHUT, offset: 0 }], 200);
+      if (grow) grow.onfinish = reveal;
+    }
+    // Slide every tab from where it was to its new place. Opening and closing already push the others along.
+    const sameTabs = !added.length && before.size === state.tabs.length;
+    if (sameTabs) for (const [id, left] of before) {
+      const { node } = tabNodes.get(id);
+      const by = left - node.getBoundingClientRect().left;
+      if (Math.abs(by) > 0.5) play(node, [{ transform: `translateX(${by}px)` }, { transform: "none" }], 180);
+    }
+  }
+  shownOrder = order;
 }
 $("tabs").onwheel = e => { $("tabs").scrollLeft += e.deltaY || e.deltaX; };
-addEventListener("pointermove", e => {
-  if (dragging === null || !(e.buttons & 1)) { dragging = null; return; }
-  const from = state.tabs.findIndex(t => t.id === dragging);
-  const to = state.tabs.findIndex(t => {
-    const r = tabNodes.get(t.id).node.getBoundingClientRect();
-    return e.clientX >= r.left && e.clientX < r.right;
+
+// Dragging a tab: it follows the mouse along the row, and leaves the window when pulled away from it.
+
+function startDrag() {
+  const bar = $("tabs");
+  const from = state.tabs.findIndex(t => t.id === drag.id);
+  const boxes = state.tabs.map(t => { const { offsetLeft: left, offsetWidth: width } = tabNodes.get(t.id).node; return { left, width }; });
+  // Pinned tabs stay among the pinned ones, and the others after them.
+  const pinned = state.tabs.filter(t => t.pinned).length;
+  const [first, last] = state.tabs[from].pinned ? [0, pinned - 1] : [pinned, state.tabs.length - 1];
+  Object.assign(drag, { live: true, from, to: from, boxes, first, last, scroll: bar.scrollLeft });
+  bar.classList.add("sorting");
+  drag.node.classList.add("dragging");
+  requestAnimationFrame(scrollAtEdges);
+}
+function moveDrag() {
+  const { boxes, from, first, last } = drag;
+  const own = boxes[from], end = boxes[last].left + boxes[last].width - own.width;
+  const left = Math.max(boxes[first].left, Math.min(end, own.left + drag.x - drag.startX + $("tabs").scrollLeft - drag.scroll));
+  const middle = i => boxes[i].left + boxes[i].width / 2;
+  let to = from;
+  while (to < last && left + own.width > middle(to + 1)) to++;
+  while (to > first && left < middle(to - 1)) to--;
+  drag.to = to;
+  state.tabs.forEach((t, i) => {
+    const by = i === from ? left - own.left : i > from && i <= to ? -own.width - 2 : i < from && i >= to ? own.width + 2 : 0;
+    tabNodes.get(t.id).node.style.transform = by ? `translateX(${by}px)` : "";
   });
-  if (from < 0 || to < 0 || from === to || state.tabs[from].pinned !== state.tabs[to].pinned) return;
-  // Swap only past the middle, so tabs of different widths don't jump back and forth.
-  const r = tabNodes.get(state.tabs[to].id).node.getBoundingClientRect();
-  const middle = r.left + r.width / 2;
-  if (to > from ? e.clientX > middle : e.clientX < middle) send("move_tab", { id: dragging, to });
+}
+function scrollAtEdges() {
+  if (!drag?.live) return;
+  const bar = $("tabs"), { left, right } = bar.getBoundingClientRect(), was = bar.scrollLeft;
+  if (drag.x < left + 30) bar.scrollLeft -= 8;
+  if (drag.x > right - 30) bar.scrollLeft += 8;
+  if (bar.scrollLeft !== was) moveDrag();
+  requestAnimationFrame(scrollAtEdges);
+}
+function endDrag() {
+  if (!drag) return;
+  const { live, id, from, to } = drag;
+  if (!live) { drag = null; return; }
+  if (to !== from) {
+    state.tabs.splice(to, 0, ...state.tabs.splice(from, 1));
+    send("move_tab", { id, to });
+  }
+  drag = { done: true };
+  showTabs();
+  drag = null;
+}
+addEventListener("pointermove", e => {
+  if (!drag) return;
+  if (!(e.buttons & 1)) return endDrag();
+  drag.x = e.clientX;
+  const row = $("strip").getBoundingClientRect();
+  const alone = state.tabs.length === 1;
+  if (!drag.live && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
+  if (alone || e.clientY < row.top - 30 || e.clientY > row.bottom + 30 || e.clientX < -30 || e.clientX > innerWidth + 30) {
+    const { id, grab, startY } = drag;
+    if (drag.live) { drag.to = drag.from; endDrag(); }
+    drag = null;
+    // Where the mouse will hold the new window: on its first tab.
+    send("tear_tab", { id, x: Math.round((8 + grab) * devicePixelRatio), y: Math.round(startY * devicePixelRatio) });
+    return;
+  }
+  if (!drag.live) startDrag();
+  moveDrag();
 });
-addEventListener("pointerup", () => { dragging = null; });
+for (const name of ["pointerup", "pointercancel", "blur"]) addEventListener(name, endDrag);
+
+/** A tab dropped here from another window goes where the mouse was. */
+function placeTab(id, x) {
+  const others = state.tabs.filter(t => t.id !== id);
+  const to = others.filter(t => { const r = tabNodes.get(t.id).node.getBoundingClientRect(); return r.left + r.width / 2 < x; }).length;
+  send("move_tab", { id, to });
+}
 
 // Questions and find
 
@@ -320,9 +433,12 @@ function showView() {
     { start: [state.favorites, state.settings.engine, state.settings.frequent, state.dark], insecure: state.address, downloads: state.downloads, settings: state.settings }[state.view]]);
   if (key === shownView) return;
   shownView = key;
+  const place = `${state.active} ${state.view}`, entering = place !== shownPlace;
+  shownPlace = place;
   viewSince = performance.now();
   $("view").replaceChildren(...(views[state.view] ? [views[state.view]()].flat() : []));
   if (state.view === "start") { showClock(); drawMotes(); }
+  if (entering && $("view").lastElementChild) play($("view").lastElementChild, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 240);
 }
 
 // Messages from the program
@@ -331,6 +447,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "list") return showList(data);
   if (data.type === "home") return showHome(data);
   if (data.type === "tab_icon") { tabIcons.set(data.id, data.icon); if (state) showTabs(); return; }
+  if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio);
   if (data.type === "focus") { const box = $(data.id); box.focus(); box.select(); return; }
   state = data;
   document.documentElement.classList.toggle("dark", state.dark);

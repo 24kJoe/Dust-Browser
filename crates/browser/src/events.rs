@@ -20,6 +20,10 @@ pub enum Event {
     Focused(WindowId),
     CloseWindow(WindowId),
     Shortcut(WindowId, Shortcut),
+    /// From a page: it may have moved to another window since it was opened.
+    TabShortcut(TabId, Shortcut),
+    /// The person let go of a window they were moving, with the mouse at this point on the screen.
+    WindowDropped { window: WindowId, x: i32, y: i32 },
     UiReady(WindowId, Result<ICoreWebView2Controller>),
     UiCrashed(WindowId),
     Ui(WindowId, Command),
@@ -118,6 +122,8 @@ pub enum Command {
     CloseTab { id: TabId },
     SelectTab { id: TabId },
     MoveTab { id: TabId, to: usize },
+    /// A tab was pulled out of the row, held at this point inside the new window.
+    TearTab { id: TabId, x: i32, y: i32 },
     Menu { x: i32, y: i32 },
     TabMenu { id: TabId, x: i32, y: i32 },
     TabAction { id: TabId, action: TabAction },

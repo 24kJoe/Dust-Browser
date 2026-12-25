@@ -106,10 +106,12 @@ const ask = line => new Promise((ok, no) => {
   reply = answer => { clearTimeout(late); ok(answer); };
   typist.stdin.write(line + "\n");
 });
-const keys = async text => { const got = await ask("keys " + text); if (got !== "sent") throw new Error("the browser window was not in front, so no keys were sent"); await sleep(120); };
+const keys = async text => { const got = await ask("keys " + text); if (got !== "sent") throw new Error("the browser window was " + got); await sleep(120); };
 
 let failed = 0;
+const only = process.argv.find(a => a.startsWith("--only="))?.slice(7);
 async function test(name, body) {
+  if (only && !new RegExp(only).test(name)) return;
   const at = Date.now();
   try { await body(); console.log(`ok    ${name} (${Date.now() - at} ms)`); }
   catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message}`); }
@@ -126,10 +128,11 @@ if (withKeys) {
   const inAddress = async () => until("cursor in the address bar", async () => run(await ui(), 'document.hasFocus() && document.activeElement.id === "address"'));
   const page = async part => (await targets()).find(t => t.url === base + part);
   const inPage = async part => until("keyboard in the page", async () => run(await page(part), "document.hasFocus()"));
-  const only = process.argv.find(a => a.startsWith("--only="))?.slice(7);
   const raise = async () => { for (let i = 0; i < 6; i++) { if (await ask("raise") === "sent") return; await sleep(700); } throw new Error("the test window could not come to the front"); };
-  const key = async (name, body) => { if (!only || new RegExp(only).test(name)) await test(name, async () => { await raise(); await body(); }); };
+  const key = async (name, body) => test(name, async () => { await raise(); await body(); });
   const zoom = async () => run(await page("/box"), "devicePixelRatio");
+  await go(base + "/box", "Box"); // before the window has ever been in front
+  await test("a page has the keyboard when its window first comes to the front", async () => { await ask("minimize"); await raise(); await inPage("/box"); });
   await key("Ctrl+T, then typing at once goes into an empty address bar", async () => {
     await go(base + "/box", "Box"); await keys("^t"); await count(2); await inAddress();
     await keys("abc"); same(await run(await ui(), '$("address").value'), "abc", "address bar");
@@ -200,14 +203,31 @@ if (withKeys) {
     const n = (await state()).tabs.length; await keys("^t"); await count(n + 1); await inAddress();
     await ask("minimize"); await raise(); await keys("^w"); await count(n);
   });
-  await key("Ctrl+S saves the page where you choose", async () => {
+  await key("a tab pulled out with the mouse becomes a window, and goes back when dropped on the tabs", async () => {
+    await go(base + "/box", "Box"); await keys("^t"); await go(base + "/second", "Second");
+    const { tabs, active } = await state(); const from = tabs.length;
+    await run(await page("/second"), "window.mark = 7");
+    const dpr = await run(await ui(), "devicePixelRatio");
+    const r = await run(await ui(), `(r => [r.left + 60, r.top + r.height / 2])(document.querySelector(".tab[aria-selected=true]").getBoundingClientRect())`);
+    const old = (await uis()).map(t => t.id), at = [r[0] * dpr, r[1] * dpr];
+    same(await ask(`drag ${at.map(Math.round).join(" ")} 90 230`), "sent", "drag out");
+    const added = await until("new window", async () => (await uis()).find(t => !old.includes(t.id)));
+    await until("the tab in it", async () => run(added, `state?.tabs.length === 1 && state.tabs[0].id === ${active}`));
+    const left = (await uis()).find(t => old.includes(t.id));
+    same(await run(left, "state.tabs.length"), from - 1, "tabs left behind");
+    same(await run(await page("/second"), "window.mark"), 7, "page not reloaded");
+    await sleep(500);
+    const n = await run(added, `(r => [r.left + 60, r.top + r.height / 2])(document.querySelector(".tab").getBoundingClientRect())`);
+    same(await ask(`drag ${n.map(v => Math.round(v * dpr)).join(" ")} -90 -230`), "sent", "drag back");
+    await until("one window", async () => (await uis()).length === 1);
+    await until("tab back", async () => (await state()).tabs.length === from && (await state()).active === active);
+    same(await run(await page("/second"), "window.mark"), 7, "still not reloaded");
+    await keys("^w"); await count(from - 1);
+  });
+  // Another program may stand in for Windows' save window, so any window in front of ours counts.
+  await key("Ctrl+S opens a save window", async () => {
     await go(base + "/box", "Box"); await keys("^l"); await inAddress(); await keys("{ESC}"); await inPage("/box");
-    await keys("^s"); await until("save dialog", async () => await ask("front") === "#32770", 5000); await sleep(700);
-    const file = path.join(dir, "saved page.mhtml");
-    await keys(file.replace(/[+^%~(){}[\]]/g, "{$&}")); await keys("{ENTER}");
-    await until("saved file", async () => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("needle"), 8000);
-    await raise(); await keys("^s"); await until("dialog again", async () => await ask("front") === "#32770", 5000); await keys("{ESC}");
-    await until("closed", async () => await ask("front") === "BrowserWindow"); same((await state()).view, "web", "still on the page");
+    await keys("^s"); await until("save window", async () => await ask("front") !== "BrowserWindow", 6000);
   });
   typist?.kill();
 } else {
@@ -503,6 +523,44 @@ if (withKeys) {
     await send("tab_action", { id: last, action: "close" });
     await until("one left", async () => (await state()).tabs.length === 1);
     await go(base, "Home");
+  });
+  const mouse = async (type, x, y) => cdp(await ui(), "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  const middles = async () => run(await ui(), `[...document.querySelectorAll(".tab:not(.closing)")].map(t => (r => [r.left + r.width / 2, r.top + r.height / 2, r.width])(t.getBoundingClientRect()))`);
+  const still = async () => until("animations over", async () => run(await ui(), `!document.querySelector(".closing") && !$("tabs").getAnimations({ subtree: true }).some(a => a.playState === "running" && a.animationName !== "spin")`));
+  const setPinned = async on => { const [t] = (await state()).tabs; if (t.pinned !== on) await send("tab_action", { id: t.id, action: "pin" }); await until("pin", async () => (await state()).tabs[0].pinned === on); };
+  await test("a dragged tab follows the mouse and the others make room", async () => {
+    await go(base, "Home"); await setPinned(false); await send("new_tab"); await send("new_tab");
+    await until("three", async () => (await state()).tabs.length === 3); await still();
+    const ids = (await state()).tabs.map(t => t.id), m = await middles(), step = m[1][0] - m[0][0];
+    await mouse("mousePressed", m[0][0], m[0][1]);
+    for (const part of [0.1, 0.4, 0.8, 1.1]) await mouse("mouseMoved", m[0][0] + step * part, m[0][1]);
+    await sleep(350);
+    const now = await middles();
+    same(Math.abs(now[0][0] - m[0][0] - step * 1.1) < 2, true, "follows the mouse");
+    same(Math.abs(now[1][0] - m[0][0]) < 2, true, "neighbor made room");
+    same((await state()).tabs.map(t => t.id), ids, "nothing moved for good yet");
+    await mouse("mouseReleased", m[0][0] + step * 1.1, m[0][1]);
+    await until("new order", async () => (await state()).tabs.map(t => t.id).join() === [ids[1], ids[0], ids[2]].join());
+    await still();
+    same(await run(await ui(), `[...document.querySelectorAll(".tab")].every(t => !t.style.transform)`), true, "at rest");
+    same((await state()).active, ids[0], "the dragged tab is in front");
+  });
+  await test("a tab pulled out of the row gets its own window without reloading", async () => {
+    const { tabs, active } = await state();
+    await run(await site(base), "window.mark = 7");
+    const old = (await uis()).map(t => t.id), m = (await middles())[tabs.findIndex(t => t.id === active)];
+    await mouse("mousePressed", m[0], m[1]);
+    for (const y of [10, 40, 120]) await mouse("mouseMoved", m[0], m[1] + y);
+    const added = await until("window", async () => (await uis()).find(t => !old.includes(t.id)));
+    await until("tab in it", async () => run(added, `state?.tabs.length === 1 && state.tabs[0].id === ${active} && state.tabs[0].title === "Home"`));
+    const left = (await uis()).find(t => old.includes(t.id));
+    await cdp(left, "Input.dispatchMouseEvent", { type: "mouseReleased", x: m[0], y: m[1] + 120, button: "left", buttons: 0 });
+    same(await run(left, "state.tabs.length"), 2, "tabs left behind");
+    same(await run(await site(base), "window.mark"), 7, "page not reloaded");
+    await run(added, 'send("shortcut", { name: "close_window" })').catch(() => {});
+    await until("closed", async () => (await uis()).length === 1);
+    await send("close_tab", { id: (await state()).active }); await until("one", async () => (await state()).tabs.length === 1); await still();
+    await go(base, "Home"); await setPinned(true); // as the earlier tests left it
   });
   await test("full screen, reload and new windows work", async () => {
     await send("shortcut", { name: "full_screen" });

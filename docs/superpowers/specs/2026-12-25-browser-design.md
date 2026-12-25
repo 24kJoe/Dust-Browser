@@ -60,3 +60,9 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 - Homepage: clock, search, favorites and frequently visited sites (at least two visits; each opens the site's front page). Everything comes from this computer. Private windows show no visited sites, and a setting hides them everywhere.
 - Site icons are kept in `icons.json` and removed with history, except those of favorites.
 - Shortcuts follow Chrome's list; F1 shows them. Websites get Ctrl+K, Ctrl+E, Ctrl+P and the developer tools keys first. Editing keys are never taken.
+
+## Version 0.3: moving tabs
+
+- A dragged tab follows the mouse along the row and the others slide aside. Pinned tabs stay among the pinned ones.
+- Pulled more than 30 px away from the row, a tab becomes a window that Windows itself moves, so snapping works. The page keeps running. Dropped on another window's tabs, it joins them there. Private and normal windows never mix.
+- Short animations for opening, closing and moving tabs, our own pages, and buttons. All are off when Windows is set to show fewer animations.

@@ -6,14 +6,14 @@ use std::{ffi::c_void, path::Path};
 use windows::Win32::{
     Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
-        Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
+        Dwm::{DWMWA_CLOAKED, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::{
             ClientToScreen, CreateSolidBrush, DeleteObject, FillRect, GetMonitorInfoW, HDC, HMONITOR, InvalidateRect,
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
         },
     },
     System::{Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
-    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Shell::{Common::COMDLG_FILTERSPEC, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
+    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON, VK_RBUTTON}, Shell::{Common::COMDLG_FILTERSPEC, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
@@ -225,6 +225,61 @@ pub fn menu(hwnd: HWND, x: i32, y: i32, items: &[(usize, String)]) -> usize {
     }
 }
 
+/// Puts the window under the mouse, held at this point inside it, and lets Windows move it from there, so snapping works.
+pub fn drag(hwnd: HWND, x: i32, y: i32) {
+    unsafe {
+        if in_background() {
+            return show(hwnd, false);
+        }
+        let mut mouse = POINT::default();
+        let _ = GetCursorPos(&mut mouse);
+        if !is_maximized(hwnd) {
+            let (mut frame, mut inside) = (RECT::default(), POINT { x, y: y + top_strip(hwnd) });
+            let _ = GetWindowRect(hwnd, &mut frame);
+            let _ = ClientToScreen(hwnd, &mut inside);
+            let (left, top) = (mouse.x - (inside.x - frame.left), mouse.y - (inside.y - frame.top));
+            let _ = SetWindowPos(hwnd, Some(HWND_TOP), left, top, 0, 0, SWP_NOSIZE);
+        }
+        let _ = ShowWindow(hwnd, SW_SHOW);
+        let button = if GetSystemMetrics(SM_SWAPBUTTON) != 0 { VK_RBUTTON } else { VK_LBUTTON };
+        if GetAsyncKeyState(button.0.into()) < 0 {
+            let _ = ReleaseCapture();
+            let at = (mouse.x as u16 as isize) | ((mouse.y as u16 as isize) << 16);
+            let _ = PostMessageW(Some(hwnd), WM_NCLBUTTONDOWN, WPARAM(HTCAPTION as usize), LPARAM(at));
+        }
+    }
+}
+
+/// The window right behind this one at a point on the screen, if its row of tabs is there, and how far along the row.
+pub fn tabs_behind(hwnd: HWND, mouse: POINT) -> Option<(HWND, i32)> {
+    unsafe {
+        let mut next = hwnd;
+        loop {
+            next = GetWindow(next, GW_HWNDNEXT).ok()?;
+            let mut rect = RECT::default();
+            let _ = GetWindowRect(next, &mut rect);
+            let covers = (rect.left..rect.right).contains(&mouse.x) && (rect.top..rect.bottom).contains(&mouse.y);
+            let see_through = GetWindowLongPtrW(next, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0;
+            if covers && !see_through && IsWindowVisible(next).as_bool() && !IsIconic(next).as_bool() && !is_cloaked(next) {
+                break;
+            }
+        }
+        let mut at = mouse;
+        let _ = ScreenToClient(next, &mut at);
+        let row = top_strip(next) + 40 * GetDpiForWindow(next) as i32 / 96;
+        (0..row).contains(&at.y).then_some((next, at.x))
+    }
+}
+
+/// Windows keeps some windows, such as those of suspended apps, "visible" while showing nothing.
+fn is_cloaked(hwnd: HWND) -> bool {
+    let mut cloaked = 0u32;
+    unsafe {
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
+    }
+    cloaked != 0
+}
+
 pub fn open_file(hwnd: HWND, path: &Path) -> bool {
     unsafe { ShellExecuteW(Some(hwnd), w!("open"), &HSTRING::from(path.as_os_str()), None, None, SW_SHOWNORMAL).0 as usize > 32 }
 }
@@ -290,6 +345,10 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 return LRESULT(0);
             }
             WM_SIZE | WM_MOVE if id != 0 => post(Event::Resized(id)),
+            WM_EXITSIZEMOVE if id != 0 => {
+                let at = GetMessagePos();
+                post(Event::WindowDropped { window: id, x: at as i16 as i32, y: (at >> 16) as i16 as i32 });
+            }
             WM_SETFOCUS if id != 0 => post(Event::Focused(id)),
             WM_SETTINGCHANGE if id != 0 => post(Event::ThemeChanged),
             WM_CLOSE => {
