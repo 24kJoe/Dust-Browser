@@ -1,5 +1,5 @@
 use crate::{engine::{flag, text}, events::*};
-use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, reader::Article};
+use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, media::Media, reader::Article};
 use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc, time::Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
@@ -18,6 +18,8 @@ pub enum View {
     Settings,
     Shortcuts,
     Reader,
+    Extensions,
+    Profiles,
 }
 
 /// An https attempt that can fall back to asking about http.
@@ -54,6 +56,11 @@ pub struct Tab {
     /// A site's name and its small picture, as a data address. Read it with `icon`.
     pub site_icon: Option<(String, String)>,
     pub pinned: bool,
+    /// The number of the group it belongs to.
+    pub group: Option<usize>,
+    /// It has made sound since its page was opened, so it stays in the media panel while paused.
+    pub heard: bool,
+    pub media: Option<Media>,
     pub playing: bool,
     pub muted: bool,
     pub loading: bool,
@@ -76,7 +83,7 @@ impl Tab {
         Self {
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
             opener: None, from_page: false, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
-            site_icon: None, pinned: false, playing: false, muted: false, loading: false, readable: false, article: None, hidden: None, asleep: false, upgrade: None,
+            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, loading: false, readable: false, article: None, hidden: None, asleep: false, upgrade: None,
             prompts: VecDeque::new(), decisions: HashMap::new(), find: None,
         }
     }
@@ -127,6 +134,7 @@ impl Tab {
         self.title = text(|v| unsafe { core.DocumentTitle(v) });
         if let Ok(sound) = core.cast::<ICoreWebView2_8>() {
             self.playing = flag(|v| unsafe { sound.IsDocumentPlayingAudio(v) });
+            self.heard |= self.playing;
             self.muted = flag(|v| unsafe { sound.IsMuted(v) });
         }
     }
@@ -169,7 +177,9 @@ impl Tab {
         match &self.view {
             View::Start => "New tab".into(),
             View::History => "History".into(),
-            View::Favorites => "Favorites".into(),
+            View::Favorites => "Bookmarks".into(),
+            View::Extensions => "Extensions".into(),
+            View::Profiles => "Profiles".into(),
             View::Downloads => "Downloads".into(),
             View::Settings => "Settings".into(),
             View::Shortcuts => "Keyboard shortcuts".into(),
@@ -191,6 +201,8 @@ impl Tab {
             View::Settings => "settings",
             View::Shortcuts => "shortcuts",
             View::Reader => "reader",
+            View::Extensions => "extensions",
+            View::Profiles => "profiles",
         }
     }
 

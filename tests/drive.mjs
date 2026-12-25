@@ -1,5 +1,5 @@
 // Drives the real browser through its debugging port, against a server on this computer.
-// Usage: node tests/drive.mjs [--keys] [--part=1|2|3] (the parts do not need each other and can run at the same time)
+// Usage: node tests/drive.mjs [--keys] [--part=1|2|3|4|5] (the parts do not need each other and can run at the same time)
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
@@ -22,8 +22,12 @@ const pages = {
   "/icon": `<title>Icon</title><link rel="icon" href="/dot.png"><input id="box" value="hello world"><p>text</p>`,
   "/article": `<title>Story</title><meta name="author" content="A. Writer"><nav><p>${"Menu words that nobody wants to read here at all. ".repeat(3)}</p></nav><article><h1>The story</h1>${["First", "Second", "Third", "Fourth"].map(n => `<p>${n} part. ${"This is a sentence of the story, long enough to read. ".repeat(6)}</p>`).join("")}<h2>&lt;b&gt;Later&lt;/b&gt;</h2><blockquote>Someone said it.</blockquote><pre>let x = 1;</pre></article><footer><p>${"Footer words. ".repeat(9)}</p></footer>`,
   "/busy": `<title>Busy</title><script>window.n = 0; setInterval(() => n++, 50)</script>`,
+  "/player": `<title>Player</title><audio id="a" loop src="/tone.wav"></audio><script>navigator.mediaSession.metadata = new MediaMetadata({ title: "A <b>song</b>", artist: "The band" })</script>`,
+  "/login": `<title>Login</title><form action="/second"><input id="user" name="user" autocomplete="username"><input id="pass" type="password" name="pass" autocomplete="current-password"><button id="go">Go</button></form>`,
   "/popup": `<title>Popup</title><script>window.open("/second")</script>`,
 };
+// Twenty seconds of a very quiet tone.
+const tone = (n => { const b = Buffer.alloc(44 + n * 2); b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(40 * Math.sin(i / 4)), 44 + i * 2); return b; })(160000);
 const server = createServer((req, res) => {
   if (!req.headers.host.startsWith("127.")) plainRequests.push(req.headers.host + req.url);
   if (req.url.startsWith("/file/")) {
@@ -31,6 +35,7 @@ const server = createServer((req, res) => {
     return res.end("harmless text");
   }
   if (req.url === "/dot.png") { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YSNCEmIY1TCqYfhqAACQMxgQN89sbgAAAABJRU5ErkJggg==", "base64")); }
+  if (req.url === "/tone.wav") { res.writeHead(200, { "Content-Type": "audio/wav", "Accept-Ranges": "none" }); return res.end(tone); }
   if (req.url === "/204") { res.writeHead(204); return res.end(); }
   if (req.url === "/to-insecure") { res.writeHead(302, { Location: "http://redirected.test/page" }); return res.end(); }
   if (req.url === "/slow-file") {
@@ -47,9 +52,9 @@ const base = `http://127.0.0.1:${port}`;
 
 const wantedPart = Number(process.argv.find(a => a.startsWith("--part="))?.slice(7) ?? 0);
 let debugPort, child;
-async function launch() {
+async function launch(...more) {
   debugPort = 9400 + Math.floor(Math.random() * 500);
-  child = spawn(exe, ["--data-dir", dir], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP *.test 127.0.0.1:${port}"` } });
   const mine = child;
   mine.stderr.on("data", d => console.log(`      browser: ${d}`));
@@ -753,7 +758,7 @@ if (withKeys) {
   await test("the menu is drawn by Dust, and choosing in it works", async () => {
     await go(base + "/", "Home");
     const text = await menuAt();
-    for (const part of ["New tab", "New window", "Private", "Search tabs", "Add to favorites", "Print", "Zoom", "100%", "History", "Settings"]) if (!text.includes(part)) throw new Error(part + " missing");
+    for (const part of ["New tab", "New window", "Private", "Search tabs", "Add bookmark", "Print", "Zoom", "100%", "History", "Settings"]) if (!text.includes(part)) throw new Error(part + " missing");
     const size = await run(await popup(), "(r => [innerWidth >= r.width, r.width > 200, r.height > 300])(document.getElementById('root').getBoundingClientRect())");
     same(size, [true, true, true], "size");
     await run(await popup(), `document.querySelector('[title^="Zoom in"]').click()`);
@@ -902,6 +907,239 @@ if (withKeys) {
     await send("select_tab", { id: busy }); await until("awake", async () => !(await tab(busy)).asleep);
     const n = await until("running", async () => run(await site("/busy"), "n")); await sleep(300);
     same(await run(await site("/busy"), "n") > n, true, "carries on");
+  });
+  part = 4;
+  const css = async (selector, what) => run(await ui(), `getComputedStyle(document.querySelector(${JSON.stringify(selector)}))[${JSON.stringify(what)}]`);
+  const seen = async (what, expression) => until(what, async () => run(await ui(), expression));
+  const setLook = async change => run(await ui(), `setLook(look => { ${change} })`);
+  const panel = async name => { if ((await state()).panel !== name) await send("panel", { name }); await until("panel " + name, async () => (await state()).panel === name); };
+  await test("a colour changes the whole browser, menus too, and private windows keep theirs", async () => {
+    const before = await css("#strip", "backgroundColor");
+    await setLook(`look.style.color = "#c7403c"`);
+    const red = await until("other colour", async () => { const c = await css("#strip", "backgroundColor"); return c !== before && c; });
+    await click("#menu"); await popupOpen("New tab");
+    const [bar, menu] = [await css("#chrome", "backgroundColor"), await run(await popup(), "getComputedStyle(document.body).backgroundColor")];
+    same(menu, bar, "menu colour"); await popupKey("Escape", 27); await popupGone();
+    const known = (await uis()).map(t => t.id);
+    await send("shortcut", { name: "private_window" });
+    const other = await until("private window", async () => { const t = (await uis()).find(t => !known.includes(t.id)); return t && await run(t, "!!state") && t; });
+    same(await run(other, `getComputedStyle(document.querySelector("#strip")).backgroundColor`), "rgb(23, 19, 42)", "private");
+    await run(other, `send("close")`).catch(() => {}); await until("closed", async () => (await uis()).length === known.length);
+    await setLook(`look.style.color = null`);
+    await until("back", async () => (await css("#strip", "backgroundColor")) === before);
+    if (red === before) throw new Error("no change");
+  });
+  await test("the Customize panel sets every part, and a theme can be saved and used again", async () => {
+    await send("set_theme", { theme: "Light" });
+    await panel("customize");
+    await run(await ui(), `(i => { i.value = "#204060"; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); })(document.querySelector('[data-part="strip"]'))`);
+    await until("tab row", async () => (await css("#strip", "backgroundColor")) === "rgb(32, 64, 96)");
+    await until("readable names", async () => { const c = (await css("#new-tab", "color")).match(/\d+/g); return Number(c[0]) > 120; });
+    await run(await ui(), `$("theme-name").value = "Mine"; $("save-theme").click()`);
+    await seen("saved", `state.look.saved.length === 1`);
+    await clickText("Back to Dust's own look");
+    await until("normal", async () => (await css("#strip", "backgroundColor")) === "rgb(231, 228, 224)");
+    await run(await ui(), `document.querySelector('[data-theme="Mine"]').click()`);
+    await until("used again", async () => (await css("#strip", "backgroundColor")) === "rgb(32, 64, 96)");
+    await stop(); await launch();
+    await until("kept", async () => (await css("#strip", "backgroundColor")) === "rgb(32, 64, 96)");
+    await setLook(`look.style.light = {}; look.saved = []`);
+  });
+  await test("a panel opens beside the website, which gets narrower and stays usable", async () => {
+    await go(base + "/link", "Link");
+    const wide = await run(await site("/link"), "innerWidth");
+    await panel("history");
+    const narrow = await until("narrower", async () => { const n = await run(await site("/link"), "innerWidth"); return n < wide && n; });
+    const width = await run(await ui(), `$("panel").offsetWidth`);
+    if (Math.abs(wide - narrow - width) > 2) throw new Error(`${wide} - ${narrow} is not ${width}`);
+    await seen("the page in the list", `[...document.querySelectorAll("#panel .row")].some(r => r.textContent.includes("Link"))`);
+    await click("#panel-close");
+    await until("wide again", async () => (await run(await site("/link"), "innerWidth")) === wide);
+  });
+  await test("every button of the toolbar does its work, and can be taken away", async () => {
+    await go(base, "Home");
+    for (const name of ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"]) await seen(name, `!!document.querySelector('#buttons [data-button="${name}"]')`);
+    await click('[data-button="copy_link"]');
+    await until("said so", async () => (await state()).notice === "Link copied.");
+    await click('[data-button="history"]'); await until("history", async () => (await state()).panel === "history");
+    await click('[data-button="history"]'); await until("closed", async () => (await state()).panel === null);
+    await click('[data-button="media"]'); await until("media", async () => (await state()).panel === "media");
+    const known = (await uis()).length;
+    await click('[data-button="private"]'); await until("private window", async () => (await uis()).length === known + 1);
+    for (const t of await uis()) if (await until("its state", async () => (await run(t, "state && [state.private]"))).then(s => s[0])) await run(t, `send("close")`).catch(() => {});
+    await until("closed", async () => (await uis()).length === known);
+    await panel("customize");
+    await run(await ui(), `document.querySelector('[data-toggle="devtools"]').click()`);
+    await seen("gone", `!document.querySelector('#buttons [data-button="devtools"]')`);
+    await run(await ui(), `document.querySelector('[data-toggle="devtools"]').click()`);
+    await seen("back", `!!document.querySelector('#buttons [data-button="devtools"]')`);
+    await send("panel", { name: null });
+  });
+  await test("bookmarks have a bar, can be renamed and open in a new tab", async () => {
+    await go(base, "Home");
+    await send("shortcut", { name: "favorite" });
+    await seen("in the bar", `document.querySelector("#bookmarks button")?.textContent.includes("Home")`);
+    await send("rename_favorite", { url: base + "/", title: "<i>Mine</i>" });
+    await seen("renamed", `document.querySelector("#bookmarks button .name").textContent === "<i>Mine</i>"`);
+    const n = (await state()).tabs.length;
+    await run(await ui(), `document.querySelector("#bookmarks button").dispatchEvent(new MouseEvent("auxclick", { button: 1, bubbles: true }))`);
+    await until("behind", async () => (await state()).tabs.length === n + 1);
+    await setLook("look.bookmarks_bar = false"); await seen("hidden", `$("bookmarks").hidden`);
+    await setLook("look.bookmarks_bar = true"); await seen("shown", `!$("bookmarks").hidden`);
+    await run(await ui(), `document.querySelector("#bookmarks button").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))`);
+    await popupOpen("Open in new tab"); await pick("Remove"); await popupGone();
+    await seen("removed", `$("bookmarks").hidden`);
+    await send("tab_action", { id: (await state()).active, action: "close_others" });
+  });
+  await test("the downloads page keeps its list, and finds, removes and clears", async () => {
+    const [a, b] = [`seven-${stamp}.txt`, `seven-${stamp}.zip`];
+    for (const name of [a, b]) { await send("go", { text: `${base}/file/${name}` }); await until(name, async () => (await state()).downloads.find(d => d.name === name && d.done)); }
+    await stop(); await launch();
+    await send("show_downloads");
+    const cards = async () => run(await ui(), `[...document.querySelectorAll("#files .file")].filter(f => !f.hidden).map(f => f.querySelector(".name").textContent)`);
+    await until("both", async () => { const c = await cards(); return c.includes(a) && c.includes(b); });
+    await run(await ui(), `(i => { i.value = ".zip"; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector("#file-search"))`);
+    await until("found", async () => JSON.stringify(await cards()) === JSON.stringify([b]));
+    fs.rmSync(path.join(downloads, b));
+    await run(await ui(), `(i => { i.value = ""; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector("#file-search"))`);
+    await send("close_view"); await send("show_downloads");
+    await seen("noticed as gone", `[...document.querySelectorAll("#files .file")].find(f => f.textContent.includes(${JSON.stringify(b)})).textContent.includes("Moved or deleted")`);
+    const id = (await state()).log.find(d => d.name === a).id;
+    await send("download_remove", { id });
+    await until("removed", async () => !(await cards()).includes(a));
+    same(fs.existsSync(path.join(downloads, a)), true, "the file itself stays");
+    await send("downloads_clear"); await until("empty", async () => (await cards()).length === 0);
+    await send("close_view");
+  });
+  await test("a download can be paused and continued", async () => {
+    await send("go", { text: base + "/slow-file" });
+    const slow = async () => (await state()).downloads.find(d => d.name.startsWith("slow-"));
+    await until("started", async () => (await slow())?.active);
+    await send("download_pause", { id: (await slow()).id });
+    await until("paused", async () => { const d = await slow(); return d.paused && d.active; });
+    await send("download_cancel", { id: (await slow()).id });
+    await until("canceled", async () => !(await slow()).active);
+  });
+  part = 5;
+  await test("tabs form a group that folds, renames, moves together and comes back", async () => {
+    await go(base, "Home");
+    for (const [p, t] of [["/second", "Second"], ["/box", "Box"], ["/link", "Link"]]) { await send("go", { text: base + p, new_tab: true }); await until(t, async () => { const s = await state(); return s.tabs.find(x => x.id === s.active).title === t && !s.loading; }); }
+    const order = async () => (await state()).tabs.map(t => t.title[0] + (t.group ? "*" : "")).join("");
+    const id = async title => (await state()).tabs.find(t => t.title === title).id;
+    await send("tab_menu", { id: await id("Second"), x: 50, y: 30 }); await popupOpen("Add to new group"); await pick("Add to new group");
+    await popupOpen("Ungroup");
+    const [g] = (await state()).groups;
+    await run(await popup(), `(i => { i.value = "Work"; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector("input")); document.querySelector('[data-color="green"]').click()`);
+    await until("named", async () => { const [x] = (await state()).groups; return x.name === "Work" && x.color === "green"; });
+    await popupKey("Escape", 27); await popupGone();
+    await send("tab_menu", { id: await id("Link"), x: 50, y: 30 }); await popupOpen("Add to Work"); await pick("Add to Work"); await popupGone();
+    await until("side by side", async () => (await order()) === "HS*L*B");
+    await send("move_tab", { id: await id("Box"), to: 2 }); await until("dropped inside", async () => (await order()) === "HS*B*L*");
+    await send("move_tab", { id: await id("Box"), to: 0 }); await until("pulled out", async () => (await order()) === "BHS*L*");
+    await send("select_tab", { id: await id("Link") });
+    await run(await ui(), `document.querySelector(".chip:not([hidden])").click()`);
+    await until("folded, and a tab outside it shows", async () => { const s = await state(); return s.groups[0].folded && !s.tabs.find(t => t.id === s.active).group; });
+    await sleep(300); same((await middles()).filter(m => m[2] > 1).length, 3, "tabs and the name that take room");
+    await stop(); await launch();
+    // Tabs that were not opened yet have no title.
+    await until("back", async () => { const s = await state(); return s.tabs.map(t => t.group ? "*" : ".").join("") === "..**" && s.groups[0].folded && s.groups[0].name === "Work"; });
+    await send("select_tab", { id: (await state()).tabs[2].id }); await until("unfolds for its tab", async () => !(await state()).groups[0].folded);
+    await send("group_menu", { group: (await state()).groups[0].id, x: 50, y: 30 }); await popupOpen("Close group"); await pick("Close group"); await popupGone();
+    await until("closed", async () => { const s = await state(); return s.tabs.length === 2 && !s.groups.length; });
+    if (!g) throw new Error("no group");
+  });
+  await test("a dragged tab joins the group it is dropped into", async () => {
+    await send("go", { text: base + "/second", new_tab: true }); await send("go", { text: base + "/link", new_tab: true });
+    await until("four", async () => { const s = await state(); return s.tabs.length === 4 && s.tabs[3].title === "Link"; });
+    const [a, , c, d] = (await state()).tabs;
+    await send("tab_menu", { id: c.id, x: 50, y: 30 }); await popupOpen("Add to new group"); await pick("Add to new group"); await popupOpen("Ungroup"); await popupKey("Escape", 27); await popupGone();
+    await send("tab_menu", { id: d.id, x: 50, y: 30 }); await popupOpen("Add to"); await pick("Add to Group"); await popupGone();
+    await until("grouped", async () => (await state()).tabs.filter(t => t.group).length === 2);
+    await still();
+    const m = await middles(), y = m[0][1] + 6;
+    await mouse("mousePressed", m[0][0], y);
+    for (let i = 1; i <= 8; i++) await mouse("mouseMoved", m[0][0] + (m[2][0] + 20 - m[0][0]) * i / 8, y);
+    await mouse("mouseReleased", m[2][0] + 20, y);
+    await until("joined", async () => (await state()).tabs.find(t => t.id === a.id).group);
+    await send("tab_action", { id: a.id, action: "close_others" });
+    await until("one", async () => (await state()).tabs.length === 1);
+  });
+  await test("music in any tab can be controlled from the panel", async () => {
+    await go(base + "/player", "Player");
+    const page = async () => site("/player");
+    await run(await page(), "document.getElementById('a').play()", { userGesture: true });
+    await until("sound", async () => (await state()).tabs.some(t => t.playing), 12000);
+    await send("shortcut", { name: "new_tab" });
+    await panel("media");
+    await seen("its name as text", `document.querySelector("#panel .media .name")?.textContent === "A <b>song</b>"`);
+    await click('#panel .media [data-act="toggle"]');
+    await until("paused", async () => run(await page(), "document.getElementById('a').paused"));
+    await seen("shown", `document.querySelector('#panel .media [data-act="toggle"]').ariaLabel === "Play"`);
+    await click('#panel .media [data-act="toggle"]');
+    await until("playing", async () => !(await run(await page(), "document.getElementById('a').paused")));
+    await run(await ui(), `(i => { i.value = 30; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector('#panel .media [data-act="volume"]'))`);
+    await until("quieter", async () => Math.abs((await run(await page(), "document.getElementById('a').volume")) - 0.3) < 0.01);
+    await send("panel", { name: null });
+    await send("tab_action", { id: (await state()).active, action: "close_others" });
+  });
+  await test("passwords and autofill can be switched off and forgotten", async () => {
+    same([(await state()).settings.passwords, (await state()).settings.autofill], [true, true], "at first");
+    await send("set_passwords", { on: false }); await until("off", async () => !(await state()).settings.passwords);
+    await send("set_passwords", { on: true });
+    send("forget_passwords"); await popupOpen("saved passwords"); await sleep(500); await pick("Delete passwords");
+    await until("done", async () => (await state()).notice.includes("deleted"));
+  });
+  await test("an extension is asked about, runs, can be switched off and removed", async () => {
+    const own = path.join(dir, "my-extension"); fs.mkdirSync(own);
+    fs.writeFileSync(path.join(own, "manifest.json"), JSON.stringify({ manifest_version: 3, name: "Test <i>ext</i>", version: "1.0", content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["c.js"] }], options_page: "o.html" }));
+    fs.writeFileSync(path.join(own, "c.js"), "document.documentElement.dataset.extension = 'here'"); fs.writeFileSync(path.join(own, "o.html"), "<title>Options</title>options");
+    const zip = path.join(dir, "ext.zip");
+    execFileSync("C:/Windows/System32/tar.exe", ["-a", "-cf", zip, "-C", own, "manifest.json", "c.js", "o.html"]);
+    await send("show_view", { name: "extensions" });
+    await until("page", async () => (await state()).view === "extensions");
+    await stop(); process.env.BROWSER_TEST_PICK = zip; await launch(); await go(base, "Home");
+    send("extension_add", { folder: false }); const text = await popupOpen("Test <i>ext</i>");
+    if (!text.includes("http://127.0.0.1/*")) throw new Error(text);
+    await sleep(500); await pick("Add extension");
+    const e = await until("listed", async () => (await state()).extensions[0]);
+    const runs = async () => { await go(base + "/second", "Second"); await go(base, "Home"); return run(await site(base + "/"), "document.documentElement.dataset.extension ?? null"); };
+    await until("runs", async () => (await runs()) === "here");
+    await stop(); await launch(); await go(base, "Home"); await until("still runs after a restart", async () => (await runs()) === "here");
+    await send("extension_on", { id: e.id, on: false }); await until("off", async () => (await runs()) === null);
+    await send("extension_on", { id: e.id, on: true }); await until("on", async () => (await runs()) === "here");
+    await send("extension_open", { id: e.id, page: "options" });
+    await until("its options", async () => { const s = await state(); return s.tabs.find(t => t.id === s.active).title === "Options"; });
+    await run(await site(base + "/").then(t => t), `location.href = "chrome-extension://${e.id}/o.html"; 0`).catch(() => {});
+    await send("close_tab", { id: (await state()).active });
+    send("extension_remove", { id: e.id }); await popupOpen("Remove"); await sleep(500); await pick("Remove");
+    await until("gone", async () => !(await state()).extensions.length && (await runs()) === null);
+    same(fs.readdirSync(path.join(dir, "Extensions")), [], "its files");
+  });
+  await test("a profile has its own things, and is deleted only when closed", async () => {
+    await go(base, "Home"); await send("shortcut", { name: "favorite" }); await until("bookmark", async () => (await state()).favorite);
+    await send("profile_add", { name: "Work", color: "green", open: false });
+    const p = await until("listed", async () => (await state()).profiles.find(p => p.name === "Work"));
+    await send("profile_open", { id: p.id });
+    await until("its folder", () => fs.existsSync(path.join(dir, "Profiles", p.id, "Engine")), 15000);
+    send("profile_delete", { id: p.id }); await popupOpen("Delete"); await sleep(500); await pick("Delete profile");
+    await until("refused", async () => (await state()).notice.includes("open"));
+    await stop(); await launch("--profile", p.id);
+    const s = await state(); same([s.profile.name, s.favorites.length, s.profiles.length], ["Work", 0, 2], "the other profile");
+    await stop(); await launch();
+    same((await state()).favorites.length, 1, "bookmarks of the first");
+    send("profile_delete", { id: p.id }); await popupOpen("Delete"); await sleep(500); await pick("Delete profile");
+    await until("deleted", async () => (await state()).profiles.length === 1 && !fs.existsSync(path.join(dir, "Profiles", p.id)));
+    await send("shortcut", { name: "favorite" });
+  });
+  await test("the homepage can show the person's own picture, and hide its parts", async () => {
+    await send("shortcut", { name: "home" }); await until("start", async () => (await state()).view === "start");
+    const dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YSNCEmIY1TCqYfhqAACQMxgQN89sbgAAAABJRU5ErkJggg==";
+    await send("set_background", { picture: dot });
+    await seen("shown", `document.querySelector(".backdrop")?.naturalWidth === 16`);
+    await send("set_background", { picture: "https://evil.test/x.png" }); await sleep(300);
+    await seen("not replaced", `document.querySelector(".backdrop")?.src.startsWith("data:")`);
+    await setLook("look.clock = false"); await seen("no clock", `!document.querySelector(".clock")`);
+    await setLook("look.clock = true; look.picture = false"); await seen("no picture", `!document.querySelector(".backdrop") && !!document.querySelector(".clock")`);
   });
 }
 } catch (e) { failed++; console.log(e.message); } finally {

@@ -28,7 +28,7 @@ let shownView = "", shownPlace = "";
 // Toolbar
 
 for (const [id, cmd] of Object.entries({
-  back: "back", forward: "forward", downloads: "show_downloads", "new-tab": "new_tab",
+  back: "back", forward: "forward", "new-tab": "new_tab",
   minimize: "minimize", maximize: "maximize", close: "close",
 })) $(id).onclick = () => send(cmd);
 
@@ -154,26 +154,32 @@ let shownActive = null, shownOrder = null;
 const tabNodes = new Map(); // kept between updates, so a click is never lost to a redraw
 const tabIcons = new Map();
 
+/** Where the mouse is, in screen pixels inside the window. */
+const at = e => ({ x: Math.round(e.clientX * devicePixelRatio), y: Math.round(e.clientY * devicePixelRatio) });
+
 function makeTab(id) {
   const icon = el("span", { className: "site" });
   const name = el("span", { className: "name" });
   const sound = button("", e => { e.stopPropagation(); send("tab_action", { id, action: "mute" }); }, "icon sound");
   const close = button("\uE8BB", e => { e.stopPropagation(); send("close_tab", { id }); }, "icon close");
-  const node = el("div", { tabIndex: 0 }, icon, name, sound, close);
+  const chip = button("", e => { e.stopPropagation(); send("fold_group", { group: tabNodes.get(id).group }); }, "chip");
+  chip.oncontextmenu = e => { e.stopPropagation(); e.preventDefault(); send("group_menu", { group: tabNodes.get(id).group, ...at(e) }); };
+  const node = el("div", { tabIndex: 0 }, chip, icon, name, sound, close);
   node.role = "tab";
   node.onpointerdown = e => {
-    if (e.button !== 0 || e.target === close || e.target === sound) return;
+    if (e.button !== 0 || e.target === close || e.target === sound || e.target === chip) return;
     drag = { id, node, startX: e.clientX, startY: e.clientY, x: e.clientX, grab: e.clientX - leftOf(node), live: false };
     node.setPointerCapture(e.pointerId); // keeps the drag going outside the window
     if (id !== state.active) send("select_tab", { id });
   };
   node.onauxclick = e => { if (e.button === 1) send("close_tab", { id }); };
   node.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
-  node.oncontextmenu = e => send("tab_menu", { id, x: Math.round(e.clientX * devicePixelRatio), y: Math.round(e.clientY * devicePixelRatio) });
+  node.oncontextmenu = e => send("tab_menu", { id, ...at(e) });
   node.onkeydown = e => { if (e.key === "Enter" && e.target === node) send("select_tab", { id }); };
-  return { node, icon, name, sound, close, shownIcon: null };
+  return { node, icon, name, sound, close, chip, group: null, shownIcon: null };
 }
-const orderOf = tabs => tabs.map(t => `${t.id}${t.pinned ? "p" : ""}`).join();
+const groupOf = tab => state.groups.find(g => g.id === tab.group);
+const orderOf = tabs => tabs.map(t => `${t.id}${t.pinned ? "p" : ""}${t.group ?? ""}${groupOf(t)?.folded ? "f" : ""}`).join();
 const leftOf = node => node.getBoundingClientRect().left;
 
 /** The tab fades where it was, outside the row, while the others close the gap. */function removeTab(id, box) {
@@ -207,13 +213,23 @@ function showTabs() {
     }
   }
   const added = [];
-  let next = bar.firstElementChild;
+  let next = bar.firstElementChild, lastGroup = null;
   for (const tab of state.tabs) {
     if (!tabNodes.has(tab.id)) { tabNodes.set(tab.id, makeTab(tab.id)); added.push(tab.id); }
     const t = tabNodes.get(tab.id);
     while (next?.classList.contains("closing")) next = next.nextElementSibling;
     if (next === t.node) next = next.nextElementSibling; else bar.insertBefore(t.node, next);
-    t.node.className = `tab${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${tab.asleep ? " asleep" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
+    const group = groupOf(tab), first = group && group.id !== lastGroup;
+    lastGroup = group?.id ?? null;
+    t.group = tab.group;
+    t.chip.hidden = !first;
+    if (first) {
+      t.chip.textContent = group.name;
+      t.chip.title = t.chip.ariaLabel = `${group.name || "Group"}: ${group.folded ? "show its tabs" : "fold its tabs"}`;
+      t.chip.ariaExpanded = String(!group.folded);
+    }
+    if (group) t.node.dataset.color = group.color; else delete t.node.dataset.color;
+    t.node.className = `tab${group ? " grouped" : ""}${group?.folded ? first ? " name-only" : " folded" : ""}${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${tab.asleep ? " asleep" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
     t.node.ariaLabel = tab.title;
     t.node.title = tab.asleep ? `${tab.title}\nSleeping to save memory` : tab.title;
     t.node.ariaSelected = String(tab.id === state.active);
@@ -348,6 +364,7 @@ function placeTab(id, x) {
 
 // A click aimed at the page must not land on a question that has only just appeared.
 const SETTLE_MS = 500;
+let noticeTimer = 0;
 let promptId = null, promptSince = 0, viewSince = 0;
 const answer = allow => { if (state.prompt && performance.now() - promptSince > SETTLE_MS) send("answer", { id: state.prompt.id, allow }); };
 $("allow").onclick = () => answer(true);
@@ -373,6 +390,10 @@ function showBars() {
   $("find").hidden = !state.find;
   if (state.find) $("find-count").textContent = !state.find.text ? "" : state.find.count ? `${state.find.index} of ${state.find.count}` : "No matches";
   else $("find-text").value = "";
+  if (state.notice !== $("notice").textContent) {
+    clearTimeout(noticeTimer);
+    if (state.notice) noticeTimer = setTimeout(send, 6000, "notice_done");
+  }
   $("notice").hidden = !state.notice;
   $("notice").textContent = state.notice;
 }
@@ -394,11 +415,20 @@ const views = {
     const form = el("form", {}, input);
     offer(input, form);
     form.onsubmit = e => { e.preventDefault(); if (input.value.trim()) send("go", { text: input.value }); };
-    const home = el("section", { className: "home" }, el("div", { className: "clock" }), el("div", { className: "date" }));
+    const { look } = state, pictured = look.picture && !state.private;
+    const home = el("section", { className: `home${pictured ? " pictured" : ""}` });
+    if (look.clock) home.append(el("div", { className: "clock" }), el("div", { className: "date" }));
     if (state.private) home.append(el("p", { className: "private-note", textContent: "This is a private window. It doesn't keep history or cookies once all private windows are closed. Websites, your network and your internet provider can still see your visits, and downloaded files stay on this computer." }));
     home.append(form, el("div", { id: "sites" }));
     send("home");
-    return [el("div", { className: "air", ariaHidden: "true" }, el("canvas", { id: "motes" })), home];
+    const air = el("div", { className: "air", ariaHidden: "true" });
+    if (pictured) {
+      const shade = el("div", { className: "shade" });
+      shade.style.opacity = look.dim / 100;
+      air.append(el("img", { className: "backdrop", alt: "", src: ownPicture ?? "data:," }), shade);
+      if (!ownPicture) send("background");
+    } else if (look.motes) air.append(el("canvas", { id: "motes" }));
+    return [air, home];
   },
   insecure() {
     const actions = el("div", { className: "actions" }, button("Go back", () => send("insecure_back"), "primary"),
@@ -416,19 +446,7 @@ const views = {
     el("div", { className: "actions" }, button("Reload", () => send("reload"), "primary"))),
   reader() { send("article"); return el("article", { id: "article" }); },
   history: () => library("History", "history"),
-  favorites: () => library("Favorites", "favorites"),
-  downloads() {
-    const rows = state.downloads.map(d => {
-      const text = el("div", { className: "open" }, el("span", { textContent: d.name, title: d.name }), el("small", { textContent: d.status }));
-      if (d.active) text.append(el("progress", d.total > 0 ? { max: d.total, value: d.received } : {}));
-      const row = el("div", { className: "row" }, text);
-      if (d.review) row.append(button("Review", () => send("download_review", { id: d.id })));
-      if (d.active) row.append(button("Cancel", () => send("download_cancel", { id: d.id })));
-      if (d.done) row.append(button("Open", () => send("download_open", { id: d.id })), button("Show in folder", () => send("download_show", { id: d.id })));
-      return row;
-    });
-    return page("Downloads", ...(rows.length ? rows : [el("p", { textContent: "Files you download appear here until you close the browser." })]));
-  },
+  favorites: () => library("Bookmarks", "favorites"),
   settings() {
     const s = state.settings;
     const card = (title, ...parts) => el("section", { className: "card" }, el("h2", { textContent: title }), ...parts);
@@ -437,14 +455,20 @@ const views = {
         ...s.engines.map(name => choice("radio", "engine", name, name === s.engine, () => send("set_search", { name })))),
       card("Appearance",
         ...[["System", "Match Windows"], ["Light", "Light"], ["Dark", "Dark"]].map(([theme, label]) =>
-          choice("radio", "theme", label, theme === s.theme, () => send("set_theme", { theme })))),
+          choice("radio", "theme", label, theme === s.theme, () => send("set_theme", { theme }))),
+        el("div", { className: "actions" }, button("Colours, toolbar and homepage", () => openPanel("customize")))),
+      card("Passwords and autofill",
+        choice("checkbox", "passwords", "Offer to save passwords, and fill them in", s.passwords, e => send("set_passwords", { on: e.target.checked })),
+        choice("checkbox", "autofill", "Remember names, addresses and other form entries", s.autofill, e => send("set_autofill", { on: e.target.checked })),
+        el("p", { textContent: "They are kept encrypted on this computer, for this profile only, and never in private windows. When a site asks you to sign in, click its box to choose a saved one. The engine doesn't let Dust show a list of them." }),
+        el("div", { className: "actions" }, button("Delete saved passwords", () => send("forget_passwords")), button("Delete form entries", () => send("forget_autofill")))),
       card("Tabs and homepage",
         choice("checkbox", "restore", "Reopen the tabs from last time", s.restore, e => send("set_restore", { on: e.target.checked })),
         choice("checkbox", "frequent", "Show frequently visited sites", s.frequent, e => send("set_frequent", { on: e.target.checked })),
         choice("checkbox", "sleep", "Put unused tabs to sleep to save memory", s.sleep, e => send("set_sleep", { on: e.target.checked })),
         el("p", { textContent: "Tabs sleep after 30 minutes out of sight and wake when you open them. Pinned tabs, and tabs with sound or a download, stay awake." })),
       card("Privacy",
-        el("p", { textContent: "Clearing removes your history, cookies and saved website files. You will be signed out of websites. Favorites stay." }),
+        el("p", { textContent: "Clearing removes your history, list of downloads, cookies and saved website files. You will be signed out of websites. Bookmarks, passwords and extensions stay." }),
         el("div", { className: "actions" }, button("Clear browsing data", () => send("clear_data"), "primary"))),
       card("About",
         el("p", { textContent: `Dust ${s.version}, using Microsoft Edge WebView2 ${s.engine_version}.` })));
@@ -458,7 +482,7 @@ const shortcutList = [
   ["Address bar", ["Go to the address bar", "Ctrl L", "Alt D", "F6"], ["Search from the toolbar or homepage", "Ctrl K", "Ctrl E"], ["Add www. and .com", "Ctrl Enter"], ["Open in a new tab", "Alt Enter"]],
   ["Pages", ["Back", "Alt ←"], ["Forward", "Alt →"], ["Homepage", "Alt Home"], ["Reload", "Ctrl R", "F5"], ["Reload everything again", "Ctrl Shift R", "Ctrl F5"], ["Stop loading", "Esc"], ["Reader view", "F9"], ["Menu", "Alt F"], ["Find in page", "Ctrl F"], ["Next match", "Ctrl G", "F3"], ["Previous match", "Ctrl Shift G", "Shift F3"],
     ["Zoom in", "Ctrl +"], ["Zoom out", "Ctrl -"], ["Actual size", "Ctrl 0"], ["Print", "Ctrl P"], ["Save page", "Ctrl S"], ["Open a link in a background tab", "Ctrl Click"], ["Developer tools", "F12", "Ctrl Shift I"]],
-  ["Dust", ["Add or remove favorite", "Ctrl D"], ["Favorites", "Ctrl Shift O"], ["History", "Ctrl H"], ["Downloads", "Ctrl J"], ["Clear browsing data", "Ctrl Shift Delete"], ["Settings", "Ctrl ,"], ["This list", "F1"]],
+  ["Dust", ["Add or remove bookmark", "Ctrl D"], ["Bookmarks", "Ctrl Shift O"], ["History", "Ctrl H"], ["Downloads", "Ctrl J"], ["Clear browsing data", "Ctrl Shift Delete"], ["Settings", "Ctrl ,"], ["This list", "F1"]],
 ];
 
 // Homepage
@@ -471,7 +495,7 @@ function tile({ entry, icon }, removable) {
   const node = el("div", { className: "tile" }, open);
   if (removable) {
     const remove = button("\uE8BB", () => send("remove", { kind: "favorites", entry }), "icon remove");
-    remove.ariaLabel = remove.title = `Remove ${entry.title} from favorites`;
+    remove.ariaLabel = remove.title = `Remove ${entry.title} from bookmarks`;
     node.append(remove);
   }
   return node;
@@ -480,8 +504,8 @@ function showHome({ favorites, frequent }) {
   const sites = $("sites");
   if (!sites) return;
   const tiles = (items, removable) => el("div", { className: "tiles" }, ...items.map(i => tile(i, removable)));
-  sites.replaceChildren(el("h2", { textContent: "Favorites" }),
-    favorites.length ? tiles(favorites, true) : el("p", { textContent: "Open a site you like and press Ctrl+D or the star to keep it here." }),
+  sites.replaceChildren(...(!state.look.home_bookmarks ? [] : [el("h2", { textContent: "Bookmarks" }),
+    favorites.length ? tiles(favorites, true) : el("p", { textContent: "Open a site you like and click the star in the address bar to keep it here." })]),
     ...(frequent.length ? [el("h2", { textContent: "Frequently visited" }), tiles(frequent, false)] : []));
 }
 function showClock() {
@@ -530,14 +554,16 @@ addEventListener("keydown", e => { if (e.key === "Escape" && state?.view === "re
 
 function library(title, kind) {
   const list = el("div", { id: "list" });
-  const search = el("input", { className: "box", placeholder: `Search ${kind}`, ariaLabel: `Search ${kind}` });
+  const label = `Search ${title.toLowerCase()}`;
+  const search = el("input", { className: "box", placeholder: label, ariaLabel: label });
   search.oninput = () => send("library", { kind, query: search.value });
   const sheet = page(title, search, list);
   if (kind === "history") sheet.querySelector(".head").insertBefore(button("Clear history", () => send("clear_history")), sheet.querySelector(".head").lastChild);
   send("library", { kind, query: "" });
   return sheet;
 }
-function showList({ kind, items }) {
+function showList({ kind, query, items }) {
+  showPanelList(kind, query, items);
   const list = $("list");
   if (!list || state.view !== kind) return;
   list.replaceChildren(...items.map(item => {
@@ -551,15 +577,18 @@ function showList({ kind, items }) {
 
 function showView() {
   // Rebuild only when something this view shows has changed, so typing in it is not lost.
+  const { look } = state;
   const key = JSON.stringify([state.active, state.view, state.private,
-    { start: [state.favorites, state.settings.engine, state.settings.frequent, state.dark], insecure: state.address, downloads: state.downloads, settings: state.settings }[state.view]]);
-  if (key === shownView) return;
+    { start: [state.favorites, state.settings.engine, state.settings.frequent, state.colors.mote, look.clock, look.motes, look.home_bookmarks, look.picture, look.dim],
+      insecure: state.address, settings: state.settings, extensions: state.extensions, profiles: [state.profiles, state.start] }[state.view]]);
+  if (key === shownView) { if (state.view === "downloads") showFiles(); return; }
   shownView = key;
   const place = `${state.active} ${state.view}`, entering = place !== shownPlace;
   shownPlace = place;
   viewSince = performance.now();
   $("view").replaceChildren(...(views[state.view] ? [views[state.view]()].flat() : []));
   if (state.view === "start") { showClock(); drawMotes(); }
+  if (state.view === "downloads") showFiles();
   if (entering && byMouse() && $("view").lastElementChild) play($("view").lastElementChild, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 180);
   if (entering && $("motes")) $("motes").className = "settling";
 }
@@ -569,6 +598,9 @@ function showView() {
 chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "list") return showList(data);
   if (data.type === "home") return showHome(data);
+  if (data.type === "bookmarks") { bookmarks = data.items; return state && showBookmarks(); }
+  if (data.type === "media") return showMedia(data.items);
+  if (data.type === "background") { ownPicture = data.picture; const shown = document.querySelector(".backdrop"); if (shown && ownPicture) shown.src = ownPicture; return; }
   if (data.type === "suggestions") { if (offered?.typed === data.typed) offered.fills = data.fills; return; }
   if (data.type === "open_menu") return $("menu").click();
   if (data.type === "article") return showArticle(data.article);
@@ -578,8 +610,9 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio);
   if (data.type === "focus") { const box = $(data.id); box.focus(); box.select(); return; }
   state = data;
-  document.documentElement.classList.toggle("dark", state.dark);
-  document.documentElement.classList.toggle("private-window", state.private);
+  paint({ ...state, ...state.look.style });
+  document.documentElement.dataset.density = state.look.density;
+  document.documentElement.classList.toggle("address-left", state.look.address_left);
   $("chrome").hidden = state.fullscreen;
   $("reader").hidden = !state.readable;
   $("reader").classList.toggle("on", state.view === "reader");
@@ -587,7 +620,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   $("star").hidden = !state.can_favorite;
   $("star").classList.toggle("on", state.favorite);
   $("star").textContent = state.favorite ? "\uE735" : "\uE734";
-  $("star").ariaLabel = state.favorite ? "Remove from favorites" : "Add to favorites";
+  $("star").ariaLabel = state.favorite ? "Remove bookmark" : "Add bookmark";
   $("star").title = `${$("star").ariaLabel} (Ctrl+D)`;
   $("private").hidden = !state.private;
   $("new-tab").hidden = state.focus;
@@ -599,17 +632,20 @@ chrome.webview.addEventListener("message", ({ data }) => {
   $("reload").ariaLabel = $("reload").title = state.loading ? "Stop" : "Reload";
   $("maximize").textContent = state.maximized ? "\uE923" : "\uE922";
   $("maximize").ariaLabel = state.maximized ? "Restore" : "Maximize";
-  $("downloads").classList.toggle("busy", state.downloads.some(d => d.active));
+  showButtons();
+  showBookmarks();
+  showPanel();
   showAddress();
   showDetails();
   showTabs();
   showBars();
   showView();
 });
-const sendHeight = () => send("chrome_height", { height: Math.round($("chrome").getBoundingClientRect().height * devicePixelRatio) });
-new ResizeObserver(sendHeight).observe($("chrome"));
+const sendHeight = () => send("chrome_height", { height: Math.round($("chrome").getBoundingClientRect().height * devicePixelRatio), panel: Math.round($("panel").getBoundingClientRect().width * devicePixelRatio) });
+const sizes = new ResizeObserver(sendHeight);
+sizes.observe($("chrome"));
+sizes.observe($("panel"));
 addEventListener("resize", sendHeight); // also when moving to a screen with different scaling
-addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); });
+addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#toolbar") && !e.target.matches("input")) openPanel("customize"); });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { if (!e.target.matches("input")) e.preventDefault(); });
-send("ready");

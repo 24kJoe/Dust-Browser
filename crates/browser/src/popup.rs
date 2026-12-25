@@ -16,6 +16,10 @@ pub enum Kind {
     Suggestions(String, Vec<Found>),
     Tabs,
     Question,
+    /// The name, colour and tabs of a group.
+    Group(usize),
+    Bookmark(String),
+    Person,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -135,7 +139,7 @@ impl Popup {
         }
         self.turn += 1;
         if let Some((controller, core)) = &self.view {
-            engine::set_background(controller, core, content["dark"] == true);
+            engine::set_background(controller, core, content["dark"] == true, content["colors"]["bar"].as_str().unwrap_or_default());
         }
         let (width, height) = window::popup_space(owner);
         content["turn"] = self.turn.into();
@@ -171,6 +175,11 @@ impl Popup {
         open.shown = true;
     }
 
+    /// What is open, if this message belongs to it.
+    pub fn current(&self, turn: usize) -> Option<&Open> {
+        self.open.as_ref().filter(|_| turn == self.turn)
+    }
+
     /// Takes what was open if this answer belongs to it.
     pub fn chosen(&mut self, turn: usize) -> Option<Open> {
         if turn != self.turn {
@@ -200,8 +209,8 @@ impl Popup {
     }
 
     /// Asks a question and waits. Anything but a clear yes means no.
-    pub fn ask(&mut self, owner: HWND, dark: bool, private: bool, question: &str, yes: &str) -> bool {
-        let content = json!({ "type": "question", "dark": dark, "private": private, "text": question, "yes": yes });
+    pub fn ask(&mut self, owner: HWND, mut content: Value, question: &str, yes: &str) -> bool {
+        (content["type"], content["text"], content["yes"]) = ("question".into(), question.into(), yes.into());
         let anchor = Anchor { x: window::client_size(owner).0 / 2, y: window::scaled(owner, 96), side: Side::Center };
         ANSWERS.with(|a| *a.borrow_mut() = Some(VecDeque::new()));
         if !self.show(0, owner, anchor, Kind::Question, content) {

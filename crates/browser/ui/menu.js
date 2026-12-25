@@ -9,6 +9,7 @@ const glyphs = {
   add: "\uE710", window: "\uE78B", private: "\uE727", focus: "\uE7B3", search: "\uE721", favorite: "\uE734", favorite_on: "\uE735", favorites: "\uE728",
   history: "\uE81C", downloads: "\uE896", reader: "\uE736", find: "\uE773", print: "\uE749", save: "\uE74E", settings: "\uE713", keyboard: "\uE765",
   fullscreen: "\uE740", zoom: "\uE71E", reload: "\uE72C", duplicate: "\uE7C4", pin: "\uE718", unpin: "\uE77A", mute: "\uE74F", unmute: "\uE767",
+  code: "\uE943", media: "\uEC4F", extension: "\uEA86", paint: "\uE790", person: "\uE77B", key: "\uE8D7", group: "\uE8EC", ungroup: "\uE711", fold: "\uE70E", unfold: "\uE70D", remove: "\uE74D",
   close: "\uE711", undo: "\uE7A7", tab: "\uE737", globe: "\uE774",
   back: "\uE72B", forward: "\uE72A", saveAs: "\uE74E", copy: "\uE8C8", cut: "\uE8C6", paste: "\uE77F", pasteAndMatchStyle: "\uE77F", redo: "\uE7A6",
   selectAll: "\uE8B3", openLinkInNewWindow: "\uE8A7", copyLinkLocation: "\uE71B", saveLinkAs: "\uE74E", saveImageAs: "\uE74E", copyImage: "\uE8B9",
@@ -19,8 +20,9 @@ const icon = name => el("span", { className: "icon", ariaHidden: "true", textCon
 let turn = 0, space = [1600, 900], openedAt = 0;
 const choose = id => send("choose", { turn, id });
 
-const line = ({ id, icon: name, label, keys, disabled, checked }) => {
-  const node = el("button", { className: "item", disabled: !!disabled, onclick: () => choose(id) }, icon(checked ? "" : name), el("span", { textContent: label }), el("kbd", { textContent: keys ?? "" }));
+const person = ([name, color]) => { const node = el("span", { className: "person", textContent: [...name][0]?.toUpperCase() ?? "?" }); node.dataset.color = color; return node; };
+const line = ({ id, icon: name, label, keys, disabled, checked, face }) => {
+  const node = el("button", { className: "item", disabled: !!disabled, onclick: () => choose(id) }, face ? person(face) : icon(checked ? "" : name), el("span", { textContent: label }), el("kbd", { textContent: keys ?? "" }));
   node.role = "menuitem";
   if (checked) node.firstChild.textContent = "\uE73E";
   return node;
@@ -33,9 +35,10 @@ const big = ({ id, icon: name, label, keys }) => {
 const picture = ({ image, icon: name }) => el("span", { className: "pic" }, image ? el("img", { src: image, alt: "" }) : icon(name));
 
 const shows = {
-  menu({ top = [], groups, zoom, bottom = [] }) {
+  menu({ top = [], groups, zoom, bottom = [], head }) {
     root.role = "menu";
     const parts = groups.map(items => el("div", { className: "group" }, ...items.map(line)));
+    if (head) parts.unshift(el("div", { className: "head" }, person(head), head[0]));
     if (top.length) parts.unshift(el("div", { className: "top" }, ...top.map(big)));
     if (zoom) {
       const step = (id, text, label) => el("button", { className: text.length > 1 ? "" : "icon", textContent: text, title: label, ariaLabel: label, onclick: () => choose(id) });
@@ -44,6 +47,20 @@ const shows = {
     }
     if (bottom.length) parts.push(el("div", { className: "bottom" }, ...bottom.map(big)));
     return parts;
+  },
+  form({ label, name, color, palette = [], groups }) {
+    root.role = "dialog";
+    const box = el("input", { className: "box", value: name, placeholder: label, ariaLabel: label, maxLength: 200, autocomplete: "off", spellcheck: false });
+    const edit = () => send("edit", { turn, name: box.value, color: color ?? "" });
+    box.oninput = edit;
+    box.onkeydown = e => { if (e.key === "Enter") send("close"); };
+    const dots = palette.map(c => {
+      const dot = el("button", { title: c, ariaLabel: `Colour ${c}`, onclick: () => { color = c; dots.forEach(d => { d.ariaPressed = String(d === dot); }); edit(); } });
+      dot.dataset.color = c;
+      dot.ariaPressed = String(c === color);
+      return dot;
+    });
+    return [el("div", { className: "form" }, box, ...(dots.length ? [el("div", { className: "dots" }, ...dots)] : [])), ...groups.map(items => el("div", { className: "group" }, ...items.map(line)))];
   },
   suggestions({ rows, width }) {
     root.role = "listbox";
@@ -111,13 +128,13 @@ chrome.webview.addEventListener("message", ({ data }) => {
   const again = root.firstChild && turn && data.type === "menu" ? [...root.querySelectorAll("button")].indexOf(document.activeElement) : -1;
   ({ turn, space } = data);
   openedAt = performance.now();
-  document.documentElement.classList.toggle("dark", data.dark);
-  document.documentElement.classList.toggle("private-window", data.private);
+  paint(data);
   root.style.width = "";
   root.replaceChildren(...shows[data.type](data));
   root.scrollTop = 0;
   // Zooming redraws the menu, and the keyboard stays where it was.
   (root.querySelectorAll("button")[again] ?? root.querySelector("input, .cancel") ?? root).focus();
+  if (data.type === "form") root.querySelector("input").select();
   measure();
 });
 addEventListener("resize", measure); // also when the popup moves to a screen with different scaling

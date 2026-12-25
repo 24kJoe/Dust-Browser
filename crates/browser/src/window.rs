@@ -2,9 +2,9 @@
 
 use crate::events::*;
 use serde::{Deserialize, Serialize};
-use std::{ffi::c_void, path::Path};
+use std::{cell::RefCell, collections::HashMap, ffi::c_void, path::{Path, PathBuf}};
 use windows::Win32::{
-    Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
+    Foundation::{COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
         Dwm::{DWMWA_CLOAKED, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::{
@@ -12,14 +12,10 @@ use windows::Win32::{
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
         },
     },
-    System::{Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
-    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{Common::COMDLG_FILTERSPEC, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
+    System::{DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
+    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{Common::COMDLG_FILTERSPEC, FOLDERID_Downloads, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
-
-const DARK_BAR: COLORREF = COLORREF(0x141516);
-const LIGHT_BAR: COLORREF = COLORREF(0xe0e4e7);
-const DARK_FLAG: usize = 1 << (usize::BITS - 1);
 
 pub fn register_classes() -> Result<HINSTANCE> {
     unsafe {
@@ -74,7 +70,7 @@ fn fit(wanted: RECT, area: RECT) -> RECT {
 }
 
 /// Created hidden; shown once its interface has loaded.
-pub fn create(id: WindowId, dark: bool, before: Option<Placement>) -> Result<HWND> {
+pub fn create(id: WindowId, dark: bool, bar: &str, before: Option<Placement>) -> Result<HWND> {
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let hwnd = CreateWindowExW(
@@ -83,7 +79,7 @@ pub fn create(id: WindowId, dark: bool, before: Option<Placement>) -> Result<HWN
         )?;
         let dpi = GetDpiForWindow(hwnd) as i32;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, id as isize);
-        set_dark(hwnd, dark);
+        set_look(hwnd, dark, bar);
         let mut now = RECT::default();
         GetWindowRect(hwnd, &mut now)?;
         let mut wanted = RECT { right: now.left + 1280 * dpi / 96, bottom: now.top + 860 * dpi / 96, ..now };
@@ -101,10 +97,15 @@ pub fn create(id: WindowId, dark: bool, before: Option<Placement>) -> Result<HWN
     }
 }
 
-pub fn set_dark(hwnd: HWND, dark: bool) {
+thread_local! {
+    /// The colour behind each window's interface, seen for a moment while it opens or grows.
+    static BARS: RefCell<HashMap<isize, COLORREF>> = RefCell::new(HashMap::new());
+}
+
+pub fn set_look(hwnd: HWND, dark: bool, bar: &str) {
+    let c = crate::engine::color(bar);
+    BARS.with_borrow_mut(|b| b.insert(hwnd.0 as isize, COLORREF(u32::from_le_bytes([c.R, c.G, c.B, 0]))));
     unsafe {
-        let id = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as usize & !DARK_FLAG;
-        SetWindowLongPtrW(hwnd, GWLP_USERDATA, (id | if dark { DARK_FLAG } else { 0 }) as isize);
         let value = BOOL::from(dark);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &raw const value as *const c_void, 4);
         let _ = InvalidateRect(Some(hwnd), None, true);
@@ -208,6 +209,76 @@ pub fn save_dialog(hwnd: HWND, suggested: &Path, html: bool) -> Option<(String, 
         let answer = path.to_string().ok();
         CoTaskMemFree(Some(path.0.cast()));
         Some((answer?, if html { dialog.GetFileTypeIndex().ok()? } else { 0 }))
+    }
+}
+
+/// Lets the person choose a file of these kinds, or a folder.
+pub fn choose(hwnd: HWND, title: &str, kinds: Option<(&str, &str)>) -> Option<PathBuf> {
+    if in_background() {
+        return std::env::var_os("BROWSER_TEST_PICK").map(PathBuf::from);
+    }
+    unsafe {
+        let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dialog.SetTitle(&HSTRING::from(title)).ok()?;
+        match kinds {
+            Some((name, pattern)) => {
+                let (name, pattern) = (HSTRING::from(name), HSTRING::from(pattern));
+                dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) }]).ok()?;
+            }
+            None => dialog.SetOptions(dialog.GetOptions().ok()? | FOS_PICKFOLDERS).ok()?,
+        }
+        dialog.Show(Some(hwnd)).ok()?; // an error also means Cancel
+        let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let answer = path.to_string().ok();
+        CoTaskMemFree(Some(path.0.cast()));
+        answer.map(PathBuf::from)
+    }
+}
+
+pub fn copy_text(hwnd: HWND, text: &str) -> bool {
+    const UNICODE_TEXT: u32 = 13;
+    if in_background() {
+        return true; // tests must not replace what the person has copied
+    }
+    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
+    unsafe {
+        if OpenClipboard(Some(hwnd)).is_err() {
+            return false;
+        }
+        let copied = EmptyClipboard().and_then(|()| {
+            let memory = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2)?;
+            let place = GlobalLock(memory).cast::<u16>();
+            if place.is_null() {
+                return Err(windows::core::Error::from_thread());
+            }
+            std::ptr::copy_nonoverlapping(wide.as_ptr(), place, wide.len());
+            let _ = GlobalUnlock(memory);
+            SetClipboardData(UNICODE_TEXT, Some(HANDLE(memory.0))) // from here on Windows owns the memory
+        });
+        let _ = CloseClipboard();
+        copied.is_ok()
+    }
+}
+
+/// The interface's view among the window's children: the only one with this unusual size.
+pub fn child_of_size(hwnd: HWND, size: (i32, i32)) -> Option<HWND> {
+    unsafe {
+        let mut child = GetWindow(hwnd, GW_CHILD).ok();
+        while let Some(found) = child {
+            let mut r = RECT::default();
+            if GetWindowRect(found, &mut r).is_ok() && (r.right - r.left, r.bottom - r.top) == size {
+                return Some(found);
+            }
+            child = GetWindow(found, GW_HWNDNEXT).ok();
+        }
+        None
+    }
+}
+
+/// Puts one view behind the others in the same window.
+pub fn send_behind(child: HWND) {
+    unsafe {
+        let _ = SetWindowPos(child, Some(HWND_BOTTOM), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     }
 }
 
@@ -388,6 +459,15 @@ pub fn open_file(hwnd: HWND, path: &Path) -> bool {
     unsafe { ShellExecuteW(Some(hwnd), w!("open"), &HSTRING::from(path.as_os_str()), None, None, SW_SHOWNORMAL).0 as usize > 32 }
 }
 
+pub fn open_downloads(hwnd: HWND) {
+    unsafe {
+        if let Ok(path) = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) {
+            ShellExecuteW(Some(hwnd), w!("explore"), PCWSTR(path.0), None, None, SW_SHOWNORMAL);
+            CoTaskMemFree(Some(path.0.cast()));
+        }
+    }
+}
+
 pub fn show_in_folder(hwnd: HWND, path: &Path) {
     let argument = HSTRING::from(format!("/select,\"{}\"", path.display()));
     unsafe {
@@ -408,8 +488,7 @@ pub fn windows_is_dark() -> bool {
 
 unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     unsafe {
-        let data = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as usize;
-        let id = data & !DARK_FLAG;
+        let id = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as usize;
         match message {
             WM_NCCALCSIZE if wparam.0 != 0 && has_frame(hwnd) => {
                 // Keep the normal side and bottom borders, and give the title bar's space to us.
@@ -433,7 +512,7 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             WM_ERASEBKGND => {
                 let mut rect = RECT::default();
                 let _ = GetClientRect(hwnd, &mut rect);
-                let brush = CreateSolidBrush(if data & DARK_FLAG != 0 { DARK_BAR } else { LIGHT_BAR });
+                let brush = CreateSolidBrush(BARS.with_borrow(|b| b.get(&(hwnd.0 as isize)).copied().unwrap_or(COLORREF(0xe0e4e7))));
                 FillRect(HDC(wparam.0 as _), &rect, brush);
                 let _ = DeleteObject(brush.into());
                 return LRESULT(1);

@@ -1,0 +1,595 @@
+//! Looks, side panels, tab groups, media, profiles and extensions.
+
+use super::*;
+use crate::extensions::{self, Candidate};
+use browser_core::{download_log::Logged, groups::{GROUP_COLORS, Group}, look, media::Media, profiles};
+use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
+
+/// Work on the whole profile, which needs any one of its views.
+pub(super) type Task = Box<dyn FnOnce(&ICoreWebView2)>;
+
+/// A hidden view that stands in when no normal page is open.
+#[derive(Default)]
+pub(super) struct Helper {
+    view: Option<(WindowId, ICoreWebView2Controller, ICoreWebView2)>,
+    starting: Option<WindowId>,
+    waiting: Vec<Task>,
+}
+
+impl Helper {
+    pub(super) fn window_closed(&mut self, id: WindowId) {
+        if let Some((_, controller, _)) = self.view.take_if(|(window, ..)| *window == id) {
+            unsafe {
+                let _ = controller.Close();
+            }
+        }
+        if self.starting == Some(id) {
+            self.starting = None;
+            self.waiting.clear();
+        }
+    }
+}
+
+const PICTURE_LIMIT: usize = 12_000_000;
+
+impl App {
+    // Looks
+
+    pub(super) fn colors(&self, private: bool) -> look::Palette {
+        if private { look::private_palette() } else { look::palette(&self.look.style, self.dark(false)) }
+    }
+
+    pub(super) fn set_look(&mut self, mut new: look::Look) {
+        new.clean();
+        if new == self.look {
+            return;
+        }
+        self.look = new;
+        self.save_look();
+        self.apply_theme();
+    }
+
+    fn save_look(&mut self) {
+        let saved = self.look.save(&self.data_dir);
+        self.check(saved);
+    }
+
+    pub(super) fn set_background(&mut self, picture: Option<String>) {
+        let file = self.data_dir.join("background.json");
+        let picture = match picture {
+            Some(p) if p.len() > PICTURE_LIMIT || !look::is_picture(&p) => return,
+            Some(p) => {
+                let saved = json_file::save(&file, &p);
+                self.check(saved);
+                Some(p)
+            }
+            None => {
+                let _ = std::fs::remove_file(&file);
+                None
+            }
+        };
+        self.look.picture = picture.is_some();
+        self.save_look();
+        let message = json!({ "type": "background", "picture": picture });
+        self.windows.iter().filter(|w| !w.private).for_each(|w| w.send(&message));
+    }
+
+    pub(super) fn send_background(&mut self, window: WindowId) {
+        let picture: String = json_file::load(&self.data_dir.join("background.json")).unwrap_or_default();
+        if let Some(w) = self.window(window).filter(|w| !w.private && look::is_picture(&picture)) {
+            w.send(&json!({ "type": "background", "picture": picture }));
+        }
+    }
+
+    // Bookmarks
+
+    /// The bar and the panel show pictures, which are too large to send with every change of state.
+    pub(super) fn send_bookmarks(&self) {
+        let items: Vec<_> = self.favorites.search("").into_iter().map(|p| json!({ "entry": p, "icon": self.icon_for(&p.url) })).collect();
+        let message = json!({ "type": "bookmarks", "items": items });
+        self.windows.iter().for_each(|w| w.send(&message));
+    }
+
+    pub(super) fn favorite_menu(&mut self, window: WindowId, url: String, x: i32, y: i32) {
+        let Some(title) = self.favorites.search("").into_iter().find(|p| p.url == url).map(|p| p.title.clone()) else { return };
+        let groups = json!([[line(1, "globe", "Open"), line(2, "openLinkInNewWindow", "Open in new tab"), line(4, "copyLinkLocation", "Copy link")], [line(3, "remove", "Remove")]]);
+        self.open_popup(window, Anchor { x, y, side: Side::Left }, Kind::Bookmark(url), json!({ "type": "form", "label": "Name of the bookmark", "name": title, "groups": groups }));
+    }
+
+    pub(super) fn favorite_menu_chosen(&mut self, window: WindowId, url: String, id: usize) {
+        match id {
+            1 => self.command(window, Command::Open { url }),
+            2 => self.command(window, Command::OpenBehind { url }),
+            3 => {
+                let entry = self.favorites.search("").into_iter().find(|p| p.url == url).cloned();
+                if let Some(entry) = entry {
+                    let saved = self.favorites.toggle(entry);
+                    self.check(saved);
+                    self.send_bookmarks();
+                }
+            }
+            4 => self.copy_link(window, Some(url)),
+            _ => {}
+        }
+    }
+
+    pub(super) fn copy_link(&mut self, window: WindowId, url: Option<String>) {
+        let Some(w) = self.window(window) else { return };
+        let hwnd = w.hwnd;
+        let url = url.or_else(|| w.tab().and_then(|t| t.page()).map(Url::to_string));
+        w.focus_page();
+        let text = match url {
+            None => "There is no link to copy here.",
+            Some(url) if window::copy_text(hwnd, &url) => "Link copied.",
+            Some(_) => "The link couldn't be copied. Try again.",
+        };
+        self.notice(window, text);
+    }
+
+    // Tab groups
+
+    /// Drops groups without tabs, and keeps the tabs of each group side by side.
+    pub(super) fn settle_groups(w: &mut Window) {
+        let tabs = &w.tabs;
+        w.groups.retain(|(id, _)| tabs.iter().any(|t| t.group == Some(*id)));
+        if !w.groups.is_empty() {
+            browser_core::groups::gather(&mut w.tabs, |t| t.group);
+        }
+    }
+
+    pub(super) fn new_group(&mut self, window: WindowId, tab: TabId, anchor: Anchor) {
+        let id = self.id();
+        let Some(w) = self.window(window) else { return };
+        // Each new one gets the first colour that is not in use.
+        let color = GROUP_COLORS.iter().skip(1).find(|c| !w.groups.iter().any(|(_, g)| g.color == **c)).unwrap_or(&GROUP_COLORS[0]);
+        w.groups.push((id, Group::new("", color)));
+        self.set_group(tab, Some(id));
+        self.group_menu(window, id, anchor);
+    }
+
+    pub(super) fn set_group(&mut self, tab: TabId, group: Option<usize>) {
+        let Some(w) = self.window_of(tab) else { return };
+        let Some(at) = w.tabs.iter().position(|t| t.id == tab) else { return };
+        let old = w.tabs[at].group;
+        let mut moved = w.tabs.remove(at);
+        moved.pinned = false;
+        moved.group = group;
+        // After the last tab of its group: the new one, or the one it leaves.
+        let to = w.tabs.iter().rposition(|t| t.group.is_some() && t.group == group.or(old)).map_or(at, |i| i + 1).max(pinned(&w.tabs)).min(w.tabs.len());
+        w.tabs.insert(to, moved);
+        Self::settle_groups(w);
+    }
+
+    pub(super) fn fold_group(&mut self, window: WindowId, group: usize) {
+        let Some(w) = self.window(window) else { return };
+        let Some((_, g)) = w.groups.iter_mut().find(|(id, _)| *id == group) else { return };
+        g.folded = !g.folded;
+        let folded: Vec<usize> = w.groups.iter().filter(|(_, g)| g.folded).map(|(id, _)| *id).collect();
+        let hidden = |t: &Tab| t.group.is_some_and(|g| folded.contains(&g));
+        let Some(at) = w.tabs.iter().position(|t| t.id == w.active).filter(|at| hidden(&w.tabs[*at])) else { return };
+        let next = w.tabs[at..].iter().chain(w.tabs[..at].iter().rev()).find(|t| !hidden(t)).map(|t| t.id);
+        match next {
+            Some(tab) => self.select(window, tab),
+            None => self.new_tab(window, None),
+        }
+    }
+
+    pub(super) fn group_menu(&mut self, window: WindowId, group: usize, anchor: Anchor) {
+        let Some(w) = self.window(window) else { return };
+        let Some((_, g)) = w.groups.iter().find(|(id, _)| *id == group) else { return };
+        let fold = if g.folded { line(5, "unfold", "Show its tabs") } else { line(5, "fold", "Fold into its name") };
+        let content = json!({ "type": "form", "label": "Name of the group", "name": g.name, "color": g.color, "palette": GROUP_COLORS,
+            "groups": [[line(1, "add", "New tab in this group"), fold], [line(2, "ungroup", "Ungroup"), line(3, "close", "Close group")]] });
+        self.open_popup(window, anchor, Kind::Group(group), content);
+    }
+
+    pub(super) fn group_menu_chosen(&mut self, window: WindowId, group: usize, id: usize) {
+        match id {
+            1 => {
+                let new = self.id();
+                let Some(w) = self.window(window).filter(|w| w.only.is_none()) else { return };
+                let Some(last) = w.tabs.iter().rposition(|t| t.group == Some(group)) else { return };
+                let mut tab = Tab::new(new, None, w.policy.for_another_tab());
+                tab.group = Some(group);
+                w.tabs.insert(last + 1, tab);
+                self.select(window, new);
+            }
+            2 => {
+                if let Some(w) = self.window(window) {
+                    w.tabs.iter_mut().filter(|t| t.group == Some(group)).for_each(|t| t.group = None);
+                }
+            }
+            3 => {
+                let Some(w) = self.window(window) else { return };
+                let closing: Vec<TabId> = w.tabs.iter().filter(|t| t.group == Some(group)).map(|t| t.id).collect();
+                // The window stays, also when it had nothing else.
+                if closing.len() == w.tabs.len() {
+                    self.new_tab(window, None);
+                } else if closing.contains(&w.active) && let Some(other) = w.tabs.iter().find(|t| t.group != Some(group)).map(|t| t.id) {
+                    self.select(window, other);
+                }
+                closing.into_iter().for_each(|tab| self.close_tab(tab));
+            }
+            5 => self.fold_group(window, group),
+            _ => {}
+        }
+    }
+
+    /// The name or colour that is being chosen in the popup.
+    pub(super) fn edited(&mut self, turn: usize, name: String, color: String) {
+        let Some(open) = self.popup.current(turn) else { return };
+        let window = open.window;
+        match &open.kind {
+            Kind::Group(group) => {
+                let group = *group;
+                if let Some((_, g)) = self.window(window).and_then(|w| w.groups.iter_mut().find(|(id, _)| *id == group)) {
+                    *g = Group { folded: g.folded, ..Group::new(&name, &color) };
+                }
+            }
+            Kind::Bookmark(url) => {
+                let url = url.clone();
+                self.rename_favorite(&url, &name);
+            }
+            _ => {}
+        }
+    }
+
+    pub(super) fn rename_favorite(&mut self, url: &str, title: &str) {
+        let saved = self.favorites.rename(url, title);
+        self.check(saved);
+        self.send_bookmarks();
+    }
+
+    // Media
+
+    pub(super) fn ask_media(&mut self, window: WindowId) {
+        for t in self.tabs_for(window) {
+            if let Some(core) = t.core.as_ref().filter(|_| t.heard && !t.asleep) {
+                let _ = engine::media(core, t.id, MediaAction::Look, 0.0);
+            }
+        }
+        self.send_media(window);
+    }
+
+    pub(super) fn media_action(&mut self, window: WindowId, tab: TabId, action: MediaAction, value: f64) {
+        if let Some(core) = self.tabs_for(window).into_iter().find(|t| t.id == tab).and_then(|t| t.core.as_ref()) {
+            let _ = engine::media(core, tab, action, value);
+        }
+    }
+
+    pub(super) fn media_answer(&mut self, tab: TabId, media: Option<Media>) {
+        if let Some(t) = self.find_tab(tab) {
+            t.media = media;
+        }
+        let showing: Vec<WindowId> = self.windows.iter().filter(|w| w.panel == Some(Panel::Media)).map(|w| w.id).collect();
+        showing.into_iter().for_each(|w| self.send_media(w));
+    }
+
+    fn send_media(&mut self, window: WindowId) {
+        let items: Vec<_> = self.tabs_for(window).into_iter().filter(|t| t.heard && t.core.is_some())
+            .map(|t| json!({ "id": t.id, "tab": t.label(), "icon": t.icon(), "playing": t.playing, "muted": t.muted, "media": t.media })).collect();
+        if let Some(w) = self.window(window) {
+            w.send(&json!({ "type": "media", "items": items }));
+        }
+    }
+
+    // Downloads
+
+    /// Puts what is over into the list that is kept. Private windows keep none.
+    pub(super) fn log_finished(&mut self) {
+        let mut failed = None;
+        for d in self.downloads.iter_mut().filter(|d| !d.private && !d.active() && d.logged.is_none()) {
+            match self.log.add(d.log()) {
+                Ok(id) => d.logged = Some(id),
+                Err(e) => {
+                    d.logged = Some(0);
+                    failed = Some(e);
+                }
+            }
+        }
+        if let Some(e) = failed {
+            self.check(Err(e));
+        }
+    }
+
+    /// Finished files of earlier times and other windows, without those the window lists itself.
+    pub(super) fn earlier(&self, window: WindowId) -> Vec<&Logged> {
+        let own: Vec<usize> = self.downloads.iter().filter(|d| d.window == window).filter_map(|d| d.logged).collect();
+        self.log.items().iter().filter(|i| !own.contains(&i.id)).collect()
+    }
+
+    /// A finished file by its number: name, place, and the site it came from.
+    pub(super) fn finished_file(&self, id: usize) -> Option<(String, PathBuf, String)> {
+        let now = self.downloads.iter().find(|d| d.id == id && d.done()).map(|d| (d.name(), d.path.clone(), d.from.clone()));
+        now.or_else(|| self.log.items().iter().find(|i| i.id == id && i.end == browser_core::download_log::End::Done).map(|i| (i.name(), i.path.clone(), i.from.clone())))
+    }
+
+    pub(super) fn forget_download(&mut self, id: usize) {
+        let logged = self.downloads.iter().find(|d| d.id == id && !d.active()).and_then(|d| d.logged);
+        self.downloads.retain(|d| d.id != id || d.active());
+        let saved = self.log.remove(logged.unwrap_or(id));
+        self.check(saved);
+    }
+
+    pub(super) fn clear_downloads(&mut self, window: WindowId) {
+        let private = self.window(window).is_some_and(|w| w.private);
+        self.downloads.retain(|d| d.active() || d.private != private || private && d.window != window);
+        if !private {
+            let saved = self.log.clear();
+            self.check(saved);
+        }
+    }
+
+    // The whole profile
+
+    pub(super) fn keeps(&self, private: bool) -> engine::Keeps {
+        engine::Keeps { passwords: !private && self.settings.save_passwords(), autofill: !private && self.settings.autofill() }
+    }
+
+    pub(super) fn apply_keeps(&mut self) {
+        let keeps = self.keeps(false);
+        for core in self.windows.iter().filter(|w| !w.private).flat_map(|w| &w.tabs).filter_map(|t| t.core.as_ref()) {
+            let _ = engine::set_keeps(core, keeps);
+        }
+    }
+
+    /// Runs the task now if a normal page is open, or else as soon as a hidden view is ready.
+    pub(super) fn on_profile(&mut self, task: Task) {
+        let open = self.windows.iter().filter(|w| !w.private).flat_map(|w| &w.tabs).find_map(|t| t.core.clone());
+        if let Some(core) = open.or_else(|| self.helper.view.as_ref().map(|(_, _, core)| core.clone())) {
+            return task(&core);
+        }
+        self.helper.waiting.push(task);
+        if self.helper.starting.is_none() && let Some((id, hwnd)) = self.windows.first().map(|w| (w.id, w.hwnd)) {
+            self.helper.starting = Some(id);
+            if let Err(e) = engine::create_view(&self.environment, hwnd, Profile::Normal, |r| post(Event::HelperReady(r))) {
+                post(Event::HelperReady(Err(e)));
+            }
+        }
+    }
+
+    pub(super) fn helper_ready(&mut self, result: Result<ICoreWebView2Controller>) {
+        let Some(window) = self.helper.starting.take() else {
+            if let Ok(controller) = result {
+                unsafe {
+                    let _ = controller.Close();
+                }
+            }
+            return;
+        };
+        let waiting = std::mem::take(&mut self.helper.waiting);
+        match result.and_then(|c| Ok((unsafe { c.CoreWebView2()? }, c))) {
+            Ok((core, controller)) => {
+                waiting.into_iter().for_each(|task| task(&core));
+                self.helper.view = Some((window, controller, core));
+            }
+            Err(_) => self.notice(window, "That didn't work. Try again."),
+        }
+    }
+
+    pub(super) fn forget(&mut self, what: Cleared) {
+        self.on_profile(Box::new(move |core| {
+            if engine::clear(core, what).is_err() {
+                post(Event::Cleared { ok: false, what });
+            }
+        }));
+    }
+
+    pub(super) fn cleared(&mut self, ok: bool, what: Cleared) {
+        let notice = match (what, ok) {
+            (Cleared::Browsing, true) => "Browsing data cleared.",
+            (Cleared::Browsing, false) => "Some browsing data couldn't be cleared. Try again.",
+            (Cleared::Passwords, true) => "Saved passwords deleted.",
+            (Cleared::Autofill, true) => "Saved form entries deleted.",
+            (_, false) => "They couldn't be deleted. Try again.",
+        };
+        self.windows.iter_mut().for_each(|w| w.notice = notice.into());
+    }
+
+    // Extensions
+
+    pub(super) fn add_extension(&mut self, window: WindowId, folder: bool) {
+        let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
+        if self.candidate.is_some() {
+            return;
+        }
+        let kinds = (!folder).then_some(("Extensions (*.zip, *.crx)", "*.zip;*.crx"));
+        let Some(from) = window::choose(hwnd, if folder { "Choose the extension's folder" } else { "Choose the extension's file" }, kinds) else { return };
+        let found = match extensions::bring_in(&self.data_dir, &from) {
+            Ok(found) => found,
+            Err(problem) => return self.notice(window, &problem),
+        };
+        let m = &found.manifest;
+        let powers = if m.powers.is_empty() { "It asks for no special access.".to_owned() } else { format!("It will be able to:\n{}", m.powers.iter().map(|p| format!("\u{2022} {p}")).collect::<Vec<_>>().join("\n")) };
+        let question = format!("Add \"{}\"?\n\n{powers}\n\nOnly add extensions from people you trust.", m.name);
+        if !self.ask(hwnd, &question, "Add extension") {
+            return extensions::throw_away(&self.data_dir, &found.folder);
+        }
+        let root = found.root.clone();
+        self.candidate = Some((window, found));
+        self.on_profile(Box::new(move |core| {
+            if let Err(e) = engine::add_extension(core, &root) {
+                post(Event::ExtensionAdded(Err(e.message())));
+            }
+        }));
+    }
+
+    pub(super) fn extension_added(&mut self, result: std::result::Result<String, String>) {
+        let Some((window, Candidate { manifest: m, folder, .. })) = self.candidate.take() else { return };
+        match result {
+            Ok(id) => {
+                // The same one again replaces the old copy.
+                if let Some(at) = self.extensions.iter().position(|e| e.id == id) {
+                    extensions::throw_away(&self.data_dir, &self.extensions.remove(at).folder);
+                }
+                self.notice(window, &format!("\"{}\" was added. Reload open pages to use it there.", m.name));
+                self.extensions.push(extensions::Extension { id, name: m.name, version: m.version, about: m.about, powers: m.powers, options: m.options, popup: m.popup, on: true, folder });
+                self.save_extensions();
+            }
+            Err(problem) => {
+                extensions::throw_away(&self.data_dir, &folder);
+                self.notice(window, &format!("\"{}\" couldn't be added. {problem}", m.name));
+            }
+        }
+    }
+
+    /// What the engine should have, once: when the first normal page is made.
+    pub(super) fn unchecked_extensions(&mut self) -> Option<Vec<(String, PathBuf, bool)>> {
+        if std::mem::replace(&mut self.extensions_checked, true) || self.extensions.is_empty() {
+            return None;
+        }
+        Some(self.extensions.iter().filter_map(|e| Some((e.id.clone(), extensions::root_of(&self.data_dir, &e.folder)?, e.on))).collect())
+    }
+
+    fn save_extensions(&mut self) {
+        let saved = json_file::save(&extensions::list_file(&self.data_dir), &self.extensions);
+        self.check(saved);
+    }
+
+    pub(super) fn switch_extension(&mut self, id: String, on: bool) {
+        let Some(e) = self.extensions.iter_mut().find(|e| e.id == id) else { return };
+        e.on = on;
+        self.save_extensions();
+        self.on_profile(Box::new(move |core| {
+            let _ = engine::change_extension(core, id, Some(on));
+        }));
+    }
+
+    pub(super) fn remove_extension(&mut self, window: WindowId, id: String) {
+        let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
+        let Some(name) = self.extensions.iter().find(|e| e.id == id).map(|e| e.name.clone()) else { return };
+        if self.ask(hwnd, &format!("Remove \"{name}\" and what it has saved?"), "Remove") {
+            self.on_profile(Box::new(move |core| {
+                if engine::change_extension(core, id.clone(), None).is_err() {
+                    post(Event::ExtensionRemoved { id, ok: false });
+                }
+            }));
+        }
+    }
+
+    pub(super) fn extension_removed(&mut self, id: &str, ok: bool) {
+        if !ok {
+            return self.windows.iter_mut().for_each(|w| w.notice = "The extension couldn't be removed. Try again.".into());
+        }
+        if let Some(at) = self.extensions.iter().position(|e| e.id == id) {
+            extensions::throw_away(&self.data_dir, &self.extensions.remove(at).folder);
+            self.save_extensions();
+        }
+    }
+
+    /// Opens a page of the extension's own in a tab, which no website can do.
+    pub(super) fn open_extension(&mut self, window: WindowId, id: &str, page: ExtensionPage) {
+        if self.window(window).is_none_or(|w| w.private) || self.refuses(window) {
+            return;
+        }
+        let Some(e) = self.extensions.iter().find(|e| e.id == id && e.on) else { return };
+        let Some(path) = (if page == ExtensionPage::Options { &e.options } else { &e.popup }) else { return };
+        let Ok(url) = Url::parse(&format!("chrome-extension://{id}/{path}")) else { return };
+        let tab = self.id();
+        engine::allow_extension(tab, id.to_owned());
+        if let Some(w) = self.window(window) {
+            w.tabs.push(Tab::new(tab, Some(url), w.policy.for_another_tab()));
+            self.select(window, tab);
+        }
+    }
+
+    // Profiles
+
+    pub(super) fn reload_profiles(&mut self) {
+        if let Ok(now) = Profiles::load(&self.root) {
+            self.profiles = now;
+        }
+    }
+
+    fn change_profiles<T>(&mut self, change: impl FnOnce(&mut Profiles) -> T) -> Option<T> {
+        let changed = Profiles::change(&self.root, change);
+        self.reload_profiles();
+        match changed {
+            Ok(value) => Some(value),
+            Err(e) => {
+                self.check(Err(e));
+                None
+            }
+        }
+    }
+
+    pub(super) fn profile_menu(&mut self, window: WindowId, anchor: Anchor) {
+        self.reload_profiles();
+        let me = self.profiles.get(&self.person);
+        let others: Vec<_> = self.profiles.list.iter().enumerate().filter(|(_, p)| p.id != self.person)
+            .map(|(i, p)| json!({ "id": 10 + i, "face": [p.name, p.color], "label": p.name })).collect();
+        let mut groups = vec![vec![line(1, "person", "Manage profiles"), line(2, "add", "Add a profile")], vec![line(3, "key", "Passwords and autofill"), line(4, "paint", "Customize Dust")]];
+        if !others.is_empty() {
+            groups.insert(0, others);
+        }
+        self.open_popup(window, anchor, Kind::Person, json!({ "type": "menu", "head": me.map(|p| [&p.name, &p.color]), "groups": groups }));
+    }
+
+    pub(super) fn profile_menu_chosen(&mut self, window: WindowId, id: usize) {
+        match id {
+            1 | 2 => {
+                self.show(window, View::Profiles);
+                if id == 2 && let Some(w) = self.window(window) {
+                    w.focus_ui("profile-name");
+                }
+            }
+            3 => self.show(window, View::Settings),
+            4 => self.set_panel(window, Some(Panel::Customize)),
+            _ => {
+                if let Some(id) = id.checked_sub(10).and_then(|i| self.profiles.list.get(i)).map(|p| p.id.clone()) {
+                    self.open_profile(window, &id);
+                }
+            }
+        }
+    }
+
+    pub(super) fn add_profile(&mut self, window: WindowId, name: &str, color: &str, open: bool) {
+        if let Some(id) = self.change_profiles(|p| p.add(name, color)).filter(|_| open) {
+            self.open_profile(window, &id);
+        }
+    }
+
+    pub(super) fn edit_profile(&mut self, id: &str, name: &str, color: &str) {
+        self.change_profiles(|p| p.edit(id, name, color));
+    }
+
+    pub(super) fn start_with(&mut self, id: String) {
+        self.change_profiles(|p| if p.get(&id).is_some() { p.start = id });
+    }
+
+    /// Every profile runs as a Dust of its own, so nothing can pass from one to another.
+    pub(super) fn open_profile(&mut self, window: WindowId, id: &str) {
+        self.reload_profiles();
+        let started = self.profiles.get(id).is_some()
+            && std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("--data-dir").arg(&self.root).arg("--profile").arg(id).spawn()).is_ok();
+        if !started {
+            self.notice(window, "The profile couldn't be opened.");
+        }
+    }
+
+    pub(super) fn delete_profile(&mut self, window: WindowId, id: &str) {
+        self.reload_profiles();
+        let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
+        let Some((name, folder)) = self.profiles.get(id).map(|p| p.name.clone()).zip(self.profiles.folder(&self.root, id)) else { return };
+        let question = format!("Delete the profile \"{name}\"?\n\nIts bookmarks, history, passwords and everything else in it will be gone for good. Files it downloaded stay.");
+        if id == profiles::FIRST || !self.ask(hwnd, &question, "Delete profile") {
+            return;
+        }
+        if crate::is_open(&folder) {
+            return self.notice(window, "This profile is open. Close all of its windows first, then delete it.");
+        }
+        let deleted = profiles::delete(&self.root, id);
+        self.reload_profiles();
+        self.notice(window, if deleted.is_ok() { "The profile was deleted." } else { "Some of its files are still in use. Wait a moment, then delete it again." });
+    }
+
+    // Side panels
+
+    pub(super) fn set_panel(&mut self, window: WindowId, panel: Option<Panel>) {
+        let Some(w) = self.window(window) else { return };
+        w.panel = panel;
+        if panel.is_none() {
+            w.focus_page();
+        }
+    }
+}

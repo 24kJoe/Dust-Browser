@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <title>Dust</title>
 <link rel="stylesheet" href="ui.css">
+<script src="look.js" defer></script>
 <script src="ui.js" defer></script>
+<script src="panels.js" defer></script>
 </head>
 <body>
 <header id="chrome">
@@ -30,13 +32,17 @@
       <button id="security" type="button" class="icon" aria-expanded="false"></button>
       <input id="address" aria-label="Address and search" placeholder="Search or enter website name" autocomplete="off" spellcheck="false">
       <button id="reader" type="button" class="icon" aria-label="Reader view" title="Reader view (F9)" hidden>&#xE736;</button>
-      <button id="star" type="button" class="icon" aria-label="Add to favorites" title="Add to favorites (Ctrl+D)">&#xE734;</button>
+      <button id="star" type="button" class="icon" aria-label="Add bookmark" title="Add bookmark (Ctrl+D)">&#xE734;</button>
     </form>
     <div class="group end">
-      <button id="downloads" class="icon" aria-label="Downloads" title="Downloads (Ctrl+J)">&#xE896;</button>
+      <div id="buttons"></div>
       <button id="menu" class="icon" aria-label="Menu" title="Menu">&#xE712;</button>
     </div>
   </div>
+  <nav id="bookmarks" aria-label="Bookmarks" hidden>
+    <div id="bookmark-row"></div>
+    <button id="all-bookmarks" class="icon" aria-label="All bookmarks" title="All bookmarks">&#xE76C;</button>
+  </nav>
   <section id="details" class="bar" aria-labelledby="details-title" hidden>
     <span id="details-icon" class="icon" aria-hidden="true"></span>
     <div>
@@ -60,6 +66,12 @@
   </form>
   <div id="notice" class="bar" role="status" hidden></div>
 </header>
-<main id="view"></main>
+<div id="middle">
+  <main id="view"></main>
+  <aside id="panel" aria-labelledby="panel-title" hidden>
+    <div id="panel-head"><h2 id="panel-title"></h2><button id="panel-close" class="icon" aria-label="Close panel" title="Close panel">&#xE711;</button></div>
+    <div id="panel-body"></div>
+  </aside>
+</div>
 </body>
 </html>

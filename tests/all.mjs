@@ -1,8 +1,8 @@
-// Runs the three parts of tests/drive.mjs at the same time.
+// Runs the parts of tests/drive.mjs at the same time.
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-const results = await Promise.all([1, 2, 3].map(part => new Promise(done => {
+const results = await Promise.all([1, 2, 3, 4, 5].map(part => new Promise(done => {
   let text = "";
   const child = spawn(process.execPath, [path.join(import.meta.dirname, "drive.mjs"), `--part=${part}`]);
   for (const stream of [child.stdout, child.stderr]) stream.on("data", d => { text += d; });

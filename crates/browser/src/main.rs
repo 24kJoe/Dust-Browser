@@ -1,24 +1,28 @@
 #![windows_subsystem = "windows"]
 
+// The state sent to the interface is one long json!, which needs more steps than the usual limit.
+#![recursion_limit = "256"]
+
 mod app;
 mod downloads;
 mod engine;
 mod events;
+mod extensions;
 mod popup;
 mod shortcuts;
 mod tab;
 mod window;
 
 use app::{App, Data};
-use browser_core::rename::adopt_old_data;
+use browser_core::{profiles::Profiles, rename::adopt_old_data};
 use events::*;
-use std::{cell::RefCell, hash::{DefaultHasher, Hash, Hasher}, path::PathBuf, thread::sleep, time::Duration};
+use std::{cell::RefCell, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}, thread::sleep, time::Duration};
 use windows::Win32::{
     Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM},
     System::{
         Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
         LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories},
-        Threading::CreateMutexW,
+        Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
     },
     UI::{
         HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext},
@@ -47,12 +51,14 @@ fn run() -> std::result::Result<(), String> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    let mut data_dir = None;
+    let (mut data_dir, mut person) = (None, None);
     let (mut restarted, mut private) = (false, false);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--data-dir" {
             data_dir = args.next().map(PathBuf::from);
+        } else if arg == "--profile" {
+            person = args.next().and_then(|a| a.into_string().ok());
         } else if arg == "--restart" {
             restarted = true;
         } else if arg == "--private" {
@@ -72,20 +78,35 @@ fn run() -> std::result::Result<(), String> {
     std::fs::create_dir_all(&data_dir).map_err(|e| format!("Dust's data folder couldn't be created: {e}"))?;
     let data_dir = std::fs::canonicalize(&data_dir).unwrap_or(data_dir);
     // The engine does not accept the \\?\ form.
-    let data_dir = PathBuf::from(data_dir.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+    let root = PathBuf::from(data_dir.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+    let profiles = Profiles::load(&root).map_err(|e| format!("The list of profiles couldn't be read. Try again in a moment.\n\nDetails: {e}"))?;
+    // A profile that was deleted meanwhile gives way to the usual one.
+    let person = person.filter(|p| profiles.get(p).is_some()).unwrap_or(profiles.start.clone());
+    let data_dir = profiles.folder(&root, &person).ok_or("The profile couldn't be found.")?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| format!("The profile's folder couldn't be created: {e}"))?;
 
-    let mut hasher = DefaultHasher::new();
-    data_dir.to_string_lossy().to_lowercase().hash(&mut hasher);
-    let name = HSTRING::from(format!("Dust-{:016x}", hasher.finish()));
+    let name = instance_name(&data_dir);
     let Some(_only_copy) = claim(&name, if restarted { 100 } else { 1 }) else {
         wake_existing(&name, private);
         return Ok(());
     };
-    let data = Data::open(&data_dir)
+    let data = Data::open(&data_dir, root, person)
         .map_err(|e| format!("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.\n\nDetails: {e}"))?;
     start(&name, data, private).map_err(|e| {
         format!("Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.\n\nDetails: {e}")
     })
+}
+
+/// The same for every copy of Dust that uses this folder.
+fn instance_name(data_dir: &Path) -> HSTRING {
+    let mut hasher = DefaultHasher::new();
+    data_dir.to_string_lossy().to_lowercase().hash(&mut hasher);
+    HSTRING::from(format!("Dust-{:016x}", hasher.finish()))
+}
+
+/// Whether some copy of Dust is using this folder now.
+fn is_open(data_dir: &Path) -> bool {
+    unsafe { OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, &instance_name(data_dir)).map(|h| CloseHandle(h)).is_ok() }
 }
 
 /// Only one copy may use a data folder at a time.

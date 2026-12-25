@@ -1,7 +1,7 @@
 //! Engine and window callbacks only queue events. They are handled one at a time, never nested.
 
 use crate::shortcuts::Shortcut;
-use browser_core::{Url, reader::Article, stores::{PageEntry, Theme}};
+use browser_core::{Url, look::Look, media::Media, reader::Article, stores::{PageEntry, Theme}};
 use serde::Deserialize;
 use std::{cell::{Cell, RefCell}, collections::VecDeque};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -61,8 +61,21 @@ pub enum Event {
     /// Time to look for tabs that nobody has used for a while.
     Nap,
     Slept(TabId),
-    CleanerReady(Result<ICoreWebView2Controller>),
-    DataCleared(bool),
+    /// A hidden view that belongs to no tab, for work on the whole profile.
+    HelperReady(Result<ICoreWebView2Controller>),
+    /// Something was deleted from the profile, or not. The text says what it was.
+    Cleared { ok: bool, what: Cleared },
+    Media { tab: TabId, media: Option<Media> },
+    /// The engine accepted an extension under this number, or said why not.
+    ExtensionAdded(std::result::Result<String, String>),
+    ExtensionRemoved { id: String, ok: bool },
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Cleared {
+    Browsing,
+    Passwords,
+    Autofill,
 }
 
 /// Held while the person chooses where to save the page.
@@ -111,6 +124,8 @@ pub enum PopupCommand {
     Ready,
     Size { turn: usize, width: i32, height: i32 },
     Choose { turn: usize, id: usize },
+    /// The name or colour in the popup changed.
+    Edit { turn: usize, name: String, color: String },
     Close,
     /// The keyboard went to another window.
     #[serde(skip)]
@@ -164,7 +179,48 @@ impl Drop for Opener {
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
     Ready,
-    ChromeHeight { height: i32 },
+    /// How tall the toolbar is, and how wide the side panel, in screen pixels.
+    ChromeHeight {
+        height: i32,
+        #[serde(default)]
+        panel: i32,
+    },
+    SetLook { look: Box<Look> },
+    SetBackground { picture: Option<String> },
+    /// The homepage wants its picture.
+    Background,
+    /// Opens a side panel, or closes it if it is already open.
+    Panel { name: Option<Panel> },
+    ShowView { name: OwnView },
+    CopyLink,
+    NoticeDone,
+    OpenBehind { url: String },
+    RenameFavorite { url: String, title: String },
+    FavoriteMenu { url: String, x: i32, y: i32 },
+    FoldGroup { group: usize },
+    GroupMenu { group: usize, x: i32, y: i32 },
+    Media,
+    MediaAction {
+        id: TabId,
+        action: MediaAction,
+        #[serde(default)]
+        value: f64,
+    },
+    GoToTab { id: TabId },
+    SetPasswords { on: bool },
+    SetAutofill { on: bool },
+    ForgetPasswords,
+    ForgetAutofill,
+    ExtensionAdd { folder: bool },
+    ExtensionOn { id: String, on: bool },
+    ExtensionRemove { id: String },
+    ExtensionOpen { id: String, page: ExtensionPage },
+    ProfileMenu { x: i32, y: i32 },
+    ProfileAdd { name: String, color: String, open: bool },
+    ProfileEdit { id: String, name: String, color: String },
+    ProfileOpen { id: String },
+    ProfileStart { id: String },
+    ProfileDelete { id: String },
     Go {
         text: String,
         #[serde(default)]
@@ -219,6 +275,10 @@ pub enum Command {
     DownloadReview { id: usize },
     DownloadOpen { id: usize },
     DownloadShow { id: usize },
+    DownloadPause { id: usize },
+    DownloadRemove { id: usize },
+    DownloadsClear,
+    DownloadsFolder,
     Minimize,
     Maximize,
     Close,
@@ -234,6 +294,41 @@ pub enum TabAction {
     Close,
     CloseOthers,
     CloseRight,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Panel {
+    History,
+    Bookmarks,
+    Media,
+    Customize,
+}
+
+/// Those of our own pages that have no shortcut.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OwnView {
+    Extensions,
+    Profiles,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MediaAction {
+    Look,
+    Toggle,
+    Skip,
+    Seek,
+    Volume,
+    Float,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExtensionPage {
+    Options,
+    Popup,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]

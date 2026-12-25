@@ -2,8 +2,8 @@
 
 use crate::events::*;
 use crate::shortcuts::{Shortcut, shortcut};
-use browser_core::{Url, download_risk::is_risky, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}, reader::Article};
-use std::{cell::RefCell, path::Path, rc::Rc, sync::mpsc};
+use browser_core::{Url, media::Media, download_risk::is_risky, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}, reader::Article};
+use std::{cell::RefCell, collections::HashMap, path::Path, rc::Rc, sync::mpsc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
     Foundation::{E_POINTER, HWND},
@@ -53,7 +53,7 @@ pub fn create_environment(data_dir: &Path) -> webview2_com::Result<ICoreWebView2
     unsafe {
         options.set_allow_single_sign_on_using_os_primary_account(false);
         options.set_enable_tracking_prevention(true);
-        options.set_are_browser_extensions_enabled(false);
+        options.set_are_browser_extensions_enabled(true);
         // Crash reports stay on this computer.
         options.set_is_custom_crash_reporting_enabled(true);
     }
@@ -175,6 +175,8 @@ pub fn setup_interface(
                     Some("menu.css") => Some((include_str!("../ui/menu.css"), "text/css")),
                     Some("menu.js") => Some((include_str!("../ui/menu.js"), "text/javascript")),
                     Some("ui.css") => Some((include_str!("../ui/ui.css"), "text/css")),
+                    Some("look.js") => Some((include_str!("../ui/look.js"), "text/javascript")),
+                    Some("panels.js") => Some((include_str!("../ui/panels.js"), "text/javascript")),
                     Some("ui.js") => Some((include_str!("../ui/ui.js"), "text/javascript")),
                     _ => None,
                 };
@@ -255,9 +257,36 @@ fn permission_name(kind: COREWEBVIEW2_PERMISSION_KIND) -> &'static str {
     }
 }
 
+thread_local! {
+    /// The tabs in which an extension's own pages may show, each with the extension's number.
+    static EXTENSION_TABS: RefCell<HashMap<TabId, String>> = RefCell::new(HashMap::new());
+}
+
+pub fn allow_extension(tab: TabId, extension: String) {
+    EXTENSION_TABS.with_borrow_mut(|t| t.insert(tab, extension));
+}
+
+/// Whether the engine offers to keep passwords, and what else is typed into forms. Private windows never do.
+#[derive(Clone, Copy)]
+pub struct Keeps {
+    pub passwords: bool,
+    pub autofill: bool,
+}
+
+pub fn set_keeps(core: &ICoreWebView2, keeps: Keeps) -> Result<()> {
+    unsafe {
+        let settings: ICoreWebView2Settings4 = core.Settings()?.cast()?;
+        settings.SetIsPasswordAutosaveEnabled(keeps.passwords)?;
+        settings.SetIsGeneralAutofillEnabled(keeps.autofill)?;
+        let profile: ICoreWebView2Profile6 = core.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
+        profile.SetIsPasswordAutosaveEnabled(keeps.passwords)?;
+        profile.SetIsGeneralAutofillEnabled(keeps.autofill)
+    }
+}
+
 /// A view for websites: every protection on, and no way to reach the program.
 pub fn setup_site(
-    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>,
+    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>, keeps: Keeps,
 ) -> Result<ICoreWebView2> {
     unsafe {
         let core = controller.CoreWebView2()?;
@@ -265,13 +294,10 @@ pub fn setup_site(
         settings.SetAreHostObjectsAllowed(false)?;
         settings.SetIsWebMessageEnabled(false)?;
         settings.SetIsReputationCheckingRequired(true)?;
-        settings.SetIsPasswordAutosaveEnabled(false)?;
-        settings.SetIsGeneralAutofillEnabled(false)?;
         settings.SetIsNonClientRegionSupportEnabled(false)?;
         let profile: ICoreWebView2Profile6 = core.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
         profile.SetPreferredTrackingPreventionLevel(COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED)?;
-        profile.SetIsPasswordAutosaveEnabled(false)?;
-        profile.SetIsGeneralAutofillEnabled(false)?;
+        set_keeps(&core, keeps)?;
 
         // Canceling a navigation is too late to stop its first request, so that is refused here.
         let environment = environment.clone();
@@ -296,8 +322,13 @@ pub fn setup_site(
                     post(Event::Started { tab, url: None });
                     return Ok(());
                 };
-                if matches!(url.scheme(), "file" | "edge" | "chrome" | "chrome-extension" | "devtools" | "view-source") {
+                let allowed = url.scheme() == "chrome-extension" && EXTENSION_TABS.with_borrow(|t| t.get(&tab).is_some_and(|id| url.host_str() == Some(id)));
+                if !allowed && matches!(url.scheme(), "file" | "edge" | "chrome" | "chrome-extension" | "devtools" | "view-source") {
                     return args.SetCancel(true);
+                }
+                if allowed {
+                    post(Event::Started { tab, url: Some(url) });
+                    return Ok(());
                 }
                 let fresh = flag(|v| args.IsUserInitiated(v)) && !flag(|v| args.IsRedirected(v));
                 match policy.borrow_mut().decide(&url, fresh) {
@@ -615,12 +646,17 @@ pub fn hard_reload(core: &ICoreWebView2) -> Result<()> {
 }
 
 /// What our own views show before their page is drawn.
-pub fn set_background(controller: &ICoreWebView2Controller, core: &ICoreWebView2, dark: bool) {
+pub fn set_background(controller: &ICoreWebView2Controller, core: &ICoreWebView2, dark: bool, color: &str) {
     set_dark(core, dark);
-    let color = if dark { COREWEBVIEW2_COLOR { A: 255, R: 0x26, G: 0x24, B: 0x22 } } else { COREWEBVIEW2_COLOR { A: 255, R: 0xf7, G: 0xf5, B: 0xf3 } };
     unsafe {
-        let _ = controller.cast::<ICoreWebView2Controller2>().and_then(|c| c.SetDefaultBackgroundColor(color));
+        let _ = controller.cast::<ICoreWebView2Controller2>().and_then(|c| c.SetDefaultBackgroundColor(self::color(color)));
     }
+}
+
+/// "#rrggbb" as the engine wants it.
+pub fn color(text: &str) -> COREWEBVIEW2_COLOR {
+    let n = u32::from_str_radix(text.trim_start_matches('#'), 16).unwrap_or(0xffffff);
+    COREWEBVIEW2_COLOR { A: 255, R: (n >> 16) as u8, G: (n >> 8) as u8, B: n as u8 }
 }
 
 pub fn set_dark(core: &ICoreWebView2, dark: bool) {
@@ -630,14 +666,111 @@ pub fn set_dark(core: &ICoreWebView2, dark: bool) {
     }
 }
 
-pub fn clear_data(core: &ICoreWebView2) -> Result<()> {
+/// Forgets one kind of thing in the whole profile. Clearing browsing data leaves saved passwords and extensions alone.
+pub fn clear(core: &ICoreWebView2, what: Cleared) -> Result<()> {
+    let kinds = match what {
+        Cleared::Browsing => COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE | COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE
+            | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY | COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY,
+        Cleared::Passwords => COREWEBVIEW2_BROWSING_DATA_KINDS_PASSWORD_AUTOSAVE,
+        Cleared::Autofill => COREWEBVIEW2_BROWSING_DATA_KINDS_GENERAL_AUTOFILL,
+    };
     unsafe {
         let profile: ICoreWebView2Profile2 = core.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
-        profile.ClearBrowsingDataAll(&ClearBrowsingDataCompletedHandler::create(Box::new(|result| {
-            post(Event::DataCleared(result.is_ok()));
+        profile.ClearBrowsingData(kinds, &ClearBrowsingDataCompletedHandler::create(Box::new(move |result| {
+            post(Event::Cleared { ok: result.is_ok(), what });
             Ok(())
         })))
     }
+}
+
+/// Asks a page what it plays, after doing something with it. As if the person had clicked in it, which some of this needs.
+pub fn media(core: &ICoreWebView2, tab: TabId, action: MediaAction, value: f64) -> Result<()> {
+    let script = format!("{}({}, {})", include_str!("../ui/media.js").trim_end(), serde_json::json!(action), serde_json::json!(value));
+    let question = serde_json::json!({ "expression": script, "awaitPromise": true, "returnByValue": true, "userGesture": true });
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, answer| {
+        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
+        post(Event::Media { tab, media: Media::parse(&answer["result"]["value"].to_string()) });
+        Ok(())
+    }));
+    unsafe { core.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &HSTRING::from(question.to_string()), &done) }
+}
+
+fn extensions_of(core: &ICoreWebView2) -> Result<ICoreWebView2Profile7> {
+    unsafe { core.cast::<ICoreWebView2_13>()?.Profile()?.cast() }
+}
+
+pub fn add_extension(core: &ICoreWebView2, folder: &Path) -> Result<()> {
+    let done = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(|result, added| {
+        post(Event::ExtensionAdded(match (result, added) {
+            (Ok(()), Some(added)) => Ok(text(|v| unsafe { added.Id(v) })),
+            (Err(e), _) => Err(e.message()),
+            _ => Err(String::new()),
+        }));
+        Ok(())
+    }));
+    unsafe { extensions_of(core)?.AddBrowserExtension(&HSTRING::from(folder.as_os_str()), &done) }
+}
+
+/// Makes the engine's extensions match Dust's own list: number, folder, and whether it is on.
+/// The engine writes its list down late, so what was added just before a crash would be gone.
+pub fn restore_extensions(core: &ICoreWebView2, ours: Vec<(String, std::path::PathBuf, bool)>) -> Result<()> {
+    let enable = |found: &ICoreWebView2BrowserExtension, on| unsafe { found.Enable(on, &BrowserExtensionEnableCompletedHandler::create(Box::new(|_| Ok(())))) };
+    let profile = extensions_of(core)?;
+    let again = profile.clone();
+    let done = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |result, list| unsafe {
+        result?;
+        let Some(list) = list else { return Ok(()) };
+        let mut there = HashMap::new();
+        for i in 0..get(|v| list.Count(v)) {
+            let found = list.GetValueAtIndex(i)?;
+            there.insert(text(|v| found.Id(v)), found);
+        }
+        for (id, folder, on) in &ours {
+            match there.get(id) {
+                Some(found) if flag(|v| found.IsEnabled(v)) != *on => enable(found, *on)?,
+                Some(_) => {}
+                None => {
+                    let on = *on;
+                    let added = ProfileAddBrowserExtensionCompletedHandler::create(Box::new(move |_, added| {
+                        added.filter(|_| !on).map_or(Ok(()), |added| enable(&added, false))
+                    }));
+                    again.AddBrowserExtension(&HSTRING::from(folder.as_os_str()), &added)?;
+                }
+            }
+        }
+        Ok(())
+    }));
+    unsafe { profile.GetBrowserExtensions(&done) }
+}
+
+/// Finds an extension by its number, then switches it on or off, or removes it.
+pub fn change_extension(core: &ICoreWebView2, id: String, on: Option<bool>) -> Result<()> {
+    let done = ProfileGetBrowserExtensionsCompletedHandler::create(Box::new(move |result, list| unsafe {
+        result?;
+        let Some(list) = list else { return Ok(()) };
+        for i in 0..get(|v| list.Count(v)) {
+            let found = list.GetValueAtIndex(i)?;
+            if text(|v| found.Id(v)) != id {
+                continue;
+            }
+            return match on {
+                Some(on) => found.Enable(on, &BrowserExtensionEnableCompletedHandler::create(Box::new(|_| Ok(())))),
+                None => {
+                    let id = id.clone();
+                    found.Remove(&BrowserExtensionRemoveCompletedHandler::create(Box::new(move |result| {
+                        post(Event::ExtensionRemoved { id: id.clone(), ok: result.is_ok() });
+                        Ok(())
+                    })))
+                }
+            };
+        }
+        if on.is_none() {
+            // Already gone from the engine, so only our own list still has it.
+            post(Event::ExtensionRemoved { id: id.clone(), ok: true });
+        }
+        Ok(())
+    }));
+    unsafe { extensions_of(core)?.GetBrowserExtensions(&done) }
 }
 
 /// The page's search tool, reporting match counts as they change. Call once per view.
