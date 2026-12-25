@@ -15,10 +15,12 @@ MinVersion=10.0.22000
 OutputDir=..\dist
 OutputBaseFilename=DustSetup
 SetupIconFile=..\crates\browser\assets\dust.ico
-UninstallDisplayIcon={app}\dust.exe
+UninstallDisplayIcon={app}\dust-planet.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
+; Makes Windows look at the icons again.
+ChangesAssociations=yes
 
 [Tasks]
 Name: desktopicon; Description: "Add a shortcut to the desktop"; Flags: unchecked
@@ -34,10 +36,12 @@ Type: files; Name: "{userdesktop}\Browser.lnk"
 
 [Files]
 Source: "..\target\release\dust.exe"; DestDir: "{app}"; Flags: ignoreversion
+; Windows remembers a shortcut's picture by its file name, so a new logo needs a new name.
+Source: "..\crates\browser\assets\dust.ico"; DestDir: "{app}"; DestName: "dust-planet.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Dust"; Filename: "{app}\dust.exe"
-Name: "{userdesktop}\Dust"; Filename: "{app}\dust.exe"; Tasks: desktopicon
+Name: "{userprograms}\Dust"; Filename: "{app}\dust.exe"; IconFilename: "{app}\dust-planet.ico"
+Name: "{userdesktop}\Dust"; Filename: "{app}\dust.exe"; IconFilename: "{app}\dust-planet.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\dust.exe"; Description: "Open Dust"; Flags: nowait postinstall skipifsilent
