@@ -45,10 +45,11 @@ const listen = s => new Promise(r => s.listen(0, "127.0.0.1", () => r(s.address(
 const port = await listen(server), silentPort = await listen(silent);
 const base = `http://127.0.0.1:${port}`;
 
+const wantedPart = Number(process.argv.find(a => a.startsWith("--part="))?.slice(7) ?? 0);
 let debugPort, child;
 async function launch() {
   debugPort = 9400 + Math.floor(Math.random() * 500);
-  child = spawn(exe, ["--data-dir", dir], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+  child = spawn(exe, ["--data-dir", dir], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP *.test 127.0.0.1:${port}"` } });
   const mine = child;
   mine.stderr.on("data", d => console.log(`      browser: ${d}`));
@@ -119,7 +120,6 @@ const ask = line => new Promise((ok, no) => {
 const keys = async text => { const got = await ask("keys " + text); if (got !== "sent") throw new Error("the browser window was " + got); await sleep(120); };
 
 let failed = 0, part = 1;
-const wantedPart = Number(process.argv.find(a => a.startsWith("--part="))?.slice(7) ?? 0);
 const only = process.argv.find(a => a.startsWith("--only="))?.slice(7);
 async function test(name, body) {
   if ((only && !new RegExp(only).test(name)) || (wantedPart && wantedPart !== part)) return;
@@ -264,7 +264,9 @@ if (withKeys) {
     same(await run(await page("/second"), "window.mark"), 7, "page not reloaded");
     await sleep(500);
     const n = await run(added, `(r => [r.left + 60, r.top + r.height / 2])(document.querySelector(".tab").getBoundingClientRect())`);
-    same(await ask(`drag ${n.map(v => Math.round(v * dpr)).join(" ")} -90 -230`), "sent", "drag back");
+    const back = ask(`drag ${n.map(v => Math.round(v * dpr)).join(" ")} -90 -230`);
+    await until("place shown", async () => run(left, '!!document.querySelector("#incoming")'));
+    same(await back, "sent", "drag back");
     await until("one window", async () => (await uis()).length === 1);
     await until("tab back", async () => (await state()).tabs.length === from && (await state()).active === active);
     same(await run(await page("/second"), "window.mark"), 7, "still not reloaded");
@@ -505,7 +507,7 @@ if (withKeys) {
     await run(target, `window.seen = []; box = document.querySelector("${box}"); box.focus(); box.value = ""; for (const n of ["copy", "cut", "paste"]) box.addEventListener(n, e => { seen.push(n); if (n === "paste") e.preventDefault(); }); 0`);
     await cdp(target, "Input.insertText", { text: "hello" });
     await press(target, "a", "KeyA", 65);
-    same(await run(target, "box.selectionEnd - box.selectionStart"), 5, "Ctrl+A selects");
+    await until("Ctrl+A selects", async () => (await run(target, "box.selectionEnd - box.selectionStart")) === 5);
     await run(target, "box.setSelectionRange(5, 5)");
     for (const [key, vk] of [["c", 67], ["x", 88], ["v", 86]]) await press(target, key, "Key" + key.toUpperCase(), vk);
     same(await run(target, "seen"), ["copy", "cut", "paste"], "Ctrl+C, Ctrl+X, Ctrl+V");
@@ -668,6 +670,30 @@ if (withKeys) {
     await until("closed", async () => (await uis()).length === 1);
     await send("close_tab", { id: (await state()).active }); await until("one", async () => (await state()).tabs.length === 1); await still();
     await go(base, "Home"); await setPinned(true); // as the earlier tests left it
+  });
+  await test("a tab carried over another window's row shows its place, and goes there when let go", async () => {
+    const carry = (what, x = 0, y = 0) => same(execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "carry.ps1"), "-ProcessId", child.pid, "-What", what, "-X", Math.round(x), "-Y", Math.round(y)]).toString().trim(), "done", what);
+    for (let i = (await state()).tabs.length; i < 3; i++) await send("new_tab");
+    await until("three", async () => (await state()).tabs.length === 3); await still();
+    const { tabs, active } = await state(), dpr = await run(await ui(), "devicePixelRatio");
+    const old = (await uis()).map(t => t.id), m = (await middles())[2];
+    await send("select_tab", { id: tabs[2].id }); await send("tear_tab", { id: tabs[2].id, x: 60, y: 20 });
+    const added = await until("window", async () => (await uis()).find(t => !old.includes(t.id)));
+    await until("tab in it", async () => run(added, "state?.tabs.length === 1"));
+    front = (await uis()).findIndex(t => old.includes(t.id));
+    const ghost = async () => run(await ui(), `document.querySelector("#incoming")?.textContent ?? null`);
+    carry("move", m[0] * dpr, 300); await sleep(300); same(await ghost(), null, "place shown far from the row");
+    const between = await run(await ui(), `(r => r.left + 5)(document.querySelectorAll(".tab")[1].getBoundingClientRect())`);
+    carry("move", between * dpr, 55 * dpr); // a little below the row is close enough
+    await until("place shown", async () => await ghost() !== null);
+    carry("move", between * dpr, 300); await until("place gone", async () => await ghost() === null);
+    carry("move", between * dpr, 20 * dpr); await until("place shown again", async () => await ghost() !== null);
+    carry("drop");
+    await until("one window", async () => (await uis()).length === old.length); front = 0;
+    await until("in its place", async () => (await state()).tabs.map(t => t.id).join() === [tabs[0], tabs[2], tabs[1]].map(t => t.id).join());
+    same([await ghost(), (await state()).active], [null, tabs[2].id], "afterwards");
+    for (const t of tabs.slice(1)) await send("close_tab", { id: t.id });
+    await until("one tab", async () => (await state()).tabs.length === 1); await still();
   });
   await test("full screen, reload and new windows work", async () => {
     await send("shortcut", { name: "full_screen" });

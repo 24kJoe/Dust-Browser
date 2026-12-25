@@ -310,6 +310,33 @@ addEventListener("pointermove", e => {
 });
 for (const name of ["pointerup", "pointercancel", "blur"]) addEventListener(name, endDrag);
 
+/** Shows where a tab from another window would go while it is held over this row. */
+function showIncoming({ x, title, icon, web }) {
+  const bar = $("tabs");
+  let ghost = $("incoming");
+  if (x === null) {
+    ghost?.remove();
+    bar.classList.remove("sorting");
+    bar.style.paddingRight = "";
+    for (const t of tabNodes.values()) t.node.style.transform = "";
+    return;
+  }
+  if (!ghost) {
+    const image = icon ? el("img", { src: icon, alt: "" }) : web ? "\uE774" : "\uE80F";
+    ghost = el("div", { id: "incoming", className: "tab", ariaHidden: "true" }, el("span", { className: icon ? "site" : "site icon" }, image), el("span", { className: "name", textContent: title }));
+    bar.append(ghost);
+    bar.classList.add("sorting");
+  }
+  const boxes = state.tabs.map(t => { const { offsetLeft: left, offsetWidth: width } = tabNodes.get(t.id).node; return { left, width }; });
+  const width = Math.min(200, boxes.at(-1).width), at = x / devicePixelRatio - leftOf(bar) + bar.scrollLeft;
+  const pinned = state.tabs.filter(t => t.pinned).length;
+  const to = Math.max(pinned, boxes.filter(b => b.left + b.width / 2 < at).length);
+  bar.style.paddingRight = `${width + 2}px`;
+  ghost.style.width = `${width}px`;
+  ghost.style.left = `${to < boxes.length ? boxes[to].left : boxes.at(-1).left + boxes.at(-1).width + 2}px`;
+  state.tabs.forEach((t, i) => { tabNodes.get(t.id).node.style.transform = i < to ? "" : `translateX(${width + 2}px)`; });
+}
+
 /** A tab dropped here from another window goes where the mouse was. */
 function placeTab(id, x) {
   const others = state.tabs.filter(t => t.id !== id);
@@ -547,6 +574,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "article") return showArticle(data.article);
   if (data.type === "tab_icon") { tabIcons.set(data.id, data.icon); if (state) showTabs(); return; }
   if (data.type === "refused") return showRefused(true);
+  if (data.type === "incoming") return showIncoming(data);
   if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio);
   if (data.type === "focus") { const box = $(data.id); box.focus(); box.select(); return; }
   state = data;

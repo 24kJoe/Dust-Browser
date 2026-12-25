@@ -87,3 +87,4 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 - `node tests/all.mjs` runs the browser tests in three parts at the same time.
 - Looked at and left out: AI, VPN, sidebars, vertical tabs and split view, to stay simple.
 - Alt on its own (`SC_KEYMENU`) is ignored by our windows. It would open an invisible menu in which pages freeze until the next key. Only `node tests/drive.mjs --keys` can catch this: windows that are not in front never do it.
+- 0.6.1: a tab carried over another window's row opens a gap there and shows its place, and the carried window turns see-through. Within 20 px of the row counts. Esc cancels.

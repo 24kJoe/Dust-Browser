@@ -140,6 +140,8 @@ impl Window {
 pub struct App {
     /// The window being moved by its only tab.
     carried: Option<WindowId>,
+    /// The window that shows where the carried tab would go.
+    offering: Option<WindowId>,
     popup: Popup,
     environment: ICoreWebView2Environment,
     engine_version: String,
@@ -168,6 +170,7 @@ impl App {
         let environment = engine::create_environment(&data.dir)?;
         Ok(Self {
             carried: None,
+            offering: None,
             popup: Popup::new(&environment)?,
             engine_version: engine::text(|v| unsafe { environment.BrowserVersionString(v) }),
             environment,
@@ -292,15 +295,14 @@ impl App {
     }
 
     /// A carried window that is let go over another window's row of tabs joins it.
-    fn window_dropped(&mut self, id: WindowId, mouse: POINT) {
+    fn window_dropped(&mut self, id: WindowId, mouse: Option<POINT>) {
         if self.carried.take() != Some(id) {
             return;
         }
-        let Some(w) = self.window(id).filter(|w| w.tabs.len() == 1) else { return };
-        let (hwnd, private, tab) = (w.hwnd, w.private, w.active);
-        let Some((behind, x)) = window::tabs_behind(hwnd, mouse) else { return };
-        let Some(target) = self.windows.iter().find(|w| w.hwnd == behind && w.private == private && w.ready && w.fullscreen.is_none() && w.only.is_none()) else { return };
-        let to = target.id;
+        let target = mouse.and_then(|mouse| self.row_under(id, mouse));
+        self.offer_place(id, None);
+        let Some((to, x)) = target else { return };
+        let Some(tab) = self.window(id).map(|w| w.active) else { return };
         self.hand_over(tab, to);
         self.close_window(id);
         self.refresh();
@@ -309,6 +311,34 @@ impl App {
             unsafe {
                 let _ = SetForegroundWindow(w.hwnd);
             }
+        }
+    }
+
+    /// The window whose tabs a carried window is over, if it can join them, and how far along the row.
+    fn row_under(&self, id: WindowId, mouse: POINT) -> Option<(WindowId, i32)> {
+        let carried = self.windows.iter().find(|w| w.id == id && w.tabs.len() == 1)?;
+        let (behind, x) = window::tabs_behind(carried.hwnd, mouse)?;
+        let target = self.windows.iter().find(|w| w.hwnd == behind && w.private == carried.private && w.ready && w.fullscreen.is_none() && w.only.is_none())?;
+        Some((target.id, x))
+    }
+
+    /// Opens a gap for the carried tab in the row it is over, and closes it when it moves on.
+    fn offer_place(&mut self, id: WindowId, target: Option<(WindowId, i32)>) {
+        let now = target.map(|(to, _)| to);
+        if self.offering != now {
+            if let Some(w) = self.offering.take().and_then(|old| self.window(old)) {
+                w.send(&json!({ "type": "incoming", "x": null }));
+            }
+            if let Some(w) = self.window(id) {
+                window::see_through(w.hwnd, now.is_some());
+            }
+            self.offering = now;
+        }
+        let Some((to, x)) = target else { return };
+        let Some(t) = self.window(id).and_then(Window::tab) else { return };
+        let message = json!({ "type": "incoming", "x": x, "title": t.label(), "icon": t.icon().filter(|_| t.is_web()), "web": t.is_web() });
+        if let Some(w) = self.window(to) {
+            w.send(&message);
         }
     }
 
@@ -358,6 +388,10 @@ impl App {
                 if self.popup.open().is_some_and(|o| o.window == id) {
                     self.popup.close();
                 }
+                if self.carried == Some(id) && let Some(hwnd) = self.window(id).map(|w| w.hwnd) {
+                    let target = self.row_under(id, window::carrying_mouse(hwnd));
+                    self.offer_place(id, target);
+                }
                 if let Some(w) = self.window(id) {
                     for controller in w.ui.iter().map(|u| &u.0).chain(w.tabs.iter().filter_map(|t| t.controller.as_ref())) {
                         unsafe {
@@ -381,7 +415,7 @@ impl App {
                     self.shortcut(id, shortcut);
                 }
             }
-            Event::WindowDropped { window, x, y } => self.window_dropped(window, POINT { x, y }),
+            Event::WindowDropped { window, mouse } => self.window_dropped(window, mouse),
             Event::UiReady(id, result) => self.ui_ready(id, result),
             Event::UiCrashed(id) => {
                 if let Some(w) = self.window(id) {

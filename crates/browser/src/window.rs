@@ -13,7 +13,7 @@ use windows::Win32::{
         },
     },
     System::{Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
-    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_LBUTTON, VK_RBUTTON}, Shell::{Common::COMDLG_FILTERSPEC, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
+    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{Common::COMDLG_FILTERSPEC, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
@@ -168,7 +168,9 @@ pub fn test_setting(name: &str) -> Option<u64> {
 pub fn show(hwnd: HWND, maximized: bool) {
     unsafe {
         if in_background() {
-            let _ = SetWindowPos(hwnd, None, -5000, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+            // Tests that run at the same time each have their own place, so that their windows do not cover each other's.
+            let left = -(test_setting("BROWSER_TEST_LEFT").unwrap_or(5000) as i32);
+            let _ = SetWindowPos(hwnd, None, left, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
         let _ = ShowWindow(hwnd, match maximized {
             _ if in_background() => SW_SHOWNOACTIVATE,
@@ -318,6 +320,37 @@ pub fn drag(hwnd: HWND, x: i32, y: i32) {
     }
 }
 
+/// Where the mouse is that carries this window. Test windows are held by their tab.
+pub fn carrying_mouse(hwnd: HWND) -> POINT {
+    let mut at = POINT { x: 60, y: 20 };
+    unsafe {
+        if in_background() {
+            let _ = ClientToScreen(hwnd, &mut at);
+        } else {
+            let _ = GetCursorPos(&mut at);
+        }
+    }
+    at
+}
+
+fn is_ours(hwnd: HWND) -> bool {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process)) };
+    process == std::process::id()
+}
+
+/// Lets what is behind a carried window show through it.
+pub fn see_through(hwnd: HWND, on: bool) {
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
+        let layered = WS_EX_LAYERED.0 as isize;
+        SetWindowLongPtrW(hwnd, GWL_EXSTYLE, if on { style | layered } else { style & !layered });
+        if on {
+            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), 130, LWA_ALPHA);
+        }
+    }
+}
+
 /// The window right behind this one at a point on the screen, if its row of tabs is there, and how far along the row.
 pub fn tabs_behind(hwnd: HWND, mouse: POINT) -> Option<(HWND, i32)> {
     unsafe {
@@ -326,7 +359,8 @@ pub fn tabs_behind(hwnd: HWND, mouse: POINT) -> Option<(HWND, i32)> {
             next = GetWindow(next, GW_HWNDNEXT).ok()?;
             let mut rect = RECT::default();
             let _ = GetWindowRect(next, &mut rect);
-            let covers = (rect.left..rect.right).contains(&mouse.x) && (rect.top..rect.bottom).contains(&mouse.y);
+            let above = if is_ours(next) { scaled(next, 20) } else { 0 };
+            let covers = (rect.left..rect.right).contains(&mouse.x) && (rect.top - above..rect.bottom).contains(&mouse.y);
             let see_through = GetWindowLongPtrW(next, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0;
             if covers && !see_through && IsWindowVisible(next).as_bool() && !IsIconic(next).as_bool() && !is_cloaked(next) {
                 break;
@@ -334,8 +368,9 @@ pub fn tabs_behind(hwnd: HWND, mouse: POINT) -> Option<(HWND, i32)> {
         }
         let mut at = mouse;
         let _ = ScreenToClient(next, &mut at);
-        let row = top_strip(next) + 40 * GetDpiForWindow(next) as i32 / 96;
-        (0..row).contains(&at.y).then_some((next, at.x))
+        // Close to the row is close enough.
+        let (row, near) = (top_strip(next) + scaled(next, 40), scaled(next, 20));
+        (-near..row + near).contains(&at.y).then_some((next, at.x))
     }
 }
 
@@ -414,8 +449,9 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             }
             WM_SIZE | WM_MOVE if id != 0 => post(Event::Resized(id)),
             WM_EXITSIZEMOVE if id != 0 => {
-                let at = GetMessagePos();
-                post(Event::WindowDropped { window: id, x: at as i16 as i32, y: (at >> 16) as i16 as i32 });
+                // Esc puts the window back, and then it was not dropped anywhere.
+                let canceled = GetAsyncKeyState(VK_ESCAPE.0.into()) < 0 && !in_background();
+                post(Event::WindowDropped { window: id, mouse: (!canceled).then(|| carrying_mouse(hwnd)) });
             }
             WM_SETFOCUS if id != 0 => post(Event::Focused(id)),
             // Alt alone would open an invisible menu here, and every page would wait for it. Alt+Space still works.
