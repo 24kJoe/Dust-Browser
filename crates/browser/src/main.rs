@@ -9,6 +9,7 @@ mod tab;
 mod window;
 
 use app::{App, Data};
+use browser_core::rename::adopt_old_data;
 use events::*;
 use std::{cell::RefCell, hash::{DefaultHasher, Hash, Hasher}, path::PathBuf, thread::sleep, time::Duration};
 use windows::Win32::{
@@ -41,7 +42,8 @@ fn run() -> std::result::Result<(), String> {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
-    let mut data_dir = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Browser"));
+    let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
+    let mut data_dir = None;
     let (mut restarted, mut private) = (false, false);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
@@ -53,23 +55,32 @@ fn run() -> std::result::Result<(), String> {
             private = true;
         }
     }
-    let data_dir = data_dir.ok_or("The folder for the browser's data couldn't be found.")?;
-    std::fs::create_dir_all(&data_dir).map_err(|e| format!("The browser's data folder couldn't be created: {e}"))?;
+    let data_dir = match data_dir {
+        Some(dir) => dir,
+        None => {
+            let local = local.ok_or("The folder for Dust's data couldn't be found.")?;
+            adopt_old_data(&local.join("Browser"), &local.join("Dust")).map_err(|e| {
+                format!("Your history and favorites are still in use by the old Browser. Close all of its windows, then open Dust again.\n\nDetails: {e}")
+            })?;
+            local.join("Dust")
+        }
+    };
+    std::fs::create_dir_all(&data_dir).map_err(|e| format!("Dust's data folder couldn't be created: {e}"))?;
     let data_dir = std::fs::canonicalize(&data_dir).unwrap_or(data_dir);
     // The engine does not accept the \\?\ form.
     let data_dir = PathBuf::from(data_dir.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
 
     let mut hasher = DefaultHasher::new();
     data_dir.to_string_lossy().to_lowercase().hash(&mut hasher);
-    let name = HSTRING::from(format!("Browser-{:016x}", hasher.finish()));
+    let name = HSTRING::from(format!("Dust-{:016x}", hasher.finish()));
     let Some(_only_copy) = claim(&name, if restarted { 100 } else { 1 }) else {
         wake_existing(&name, private);
         return Ok(());
     };
     let data = Data::open(&data_dir)
-        .map_err(|e| format!("Your saved browser data couldn't be read, so the browser stopped to keep it safe. Try again in a moment.\n\nDetails: {e}"))?;
+        .map_err(|e| format!("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.\n\nDetails: {e}"))?;
     start(&name, data, private).map_err(|e| {
-        format!("The browser couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.\n\nDetails: {e}")
+        format!("Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.\n\nDetails: {e}")
     })
 }
 

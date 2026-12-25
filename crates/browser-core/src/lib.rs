@@ -6,6 +6,7 @@ pub mod download_risk;
 pub mod https_policy;
 pub mod json_file;
 pub mod permission;
+pub mod rename;
 pub mod stores;
 
 pub use url::Url;

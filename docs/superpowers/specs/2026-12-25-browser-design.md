@@ -52,3 +52,11 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 - Local storage format, installer tool, project layout, how the toolbar is drawn.
 - Default search engine: Google, changeable in settings.
 - Working name until the user picks one: "Browser".
+
+## Version 0.2: Dust
+
+- The browser is called Dust. Data saved under the old name moves over on first start.
+- Tabs are in the top row and always visible: site icon, sound button, pinning, right-click menu. They shrink to 104 px, then the row scrolls.
+- Homepage: clock, search, favorites and frequently visited sites (at least two visits; each opens the site's front page). Everything comes from this computer. Private windows show no visited sites, and a setting hides them everywhere.
+- Site icons are kept in `icons.json` and removed with history, except those of favorites.
+- Shortcuts follow Chrome's list; F1 shows them. Websites get Ctrl+K, Ctrl+E, Ctrl+P and the developer tools keys first. Editing keys are never taken.

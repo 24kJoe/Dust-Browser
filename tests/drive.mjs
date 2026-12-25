@@ -8,7 +8,7 @@ import os from "node:os";
 import path from "node:path";
 
 const withKeys = process.argv.includes("--keys"); // takes over the screen and keyboard
-const exe = path.resolve("target/debug/browser.exe");
+const exe = path.resolve("target/debug/dust.exe");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-drive-"));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stamp = Date.now();
@@ -17,6 +17,7 @@ const pages = {
   "/": `<title>Home</title><h1>Home page</h1><p>needle one needle two needle</p>`,
   "/second": `<title>Second</title>second`,
   "/evil-title": `<title>&lt;img src=x onerror="document.title='HACKED'"&gt;</title>x`,
+  "/icon": `<title>Icon</title><link rel="icon" href="/dot.png"><input id="box" value="hello world"><p>text</p>`,
   "/popup": `<title>Popup</title><script>window.open("/second")</script>`,
 };
 const server = createServer((req, res) => {
@@ -25,6 +26,7 @@ const server = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${req.url.slice(6)}"` });
     return res.end("harmless text");
   }
+  if (req.url === "/dot.png") { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YSNCEmIY1TCqYfhqAACQMxgQN89sbgAAAABJRU5ErkJggg==", "base64")); }
   if (req.url === "/204") { res.writeHead(204); return res.end(); }
   if (req.url === "/to-insecure") { res.writeHead(302, { Location: "http://redirected.test/page" }); return res.end(); }
   if (req.url === "/slow-file") {
@@ -339,6 +341,102 @@ try {
     same(await run(await site(base + "/"), "document.cookie"), "normal=1", "cookies afterwards");
     for (const f of ["history.json", "session.json"]) if (fs.readFileSync(path.join(dir, f), "utf8").includes("private")) throw new Error(f + " mentions the private page");
   });
+  const press = async (target, key, code, vk, modifiers = 2) => {
+    for (const type of ["rawKeyDown", "keyUp"]) await cdp(target, "Input.dispatchKeyEvent", { type, modifiers, key, code, windowsVirtualKeyCode: vk });
+  };
+  // Nothing is selected for copy and cut, and paste is refused, so the real clipboard is never touched.
+  const editing = async (target, box) => {
+    await cdp(target, "Emulation.setFocusEmulationEnabled", { enabled: true });
+    await run(target, `window.seen = []; box = document.querySelector("${box}"); box.focus(); box.value = ""; for (const n of ["copy", "cut", "paste"]) box.addEventListener(n, e => { seen.push(n); if (n === "paste") e.preventDefault(); }); 0`);
+    await cdp(target, "Input.insertText", { text: "hello" });
+    await press(target, "a", "KeyA", 65);
+    same(await run(target, "box.selectionEnd - box.selectionStart"), 5, "Ctrl+A selects");
+    await run(target, "box.setSelectionRange(5, 5)");
+    for (const [key, vk] of [["c", 67], ["x", 88], ["v", 86]]) await press(target, key, "Key" + key.toUpperCase(), vk);
+    same(await run(target, "seen"), ["copy", "cut", "paste"], "Ctrl+C, Ctrl+X, Ctrl+V");
+    await press(target, "z", "KeyZ", 90);
+    same(await run(target, "box.value"), "", "Ctrl+Z undoes");
+    await press(target, "y", "KeyY", 89);
+    same(await run(target, "box.value"), "hello", "Ctrl+Y redoes");
+    await run(target, 'box.blur(); box.value = ""');
+    await cdp(target, "Emulation.setFocusEmulationEnabled", { enabled: false });
+  };
+  await test("copy, cut, paste, undo, redo and select all work in pages", async () => {
+    await go(base + "/icon", "Icon");
+    await editing(await site(base + "/icon"), "#box");
+  });
+  await test("tabs show the site's icon", async () => {
+    await until("icon", async () => run(await ui(), `document.querySelector('.tab[aria-selected=true] img')?.src.startsWith("data:image/png;base64,")`));
+  });
+  await test("the homepage shows the time, favorites and frequent sites", async () => {
+    await send("shortcut", { name: "favorite" });
+    await until("star", async () => (await state()).favorite);
+    await send("shortcut", { name: "home" });
+    await until("homepage", async () => (await state()).view === "start");
+    await until("favorite with its icon", async () => run(await ui(), `document.querySelector(".tile .face img") && document.querySelector(".tile .open span").textContent === "Icon"`));
+    same(await run(await ui(), `/\\d/.test(document.querySelector(".clock").textContent)`), true, "clock");
+    await editing(await ui(), "#home-search");
+    await send("back");
+    await until("back to the page", async () => { const s = await state(); return s.view === "web" && s.address.endsWith("/icon"); });
+    await send("shortcut", { name: "home" });
+    await until("homepage again", async () => (await state()).view === "start");
+    await click(".tile .remove");
+    await until("removed", async () => (await state()).favorites.length === 0);
+    await until("now listed as frequent", async () => run(await ui(), `[...document.querySelectorAll("#sites h2")].some(h => h.textContent === "Frequently visited")`));
+    await send("set_frequent", { on: false });
+    await until("frequent sites hidden", async () => run(await ui(), `![...document.querySelectorAll("#sites h2")].some(h => h.textContent === "Frequently visited")`));
+    await send("set_frequent", { on: true });
+    await send("close_view");
+  });
+  await test("tabs pin, duplicate, mute, move and close in groups", async () => {
+    await go(base, "Home");
+    const id = (await state()).active;
+    const act = action => send("tab_action", { id, action });
+    await act("duplicate");
+    await until("copy", async () => { const s = await state(); return s.active !== id && s.tabs.filter(t => t.title === "Home").length >= 2 && !s.loading; });
+    await act("pin");
+    await until("pinned first", async () => { const [t] = (await state()).tabs; return t.id === id && t.pinned; });
+    await send("move_tab", { id, to: 3 });
+    await sleep(200);
+    same((await state()).tabs[0].id, id, "a pinned tab stays with the pinned ones");
+    await act("mute");
+    await until("muted", async () => (await state()).tabs[0].muted);
+    same(await run(await ui(), `document.querySelector(".tab.pinned .sound").hidden`), false, "sound button");
+    await act("mute");
+    await until("unmuted", async () => !(await state()).tabs[0].muted);
+    await send("new_tab"); await send("new_tab");
+    const last = await until("tabs", async () => { const s = await state(); return s.view === "start" && s.active; });
+    await send("tab_action", { id: last, action: "close_others" });
+    await until("only pinned and last", async () => (await state()).tabs.length === 2);
+    await send("shortcut", { name: "move_tab_left" });
+    await sleep(200);
+    same((await state()).tabs[0].id, id, "pinned stays first");
+    await send("tab_action", { id: last, action: "close" });
+    await until("one left", async () => (await state()).tabs.length === 1);
+    await go(base, "Home");
+  });
+  await test("full screen, reload and new windows work", async () => {
+    await send("shortcut", { name: "full_screen" });
+    await until("full screen", async () => (await state()).fullscreen);
+    await send("shortcut", { name: "focus_address" });
+    await until("toolbar back", async () => !(await state()).fullscreen);
+    await run(await site(base), "window.mark = 1");
+    await send("shortcut", { name: "hard_reload" });
+    await until("reloaded", async () => run(await site(base), "window.mark === undefined && document.title === 'Home'"));
+    await send("go", { text: base + "/second", new_tab: true });
+    await until("opened in a new tab", async () => { const s = await state(); return s.tabs.length === 2 && s.tabs[1].title === "Second"; });
+    const before = (await uis()).map(t => t.id);
+    await send("shortcut", { name: "new_window" });
+    const added = await until("second window", async () => (await uis()).find(t => !before.includes(t.id)));
+    await until("empty tab", async () => run(added, 'state?.tabs.length === 1 && state.view === "start"'));
+    await run(added, 'send("shortcut", { name: "close_window" })').catch(() => {});
+    await until("closed", async () => (await uis()).length === 1);
+  });
+  await test("every shortcut is listed under F1", async () => {
+    await send("shortcut", { name: "help" });
+    await until("list", async () => run(await ui(), `document.querySelectorAll(".keys dt").length > 35`));
+    await send("close_view");
+  });
   await test("settings are saved", async () => {
     await send("set_theme", { theme: "Dark" });
     await send("set_search", { name: "Bing" });
@@ -349,10 +447,12 @@ try {
   let before;
   await test("tabs come back after a restart", async () => {
     before = (await state()).tabs.map(t => t.title);
+    same((await state()).tabs[0].pinned, true, "pinned before");
     await stop();
     await launch();
     await until("tabs", async () => (await state()).tabs.length === before.length);
     same((await state()).dark, true, "theme kept");
+    same((await state()).tabs[0].pinned, true, "pinned after");
   });
 } finally {
   await stop();

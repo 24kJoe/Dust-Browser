@@ -33,7 +33,7 @@ pub enum Event {
     Changed(TabId),
     BadCertificate { tab: TabId, host: String },
     Permission { tab: TabId, request: PermissionRequest },
-    NewWindow { tab: TabId, opener: Opener },
+    NewWindow { tab: TabId, opener: Opener, behind: bool },
     PopupBlocked { tab: TabId, url: String },
     PageClosedItself(TabId),
     Download { tab: TabId, operation: ICoreWebView2DownloadOperation, path: String },
@@ -41,6 +41,8 @@ pub enum Event {
     PageCrashed(TabId),
     EngineExited,
     FindChanged,
+    /// The small picture of a page, as PNG. Empty when it has none.
+    Icon { tab: TabId, page: String, png: Vec<u8> },
     CleanerReady(Result<ICoreWebView2Controller>),
     DataCleared(bool),
 }
@@ -91,7 +93,13 @@ impl Drop for Opener {
 pub enum Command {
     Ready,
     ChromeHeight { height: i32 },
-    Go { text: String },
+    Go {
+        text: String,
+        #[serde(default)]
+        new_tab: bool,
+    },
+    Shortcut { name: Shortcut },
+    Home,
     Open { url: String },
     Back,
     Forward,
@@ -103,6 +111,8 @@ pub enum Command {
     SelectTab { id: TabId },
     MoveTab { id: TabId, to: usize },
     Menu { x: i32, y: i32 },
+    TabMenu { id: TabId, x: i32, y: i32 },
+    TabAction { id: TabId, action: TabAction },
     CloseView,
     InsecureBack,
     InsecureContinue { url: String },
@@ -117,6 +127,7 @@ pub enum Command {
     SetSearch { name: String },
     SetTheme { theme: Theme },
     SetRestore { on: bool },
+    SetFrequent { on: bool },
     ClearData,
     ShowDownloads,
     DownloadCancel { id: usize },
@@ -126,6 +137,18 @@ pub enum Command {
     Minimize,
     Maximize,
     Close,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TabAction {
+    Pin,
+    Mute,
+    Reload,
+    Duplicate,
+    Close,
+    CloseOthers,
+    CloseRight,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]

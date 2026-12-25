@@ -2,33 +2,39 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Browser</title>
+<title>Dust</title>
 <link rel="stylesheet" href="ui.css">
 <script src="ui.js" defer></script>
 </head>
 <body>
 <header id="chrome">
-  <div id="toolbar">
-    <div class="group">
-      <button id="back" class="icon" aria-label="Back" title="Back (Alt+Left)">&#xE76B;</button>
-      <button id="forward" class="icon" aria-label="Forward" title="Forward (Alt+Right)">&#xE76C;</button>
-      <button id="menu" class="icon" aria-label="Menu" title="Menu">&#xE700;</button>
-      <span id="private" hidden>Private</span>
-    </div>
-    <form id="address-form">
-      <span id="security" class="icon" role="img"></span>
-      <input id="address" aria-label="Address and search" placeholder="Search or enter website name" autocomplete="off" spellcheck="false">
-      <button id="reload" type="button" class="icon" aria-label="Reload" title="Reload (Ctrl+R)">&#xE72C;</button>
-    </form>
-    <div class="group end">
-      <button id="downloads" class="icon" aria-label="Downloads" title="Downloads (Ctrl+J)">&#xE896;</button>
-      <button id="new-tab" class="icon" aria-label="New tab" title="New tab (Ctrl+T)">&#xE710;</button>
+  <div id="strip">
+    <div id="tabs" role="tablist" aria-label="Tabs"></div>
+    <button id="new-tab" class="icon" aria-label="New tab" title="New tab (Ctrl+T)">&#xE710;</button>
+    <div id="captions">
       <button id="minimize" class="icon caption" aria-label="Minimize">&#xE921;</button>
       <button id="maximize" class="icon caption" aria-label="Maximize">&#xE922;</button>
       <button id="close" class="icon caption" aria-label="Close window">&#xE8BB;</button>
     </div>
   </div>
-  <div id="tabs" role="tablist" aria-label="Tabs" hidden></div>
+  <div id="toolbar">
+    <div class="group">
+      <button id="back" class="icon" aria-label="Back" title="Back (Alt+Left)">&#xE76B;</button>
+      <button id="forward" class="icon" aria-label="Forward" title="Forward (Alt+Right)">&#xE76C;</button>
+      <button id="reload" class="icon" aria-label="Reload" title="Reload (Ctrl+R)">&#xE72C;</button>
+      <button id="home" class="icon" aria-label="Homepage" title="Homepage (Alt+Home)">&#xE80F;</button>
+      <span id="private" hidden>Private</span>
+    </div>
+    <form id="address-form">
+      <span id="security" class="icon" role="img"></span>
+      <input id="address" aria-label="Address and search" placeholder="Search or enter website name" autocomplete="off" spellcheck="false">
+      <button id="star" type="button" class="icon" aria-label="Add to favorites" title="Add to favorites (Ctrl+D)">&#xE734;</button>
+    </form>
+    <div class="group end">
+      <button id="downloads" class="icon" aria-label="Downloads" title="Downloads (Ctrl+J)">&#xE896;</button>
+      <button id="menu" class="icon" aria-label="Menu" title="Menu">&#xE712;</button>
+    </div>
+  </div>
   <div id="prompt" class="bar" role="alert" hidden>
     <span id="prompt-text"></span>
     <button id="deny"></button>

@@ -1,12 +1,13 @@
 //! What the browser remembers, kept as small files on this computer.
 
-use crate::json_file;
+use crate::{address::display_host, json_file};
 use serde::{Deserialize, Serialize};
-use std::{io, path::{Path, PathBuf}};
+use std::{collections::{BTreeMap, HashMap}, io, path::{Path, PathBuf}};
 use url::Url;
 
 pub const DEFAULT_SEARCH: &str = "https://www.google.com/search?q=";
 const HISTORY_LIMIT: usize = 10_000;
+const ICON_LIMIT: usize = 400;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageEntry {
@@ -28,6 +29,9 @@ pub enum Theme {
 pub struct Session {
     pub urls: Vec<String>,
     pub active: usize,
+    /// How many tabs at the start are pinned.
+    #[serde(default)]
+    pub pinned: usize,
 }
 
 fn matching<'a>(items: &'a [PageEntry], text: &str) -> Vec<&'a PageEntry> {
@@ -58,6 +62,24 @@ impl HistoryStore {
 
     pub fn search(&self, text: &str) -> Vec<&PageEntry> {
         matching(&self.items, text)
+    }
+
+    /// Sites visited at least twice, most visited first. Each opens its front page, so no private address is shown.
+    pub fn frequent(&self, limit: usize, except: &[String]) -> Vec<PageEntry> {
+        let mut sites: HashMap<String, (usize, Url)> = HashMap::new();
+        for url in self.items.iter().filter_map(|p| Url::parse(&p.url).ok()) {
+            let Some(host) = url.host_str().map(str::to_owned) else { continue };
+            if !except.contains(&host) {
+                sites.entry(host).or_insert((0, url)).0 += 1;
+            }
+        }
+        let mut sites: Vec<_> = sites.into_values().filter(|(visits, _)| *visits > 1).collect();
+        sites.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.host_str().cmp(&y.host_str())));
+        sites.truncate(limit);
+        sites.into_iter().filter_map(|(_, url)| {
+            let name = display_host(&url);
+            Some(PageEntry { title: name.strip_prefix("www.").unwrap_or(&name).to_owned(), url: url.join("/").ok()?.into(), at: 0 })
+        }).collect()
     }
 
     pub fn remove(&mut self, entry: &PageEntry) -> io::Result<()> {
@@ -100,17 +122,52 @@ impl FavoritesStore {
     }
 }
 
+/// Small pictures of sites, by host, for the homepage.
+pub struct IconStore {
+    path: PathBuf,
+    items: BTreeMap<String, String>,
+}
+
+impl IconStore {
+    pub fn open(dir: &Path) -> io::Result<Self> {
+        let path = dir.join("icons.json");
+        Ok(Self { items: json_file::load(&path)?, path })
+    }
+
+    pub fn get(&self, host: &str) -> Option<&str> {
+        self.items.get(host).map(String::as_str)
+    }
+
+    pub fn set(&mut self, host: &str, icon: &str) -> io::Result<()> {
+        if self.get(host) == Some(icon) {
+            return Ok(());
+        }
+        self.items.insert(host.into(), icon.into());
+        if self.items.len() > ICON_LIMIT && let Some(other) = self.items.keys().find(|h| *h != host).cloned() {
+            self.items.remove(&other);
+        }
+        json_file::save(&self.path, &self.items)
+    }
+
+    /// Used when history is cleared, so the icons do not tell where someone has been.
+    pub fn keep_only(&mut self, hosts: &[String]) -> io::Result<()> {
+        self.items.retain(|host, _| hosts.contains(host));
+        json_file::save(&self.path, &self.items)
+    }
+}
+
 #[derive(Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
     search_prefix: String,
     theme: Theme,
     restore_tabs: bool,
+    show_frequent: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true }
+        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true }
     }
 }
 
@@ -136,6 +193,15 @@ impl SettingsStore {
 
     pub fn restore_tabs(&self) -> bool {
         self.data.restore_tabs
+    }
+
+    pub fn show_frequent(&self) -> bool {
+        self.data.show_frequent
+    }
+
+    pub fn set_show_frequent(&mut self, value: bool) -> io::Result<()> {
+        self.data.show_frequent = value;
+        json_file::save(&self.path, &self.data)
     }
 
     pub fn set_search_prefix(&mut self, value: &str) -> io::Result<()> {
@@ -170,6 +236,7 @@ impl SessionStore {
     pub fn load(&self) -> io::Result<Session> {
         let mut session: Session = json_file::load(&self.path)?;
         session.active = session.active.min(session.urls.len().saturating_sub(1));
+        session.pinned = session.pinned.min(session.urls.len());
         Ok(session)
     }
 }

@@ -1,6 +1,7 @@
 //! All browser state, and what happens for each event.
 
 use crate::{downloads::Download, engine::{self, Profile}, events::*, shortcuts::Shortcut, tab::*, window};
+use base64::{Engine, engine::general_purpose::STANDARD};
 use browser_core::{
     Url,
     address::{self, display_host, is_local},
@@ -30,6 +31,7 @@ pub struct Data {
     history: HistoryStore,
     favorites: FavoritesStore,
     settings: SettingsStore,
+    icons: IconStore,
     sessions: SessionStore,
     session: Session,
     placement: Option<window::Placement>,
@@ -42,6 +44,7 @@ impl Data {
             history: HistoryStore::open(dir)?,
             favorites: FavoritesStore::open(dir)?,
             settings: SettingsStore::open(dir)?,
+            icons: IconStore::open(dir)?,
             session: sessions.load()?,
             sessions,
             placement: json_file::load(&dir.join("window.json"))?,
@@ -73,6 +76,8 @@ struct Window {
     find: Option<String>,
     notice: String,
     fullscreen: Option<WINDOWPLACEMENT>,
+    /// Full screen because the person asked for it, not the page.
+    wants_fullscreen: bool,
     last_state: String,
     last_layout: Option<(RECT, RECT, TabId, bool)>,
 }
@@ -129,6 +134,7 @@ pub struct App {
     history: HistoryStore,
     favorites: FavoritesStore,
     settings: SettingsStore,
+    icons: IconStore,
     sessions: SessionStore,
     saved_session: Session,
     closed: ClosedTabs,
@@ -154,6 +160,7 @@ impl App {
             history: data.history,
             favorites: data.favorites,
             settings: data.settings,
+            icons: data.icons,
             saved_session: data.session,
             sessions: data.sessions,
             data_dir: data.dir,
@@ -184,24 +191,29 @@ impl App {
 
     pub fn open_window(&mut self, private: bool) -> Result<()> {
         let id = self.id();
-        let hwnd = window::create(id, self.dark(private), self.placement.filter(|_| !private))?;
+        // A second window starts empty and takes its own place.
+        let first = !private && !self.windows.iter().any(|w| !w.private);
+        let hwnd = window::create(id, self.dark(private), self.placement.filter(|_| first))?;
         let policy = HttpsPolicy::default();
         let mut urls = Vec::new();
         let mut selected = 0;
-        if !private && self.settings.restore_tabs() {
+        if first && self.settings.restore_tabs() {
             selected = self.saved_session.active;
             urls = self.saved_session.urls.iter().filter_map(|u| Url::parse(u).ok())
                 .filter(|u| matches!(u.scheme(), "http" | "https")).collect();
         }
         let mut tabs: Vec<Tab> = urls.into_iter().map(|u| Tab::new(self.id(), Some(u), policy.for_another_tab())).collect();
+        if first {
+            tabs.iter_mut().take(self.saved_session.pinned).for_each(|t| t.pinned = true);
+        }
         if tabs.is_empty() {
             tabs.push(Tab::new(self.id(), None, policy.for_another_tab()));
         }
         let active = tabs[selected.min(tabs.len() - 1)].id;
         self.windows.push(Window {
             id, hwnd, private, ui: None, ready: false, chrome_height: 0, tabs, active, policy, focus: None,
-            maximize: !private && self.placement.is_some_and(|p| p.maximized),
-            bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, last_state: String::new(),
+            maximize: first && self.placement.is_some_and(|p| p.maximized),
+            bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false, last_state: String::new(),
             last_layout: None,
         });
         engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result)))
@@ -296,13 +308,33 @@ impl App {
             Event::Insecure { tab, url } => self.warn_insecure(tab, url, false),
             Event::Loaded { tab, error_page } => {
                 if let Some(t) = self.find_tab(tab) {
+                    let site = |t: &Tab| t.committed.as_ref().and_then(|u| u.host_str().map(str::to_owned));
+                    let before = site(t);
                     t.sync();
+                    if site(t) != before {
+                        t.icon = None;
+                    }
                     t.error_page = error_page;
                     if !error_page {
                         t.set_upgrade(None);
                         t.policy.borrow_mut().settle();
                     }
                 }
+                self.send_icon(tab);
+            }
+            Event::Icon { tab, page, png } => {
+                let known = self.icon_for(&page);
+                let private = self.window_of(tab).is_some_and(|w| w.private);
+                let Some(t) = self.find_tab(tab) else { return };
+                let Some(url) = t.committed.clone().filter(|u| Url::parse(&page).is_ok_and(|p| p.host_str() == u.host_str())) else { return };
+                t.icon = if png.is_empty() { None } else { Some(format!("data:image/png;base64,{}", STANDARD.encode(png))) };
+                if let (false, Some(icon), Some(host)) = (private, t.icon.clone(), url.host_str())
+                    && known.as_ref() != Some(&icon)
+                {
+                    let saved = self.icons.set(host, &icon);
+                    self.check(saved);
+                }
+                self.send_icon(tab);
             }
             Event::Finished { tab, ok, status } => self.finished(tab, ok, status),
             Event::Changed(tab) => {
@@ -325,17 +357,21 @@ impl App {
                     }
                 }
             }
-            Event::NewWindow { tab, opener } => {
+            Event::NewWindow { tab, opener, behind } => {
                 let id = self.id();
                 if let Some(w) = self.window_of(tab) {
                     let mut new = Tab::new(id, None, w.policy.for_another_tab());
                     new.view = View::Web;
                     new.from_page = true;
                     new.opener = Some(opener);
-                    let at = w.tabs.iter().position(|t| t.id == tab).map_or(w.tabs.len(), |i| i + 1);
+                    let at = w.tabs.iter().position(|t| t.id == tab).map_or(w.tabs.len(), |i| i + 1).max(pinned(&w.tabs));
                     w.tabs.insert(at, new);
                     let window = w.id;
-                    self.select(window, id);
+                    if behind {
+                        self.wake(window, id);
+                    } else {
+                        self.select(window, id);
+                    }
                 }
             }
             Event::PopupBlocked { tab, url } => {
@@ -556,14 +592,23 @@ impl App {
     }
 
     fn select(&mut self, window: WindowId, tab: TabId) {
-        let environment = self.environment.clone();
         let Some(w) = self.window(window) else { return };
         if w.active != tab {
             Self::close_find(w);
         }
         w.active = tab;
-        let (hwnd, private) = (w.hwnd, w.private);
+        self.wake(window, tab);
+        let Some(w) = self.window(window) else { return };
         let Some(t) = w.tab() else { return };
+        if t.view == View::Start { w.focus_ui("address") } else { w.focus_page() }
+    }
+
+    /// Starts the tab's engine view if it needs one and has none.
+    fn wake(&mut self, window: WindowId, tab: TabId) {
+        let environment = self.environment.clone();
+        let Some(w) = self.window(window) else { return };
+        let (hwnd, private) = (w.hwnd, w.private);
+        let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab) else { return };
         if t.is_web() && t.core.is_none() && !t.creating {
             t.creating = true;
             t.loading = t.pending.is_some();
@@ -573,7 +618,124 @@ impl App {
                 t.view = View::Crashed;
             }
         }
-        if t.view == View::Start { w.focus_ui("address") } else { w.focus_page() }
+    }
+
+    fn icon_for(&self, page: &str) -> Option<String> {
+        self.icons.get(Url::parse(page).ok()?.host_str()?).map(str::to_owned)
+    }
+
+    fn send_icon(&mut self, tab: TabId) {
+        if let Some(w) = self.window_of(tab) && let Some(t) = w.tabs.iter().find(|t| t.id == tab) {
+            w.send(&json!({ "type": "tab_icon", "id": tab, "icon": t.icon }));
+        }
+    }
+
+    /// What the homepage shows besides the search box. Private windows show no visited sites.
+    fn send_home(&mut self, window: WindowId) {
+        let favorites: Vec<PageEntry> = self.favorites.search("").into_iter().cloned().collect();
+        let hosts = hosts(&favorites);
+        let private = self.window(window).is_none_or(|w| w.private);
+        let frequent = if private || !self.settings.show_frequent() { Vec::new() } else { self.history.frequent(8, &hosts) };
+        let tile = |p: &PageEntry| json!({ "entry": p, "icon": self.icon_for(&p.url) });
+        let message = json!({ "type": "home", "favorites": favorites.iter().map(tile).collect::<Vec<_>>(),
+            "frequent": frequent.iter().map(tile).collect::<Vec<_>>() });
+        if let Some(w) = self.window(window) {
+            w.send(&message);
+        }
+    }
+
+    /// Icons tell where someone has been, so only those of favorites stay.
+    fn forget_icons(&mut self) {
+        let keep: Vec<PageEntry> = self.favorites.search("").into_iter().cloned().collect();
+        let saved = self.icons.keep_only(&hosts(&keep));
+        self.check(saved);
+    }
+
+    fn tab_action(&mut self, tab: TabId, action: TabAction) {
+        let Some(w) = self.window_of(tab) else { return };
+        let window = w.id;
+        let Some(at) = w.tabs.iter().position(|t| t.id == tab) else { return };
+        match action {
+            TabAction::Pin => {
+                let mut moved = w.tabs.remove(at);
+                moved.pinned = !moved.pinned;
+                let to = pinned(&w.tabs);
+                w.tabs.insert(to, moved);
+            }
+            TabAction::Mute => {
+                use windows::core::Interface;
+                let t = &mut w.tabs[at];
+                if let Some(sound) = t.core.as_ref().and_then(|c| c.cast::<ICoreWebView2_8>().ok()) {
+                    unsafe {
+                        let _ = sound.SetIsMuted(!t.muted);
+                    }
+                    t.sync();
+                }
+            }
+            TabAction::Reload => {
+                self.select(window, tab);
+                self.command(window, Command::Reload);
+            }
+            TabAction::Duplicate => {
+                let new = self.id();
+                let Some(w) = self.window(window) else { return };
+                let url = w.tabs[at].page().cloned();
+                let tab = Tab::new(new, url, w.policy.for_another_tab());
+                w.tabs.insert((at + 1).max(pinned(&w.tabs)), tab);
+                self.select(window, new);
+            }
+            TabAction::Close => self.close_tab(tab),
+            TabAction::CloseOthers | TabAction::CloseRight => {
+                let from = if action == TabAction::CloseRight { at + 1 } else { 0 };
+                let closing: Vec<TabId> = w.tabs[from..].iter().filter(|t| t.id != tab && !t.pinned).map(|t| t.id).collect();
+                if closing.contains(&w.active) {
+                    self.select(window, tab);
+                }
+                for id in closing {
+                    self.close_tab(id);
+                }
+            }
+        }
+    }
+
+    fn tab_menu(&mut self, tab: TabId, x: i32, y: i32) {
+        let Some(w) = self.window_of(tab) else { return };
+        let (window, hwnd) = (w.id, w.hwnd);
+        let Some(at) = w.tabs.iter().position(|t| t.id == tab) else { return };
+        let t = &w.tabs[at];
+        let mut items: Vec<(usize, &str)> = vec![(1, "New tab\tCtrl+T"), (0, "")];
+        if t.is_web() {
+            items.push((2, "Reload\tCtrl+R"));
+        }
+        items.push((3, "Duplicate"));
+        items.push((4, if t.pinned { "Unpin" } else { "Pin" }));
+        if t.core.is_some() {
+            items.push((5, if t.muted { "Unmute" } else { "Mute" }));
+        }
+        items.extend([(0, ""), (6, "Close\tCtrl+W")]);
+        if w.tabs.iter().any(|t| t.id != tab && !t.pinned) {
+            items.push((7, "Close other tabs"));
+        }
+        if w.tabs[at + 1..].iter().any(|t| !t.pinned) {
+            items.push((8, "Close tabs to the right"));
+        }
+        if !w.private {
+            items.push((9, "Reopen closed tab\tCtrl+Shift+T"));
+        }
+        let items: Vec<(usize, String)> = items.into_iter().map(|(n, label)| (n, label.to_owned())).collect();
+        let action = match window::menu(hwnd, x, y + window::top_strip(hwnd), &items) {
+            1 => return self.shortcut(window, Shortcut::NewTab),
+            2 => TabAction::Reload,
+            3 => TabAction::Duplicate,
+            4 => TabAction::Pin,
+            5 => TabAction::Mute,
+            6 => TabAction::Close,
+            7 => TabAction::CloseOthers,
+            8 => TabAction::CloseRight,
+            9 => return self.shortcut(window, Shortcut::ReopenTab),
+            _ => return,
+        };
+        self.tab_action(tab, action);
     }
 
     fn navigate(&mut self, window: WindowId, url: Url) {
@@ -700,6 +862,13 @@ impl App {
         }
     }
 
+    /// Like `page`, but only while the website itself is showing.
+    fn web_page(&mut self, window: WindowId, action: impl FnOnce(&ICoreWebView2)) {
+        if self.window(window).and_then(Window::tab).is_some_and(|t| t.is_web()) {
+            self.page(window, |_, core| action(core));
+        }
+    }
+
     fn show(&mut self, window: WindowId, view: View) {
         if let Some(w) = self.window(window) {
             w.notice.clear();
@@ -724,7 +893,7 @@ impl App {
     }
 
     fn history_step(&mut self, window: WindowId, back: bool) {
-        let covered = self.window(window).and_then(Window::tab).is_some_and(|t| !t.is_web() && t.view != View::Start);
+        let covered = self.window(window).and_then(Window::tab).is_some_and(|t| !t.is_web() && (t.view != View::Start || t.committed.is_some()));
         if back && covered {
             return self.command(window, Command::InsecureBack);
         }
@@ -740,6 +909,10 @@ impl App {
         let Some(w) = self.window(id) else { return };
         let ids: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
         let at = ids.iter().position(|t| *t == w.active).unwrap_or(0);
+        // These need the toolbar, which full screen hides.
+        if matches!(shortcut, Shortcut::NewTab | Shortcut::FocusAddress | Shortcut::Search | Shortcut::Find) {
+            w.wants_fullscreen = false;
+        }
         match shortcut {
             Shortcut::NewTab => self.new_tab(id, None),
             Shortcut::CloseTab => self.close_tab(ids[at]),
@@ -756,7 +929,45 @@ impl App {
                 }
             }
             Shortcut::LastTab => self.select(id, ids[ids.len() - 1]),
-            Shortcut::FocusAddress => w.focus_ui("address"),
+            Shortcut::MoveTabLeft => self.command(id, Command::MoveTab { id: ids[at], to: at.saturating_sub(1) }),
+            Shortcut::MoveTabRight => self.command(id, Command::MoveTab { id: ids[at], to: at + 1 }),
+            Shortcut::NewWindow => self.report(|app| app.open_window(false)),
+            Shortcut::CloseWindow => self.close_window(id),
+            Shortcut::FullScreen => w.wants_fullscreen = !w.wants_fullscreen,
+            Shortcut::FocusAddress | Shortcut::Search => w.focus_ui("address"),
+            Shortcut::Home => {
+                self.show(id, View::Start);
+                if let Some(w) = self.window(id) {
+                    w.focus_ui("address");
+                }
+            }
+            Shortcut::HardReload => {
+                let active = w.tab().is_some_and(|t| t.is_web() && t.core.is_some());
+                if !active {
+                    return self.command(id, Command::Reload);
+                }
+                self.page(id, |_, core| {
+                    let _ = engine::hard_reload(core);
+                });
+            }
+            Shortcut::Stop => {
+                if w.tab().is_some_and(|t| t.is_web() && t.loading) {
+                    self.command(id, Command::Stop);
+                }
+            }
+            Shortcut::Print => self.web_page(id, |core| {
+                let _ = engine::print(core);
+            }),
+            Shortcut::SavePage => self.web_page(id, |core| {
+                let _ = engine::save_page(core);
+            }),
+            Shortcut::DevTools => self.web_page(id, |core| unsafe {
+                let _ = core.OpenDevToolsWindow();
+            }),
+            Shortcut::Favorites => self.show(id, View::Favorites),
+            Shortcut::Settings => self.show(id, View::Settings),
+            Shortcut::Help => self.show(id, View::Shortcuts),
+            Shortcut::ClearData => self.command(id, Command::ClearData),
             Shortcut::Reload => self.command(id, Command::Reload),
             Shortcut::Back => self.history_step(id, true),
             Shortcut::Forward => self.history_step(id, false),
@@ -800,24 +1011,30 @@ impl App {
         let hwnd = w.hwnd;
         let y = y + window::top_strip(hwnd);
         let page = w.tab().filter(|t| t.is_web()).and_then(|t| t.page()).map(Url::to_string);
-        let mut items: Vec<(usize, String)> = Vec::new();
+        let mut items: Vec<(usize, String)> = vec![
+            (10, "New tab\tCtrl+T".into()), (11, "New window\tCtrl+N".into()), (4, "New private window\tCtrl+Shift+N".into()), (0, String::new()),
+        ];
         if let Some(url) = &page {
             let label = if self.favorites.contains(url) { "Remove from favorites" } else { "Add to favorites" };
             items.push((1, format!("{label}\tCtrl+D")));
         }
-        items.push((2, "Favorites".into()));
+        items.push((2, "Favorites\tCtrl+Shift+O".into()));
         items.push((3, "History\tCtrl+H".into()));
-        items.push((0, String::new()));
-        items.push((4, "New private window\tCtrl+Shift+N".into()));
+        items.push((12, "Downloads\tCtrl+J".into()));
         if page.is_some() {
             items.push((0, String::new()));
             items.push((5, "Find in page\tCtrl+F".into()));
+            items.push((13, "Print\tCtrl+P".into()));
+            items.push((14, "Save page\tCtrl+S".into()));
+            items.push((0, String::new()));
             items.push((6, "Zoom in\tCtrl+Plus".into()));
             items.push((7, "Zoom out\tCtrl+Minus".into()));
             items.push((8, format!("Actual size ({:.0}% now)\tCtrl+0", zoom * 100.0)));
         }
         items.push((0, String::new()));
-        items.push((9, "Settings".into()));
+        items.push((15, "Full screen\tF11".into()));
+        items.push((16, "Keyboard shortcuts\tF1".into()));
+        items.push((9, "Settings\tCtrl+,".into()));
         match window::menu(hwnd, x, y, &items) {
             1 => self.shortcut(id, Shortcut::Favorite),
             2 => self.show(id, View::Favorites),
@@ -828,6 +1045,13 @@ impl App {
             7 => self.shortcut(id, Shortcut::ZoomOut),
             8 => self.shortcut(id, Shortcut::ZoomReset),
             9 => self.show(id, View::Settings),
+            10 => self.shortcut(id, Shortcut::NewTab),
+            11 => self.shortcut(id, Shortcut::NewWindow),
+            12 => self.shortcut(id, Shortcut::Downloads),
+            13 => self.shortcut(id, Shortcut::Print),
+            14 => self.shortcut(id, Shortcut::SavePage),
+            15 => self.shortcut(id, Shortcut::FullScreen),
+            16 => self.shortcut(id, Shortcut::Help),
             _ => {}
         }
     }
@@ -842,13 +1066,18 @@ impl App {
                 w.last_state.clear();
                 w.last_layout = None;
                 let (active, maximize) = (w.active, w.maximize);
+                let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
                 self.refresh();
+                tabs.into_iter().for_each(|tab| self.send_icon(tab));
                 window::show(hwnd, maximize);
                 self.select(id, active);
             }
             Command::ChromeHeight { height } => w.chrome_height = height.clamp(0, 1000),
-            Command::Go { text } => {
+            Command::Go { text, new_tab } => {
                 let (url, fallback) = address::resolve_typed(&text, self.settings.search_prefix());
+                if new_tab {
+                    self.new_tab(id, None);
+                }
                 self.navigate(id, url);
                 if let Some(t) = self.window(id).and_then(Window::tab) {
                     t.set_upgrade(fallback.map(|original| Upgrade { original, guessed: true }));
@@ -891,10 +1120,17 @@ impl App {
             Command::MoveTab { id: tab, to } => {
                 if let Some(from) = w.tabs.iter().position(|t| t.id == tab) {
                     let tab = w.tabs.remove(from);
-                    w.tabs.insert(to.min(w.tabs.len()), tab);
+                    // Pinned tabs stay together at the start.
+                    let edge = pinned(&w.tabs);
+                    let to = if tab.pinned { to.min(edge) } else { to.clamp(edge, w.tabs.len()) };
+                    w.tabs.insert(to, tab);
                 }
             }
             Command::Menu { x, y } => self.menu(id, x, y),
+            Command::TabMenu { id: tab, x, y } => self.tab_menu(tab, x, y),
+            Command::TabAction { id: tab, action } => self.tab_action(tab, action),
+            Command::Shortcut { name } => self.shortcut(id, name),
+            Command::Home => self.send_home(id),
             Command::CloseView => self.close_view(id),
             Command::InsecureBack => {
                 let step = w.tab().is_some_and(|t| matches!(t.view, View::Insecure { after_error: true, .. }));
@@ -988,6 +1224,7 @@ impl App {
                     let saved = self.history.clear();
                     self.closed = ClosedTabs::default();
                     self.check(saved);
+                    self.forget_icons();
                     self.command(id, Command::Library { kind: ListKind::History, query: String::new() });
                 }
             }
@@ -1004,6 +1241,10 @@ impl App {
             }
             Command::SetRestore { on } => {
                 let saved = self.settings.set_restore_tabs(on);
+                self.check(saved);
+            }
+            Command::SetFrequent { on } => {
+                let saved = self.settings.set_show_frequent(on);
                 self.check(saved);
             }
             Command::ClearData => {
@@ -1066,6 +1307,7 @@ impl App {
         self.closed = ClosedTabs::default();
         self.downloads.retain(Download::active);
         self.check(saved);
+        self.forget_icons();
         let normal = self.windows.iter().filter(|w| !w.private);
         if let Some(core) = normal.flat_map(|w| &w.tabs).find_map(|t| t.core.clone()) {
             if engine::clear_data(&core).is_err() {
@@ -1118,7 +1360,7 @@ impl App {
 
     fn layout(&mut self, i: usize, dark: bool) {
         let w = &mut self.windows[i];
-        let wants_fullscreen = w.tab().is_some_and(|t| t.wants_fullscreen());
+        let wants_fullscreen = w.wants_fullscreen || w.tab().is_some_and(|t| t.wants_fullscreen());
         match (&w.fullscreen, wants_fullscreen) {
             (None, true) => w.fullscreen = Some(window::enter_fullscreen(w.hwnd)),
             (Some(before), false) => {
@@ -1140,7 +1382,7 @@ impl App {
             return;
         }
         w.last_layout = Some(layout);
-        let color = if dark { COREWEBVIEW2_COLOR { A: 255, R: 0x1d, G: 0x1d, B: 0x1f } } else { COREWEBVIEW2_COLOR { A: 255, R: 255, G: 255, B: 255 } };
+        let color = if dark { COREWEBVIEW2_COLOR { A: 255, R: 0x1c, G: 0x1b, B: 0x1a } } else { COREWEBVIEW2_COLOR { A: 255, R: 0xfc, G: 0xfb, B: 0xfa } };
         unsafe {
             use windows::core::Interface;
             if let Some((controller, _)) = &w.ui {
@@ -1148,7 +1390,7 @@ impl App {
                     let _ = controller.SetDefaultBackgroundColor(color);
                 }
                 let _ = controller.SetBounds(ui);
-                let _ = controller.SetIsVisible(w.fullscreen.is_none());
+                let _ = controller.SetIsVisible(w.fullscreen.is_none() || !web);
             }
             for t in &w.tabs {
                 if let Some(controller) = &t.controller {
@@ -1205,18 +1447,21 @@ impl App {
         let state = json!({
             "type": "state", "private": w.private, "dark": dark, "maximized": window::is_maximized(w.hwnd),
             "fullscreen": w.fullscreen.is_some(), "active": w.active, "view": t.view_name(),
-            "tabs": w.tabs.iter().map(|t| json!({ "id": t.id, "title": t.label(), "loading": t.loading })).collect::<Vec<_>>(),
+            "tabs": w.tabs.iter().map(|t| json!({ "id": t.id, "title": t.label(), "loading": t.loading,
+                "pinned": t.pinned, "playing": t.playing, "muted": t.muted, "web": t.is_web(), "private": w.private })).collect::<Vec<_>>(),
             "address": url.map_or(blank, Url::as_str),
             "host": url.map_or(blank.to_owned(), display_host),
-            "security": security, "loading": t.loading, "can_back": t.can_back() || !matches!(t.view, View::Web | View::Start),
+            "security": security, "loading": t.loading, "can_back": t.can_back() || !matches!(t.view, View::Web | View::Start) || (t.view == View::Start && t.committed.is_some()),
             "can_forward": t.can_forward(), "prompt": prompt, "find": find, "notice": w.notice,
             "favorites": self.favorites.search(""),
+            "favorite": t.is_web() && t.page().is_some_and(|u| self.favorites.contains(u.as_str())),
+            "can_favorite": t.is_web() && t.page().is_some(),
             "downloads": self.downloads.iter().filter(|d| d.window == w.id).map(Download::describe).collect::<Vec<_>>(),
             "settings": { "engines": ENGINES.map(|(n, _)| n), "engine": engine, "theme": self.settings.theme(),
-                "restore": self.settings.restore_tabs(), "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
+                "restore": self.settings.restore_tabs(), "frequent": self.settings.show_frequent(), "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
         });
         let text = state.to_string();
-        let title = if w.private { "Browser (private)".to_owned() } else { format!("{} - Browser", t.label()) };
+        let title = if w.private { "Dust (private)".to_owned() } else { format!("{} - Dust", t.label()) };
         let w = &mut self.windows[i];
         if w.ready && w.last_state != text {
             w.send(&state);
@@ -1233,6 +1478,7 @@ impl App {
             let kept: Vec<_> = w.tabs.iter().filter_map(|t| Some((t.id, t.page()?.to_string()))).collect();
             Session {
                 active: kept.iter().position(|(id, _)| *id == w.active).unwrap_or(0),
+                pinned: w.tabs.iter().filter(|t| t.pinned && t.page().is_some()).count(),
                 urls: kept.into_iter().map(|(_, url)| url).collect(),
             }
         } else {
@@ -1244,6 +1490,15 @@ impl App {
             self.check(saved);
         }
     }
+}
+
+/// How many tabs are pinned; they always come first.
+fn pinned(tabs: &[Tab]) -> usize {
+    tabs.iter().filter(|t| t.pinned).count()
+}
+
+fn hosts(pages: &[PageEntry]) -> Vec<String> {
+    pages.iter().filter_map(|p| Some(Url::parse(&p.url).ok()?.host_str()?.to_owned())).collect()
 }
 
 fn entry(url: &Url, title: String) -> PageEntry {

@@ -1,19 +1,19 @@
 //! Everything that sets up WebView2. A view that cannot be locked down is not used.
 
 use crate::events::*;
-use crate::shortcuts::shortcut;
+use crate::shortcuts::{Shortcut, shortcut};
 use browser_core::{Url, download_risk::is_risky, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}};
 use std::{cell::RefCell, path::Path, rc::Rc, sync::mpsc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
     Foundation::{E_POINTER, HWND},
-    UI::{Input::KeyboardAndMouse::{GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT}, Shell::SHCreateMemStream},
+    UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT}, Shell::SHCreateMemStream},
 };
 use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
 
 /// ".invalid" is reserved and never exists on the internet; we answer every request to it ourselves.
 const UI_ORIGIN: &str = "https://browser-ui.invalid/";
-const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; style-src 'self'; script-src 'self'; \
+const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; img-src data:; style-src 'self'; script-src 'self'; \
     form-action 'none'; base-uri 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store";
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -91,7 +91,7 @@ pub fn create_view(
     }
 }
 
-fn add_shortcuts(controller: &ICoreWebView2Controller, window: WindowId) -> Result<()> {
+fn add_shortcuts(controller: &ICoreWebView2Controller, window: WindowId, is_page: bool) -> Result<()> {
     unsafe {
         controller.add_AcceleratorKeyPressed(
             &AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
@@ -102,8 +102,17 @@ fn add_shortcuts(controller: &ICoreWebView2Controller, window: WindowId) -> Resu
                 }
                 let held = |key: u16| GetKeyState(key.into()) < 0;
                 if let Some(found) = shortcut(get(|v| args.VirtualKey(v)), held(VK_CONTROL.0), held(VK_SHIFT.0), held(VK_MENU.0)) {
-                    args.SetHandled(true)?;
-                    post(Event::Shortcut(window, found));
+                    if is_page && found.belongs_to_page() {
+                        return Ok(());
+                    }
+                    // Escape also means something to pages, so they get it as well.
+                    args.SetHandled(found != Shortcut::Stop)?;
+                    // Holding a key must not open or close things again and again.
+                    let mut status = COREWEBVIEW2_PHYSICAL_KEY_STATUS::default();
+                    args.PhysicalKeyStatus(&mut status)?;
+                    if !status.WasKeyDown.as_bool() || found.repeats() {
+                        post(Event::Shortcut(window, found));
+                    }
                 }
                 Ok(())
             })),
@@ -199,7 +208,7 @@ pub fn setup_interface(
             })),
             &mut 0,
         )?;
-        add_shortcuts(controller, window)?;
+        add_shortcuts(controller, window, false)?;
         core.Navigate(&HSTRING::from(UI_ORIGIN))?;
         Ok(core)
     }
@@ -344,7 +353,9 @@ pub fn setup_site(
                 let Some(args) = args else { return Ok(()) };
                 if flag(|v| args.IsUserInitiated(v)) {
                     let deferral = args.GetDeferral()?;
-                    post(Event::NewWindow { tab, opener: Opener { args, deferral } });
+                    let held = |key: u16| GetAsyncKeyState(key.into()) < 0;
+                    let behind = held(VK_CONTROL.0) && !held(VK_SHIFT.0);
+                    post(Event::NewWindow { tab, opener: Opener { args, deferral }, behind });
                 } else {
                     args.SetHandled(true)?;
                     post(Event::PopupBlocked { tab, url: text(|v| args.Uri(v)) });
@@ -382,8 +393,71 @@ pub fn setup_site(
             })),
             &mut 0,
         )?;
-        add_shortcuts(controller, window)?;
+        core.cast::<ICoreWebView2_15>()?.add_FaviconChanged(
+            &FaviconChangedEventHandler::create(Box::new(move |core, _| {
+                if let Some(core) = core {
+                    read_icon(&core, tab)?;
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        let sound: ICoreWebView2_8 = core.cast()?;
+        sound.add_IsDocumentPlayingAudioChanged(
+            &IsDocumentPlayingAudioChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
+        sound.add_IsMutedChanged(
+            &IsMutedChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
+        add_shortcuts(controller, window, true)?;
         Ok(core)
+    }
+}
+
+const ICON_LIMIT: usize = 64 * 1024;
+
+fn read_icon(core: &ICoreWebView2, tab: TabId) -> Result<()> {
+    let page = text(|v| unsafe { core.Source(v) });
+    let core: ICoreWebView2_15 = core.cast()?;
+    // Without one of its own, the engine would give a plain globe.
+    if text(|v| unsafe { core.FaviconUri(v) }).is_empty() {
+        post(Event::Icon { tab, page, png: Vec::new() });
+        return Ok(());
+    }
+    let done = GetFaviconCompletedHandler::create(Box::new(move |result, stream| {
+        let mut png = Vec::new();
+        if let (Ok(()), Some(stream)) = (result, stream) {
+            let mut part = [0u8; 4096];
+            loop {
+                let mut read = 0;
+                let ok = unsafe { stream.Read(part.as_mut_ptr().cast(), part.len() as u32, Some(&mut read)) };
+                if ok.is_err() || read == 0 {
+                    break;
+                }
+                png.extend_from_slice(&part[..read as usize]);
+                if png.len() > ICON_LIMIT {
+                    png.clear();
+                    break;
+                }
+            }
+        }
+        post(Event::Icon { tab, page: page.clone(), png });
+        Ok(())
+    }));
+    unsafe { core.GetFavicon(COREWEBVIEW2_FAVICON_IMAGE_FORMAT_PNG, &done) }
+}
+
+pub fn print(core: &ICoreWebView2) -> Result<()> {
+    unsafe { core.cast::<ICoreWebView2_16>()?.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }
+}
+
+pub fn save_page(core: &ICoreWebView2) -> Result<()> {
+    unsafe { core.cast::<ICoreWebView2_25>()?.ShowSaveAsUI(&ShowSaveAsUICompletedHandler::create(Box::new(|_, _| Ok(())))) }
+}
+
+/// Reloads without using saved copies of files.
+pub fn hard_reload(core: &ICoreWebView2) -> Result<()> {
+    unsafe {
+        core.CallDevToolsProtocolMethod(w!("Page.reload"), w!("{\"ignoreCache\":true}"),
+            &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))))
     }
 }
 

@@ -17,8 +17,8 @@ use windows::Win32::{
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
-const DARK_BAR: COLORREF = COLORREF(0x2d2a2a);
-const LIGHT_BAR: COLORREF = COLORREF(0xf5f4f4);
+const DARK_BAR: COLORREF = COLORREF(0x141516);
+const LIGHT_BAR: COLORREF = COLORREF(0xe0e4e7);
 const DARK_FLAG: usize = 1 << (usize::BITS - 1);
 
 pub fn register_classes() -> Result<HINSTANCE> {
@@ -77,7 +77,7 @@ pub fn create(id: WindowId, dark: bool, before: Option<Placement>) -> Result<HWN
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let hwnd = CreateWindowExW(
-            Default::default(), w!("BrowserWindow"), w!("Browser"), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+            Default::default(), w!("BrowserWindow"), w!("Dust"), WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
             CW_USEDEFAULT, CW_USEDEFAULT, 1280, 860, None, None, Some(instance), None,
         )?;
         let dpi = GetDpiForWindow(hwnd) as i32;
@@ -175,13 +175,13 @@ pub fn show(hwnd: HWND, maximized: bool) {
 /// Asks a yes/no question; "No" is the default.
 pub fn confirm(hwnd: HWND, question: &str) -> bool {
     unsafe {
-        MessageBoxW(Some(hwnd), &HSTRING::from(question), w!("Browser"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
+        MessageBoxW(Some(hwnd), &HSTRING::from(question), w!("Dust"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
     }
 }
 
 pub fn tell(hwnd: Option<HWND>, message: &str) {
     unsafe {
-        MessageBoxW(hwnd, &HSTRING::from(message), w!("Browser"), MB_OK | MB_ICONERROR);
+        MessageBoxW(hwnd, &HSTRING::from(message), w!("Dust"), MB_OK | MB_ICONERROR);
     }
 }
 

@@ -2,6 +2,7 @@ use browser_core::{
     Url, address,
     closed_tabs::ClosedTabs,
     download_risk::is_risky,
+    rename::adopt_old_data,
     https_policy::{HttpsAction::*, HttpsPolicy},
     json_file,
     permission::{self, PermissionAction},
@@ -239,7 +240,7 @@ fn a_search_address_that_is_not_https_falls_back_to_the_default() {
 #[test]
 fn session_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let session = Session { urls: vec!["https://one.test/".into(), "https://two.test/".into()], active: 1 };
+    let session = Session { urls: vec!["https://one.test/".into(), "https://two.test/".into()], active: 1, pinned: 1 };
     SessionStore::open(dir.path()).save(&session).unwrap();
     assert_eq!(SessionStore::open(dir.path()).load().unwrap(), session);
 }
@@ -326,4 +327,68 @@ cases! { risky:
     flags_a_diagnostic_package("a.diagcab");
     flags_a_windows_update_file("a.msu");
     flags_a_remote_desktop_file("a.rdp");
+}
+
+// Homepage, icons, pinned tabs and the move to the new name
+
+fn visit(history: &mut HistoryStore, url: &str, times: usize) {
+    for at in 0..times {
+        history.add(PageEntry { url: url.into(), title: "t".into(), at: at as u64 }).unwrap();
+    }
+}
+#[test]
+fn frequent_sites_come_most_visited_first_and_open_their_front_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut history = HistoryStore::open(dir.path()).unwrap();
+    visit(&mut history, "https://www.video.test/watch?v=secret", 3);
+    visit(&mut history, "https://news.test/a", 2);
+    visit(&mut history, "https://news.test/b", 2);
+    visit(&mut history, "https://once.test/", 1);
+    visit(&mut history, "https://saved.test/", 9);
+    let sites = history.frequent(8, &["saved.test".into()]);
+    let shown: Vec<_> = sites.iter().map(|s| (s.url.as_str(), s.title.as_str())).collect();
+    assert_eq!(shown, [("https://news.test/", "news.test"), ("https://www.video.test/", "video.test")]);
+    assert_eq!(history.frequent(1, &[]).len(), 1);
+}
+#[test]
+fn icons_survive_a_restart_and_are_forgotten_with_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut icons = IconStore::open(dir.path()).unwrap();
+    icons.set("a.test", "data:image/png;base64,AAAA").unwrap();
+    icons.set("b.test", "data:image/png;base64,BBBB").unwrap();
+    let mut icons = IconStore::open(dir.path()).unwrap();
+    assert_eq!(icons.get("a.test"), Some("data:image/png;base64,AAAA"));
+    icons.keep_only(&["b.test".into()]).unwrap();
+    let icons = IconStore::open(dir.path()).unwrap();
+    assert_eq!((icons.get("a.test"), icons.get("b.test").is_some()), (None, true));
+}
+#[test]
+fn old_sessions_without_pinned_tabs_still_open() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::write(dir.path().join("session.json"), r#"{"urls":["https://a.test/"],"active":0}"#).unwrap();
+    assert_eq!(SessionStore::open(dir.path()).load().unwrap().pinned, 0);
+}
+#[test]
+fn data_from_the_old_name_is_moved_once_and_never_overwrites() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("Browser"), dir.path().join("Dust"));
+    adopt_old_data(&old, &new).unwrap();
+    assert!(!new.exists());
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("history.json"), "[]").unwrap();
+    adopt_old_data(&old, &new).unwrap();
+    assert!(new.join("history.json").exists() && !old.exists());
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("history.json"), "old").unwrap();
+    adopt_old_data(&old, &new).unwrap();
+    assert_eq!(fs::read_to_string(new.join("history.json")).unwrap(), "[]");
+}
+#[test]
+fn a_folder_that_is_not_ours_is_left_alone() {
+    let dir = tempfile::tempdir().unwrap();
+    let (old, new) = (dir.path().join("Browser"), dir.path().join("Dust"));
+    fs::create_dir(&old).unwrap();
+    fs::write(old.join("something else.txt"), "x").unwrap();
+    adopt_old_data(&old, &new).unwrap();
+    assert!(old.exists() && !new.exists());
 }

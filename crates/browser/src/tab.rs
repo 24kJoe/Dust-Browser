@@ -3,7 +3,7 @@ use browser_core::{Url, address::display_host, https_policy::HttpsPolicy};
 use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
-use windows::core::HSTRING;
+use windows::core::{HSTRING, Interface};
 
 #[derive(PartialEq)]
 pub enum View {
@@ -16,6 +16,7 @@ pub enum View {
     Favorites,
     Downloads,
     Settings,
+    Shortcuts,
 }
 
 /// An https attempt that can fall back to asking about http.
@@ -47,6 +48,11 @@ pub struct Tab {
     pub committed: Option<Url>,
     pub error_page: bool,
     pub title: String,
+    /// The site's small picture, as a data address.
+    pub icon: Option<String>,
+    pub pinned: bool,
+    pub playing: bool,
+    pub muted: bool,
     pub loading: bool,
     pub upgrade: Option<Upgrade>,
     pub policy: Rc<RefCell<HttpsPolicy>>,
@@ -60,7 +66,8 @@ impl Tab {
     pub fn new(id: TabId, url: Option<Url>, policy: HttpsPolicy) -> Self {
         Self {
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
-            opener: None, from_page: false, closes_when_answered: false, pending: url, committed: None, error_page: false, policy: Rc::new(RefCell::new(policy)), title: String::new(), loading: false, upgrade: None,
+            opener: None, from_page: false, closes_when_answered: false, pending: url, committed: None, error_page: false, policy: Rc::new(RefCell::new(policy)), title: String::new(),
+            icon: None, pinned: false, playing: false, muted: false, loading: false, upgrade: None,
             prompts: VecDeque::new(), decisions: HashMap::new(), find: None,
         }
     }
@@ -98,6 +105,10 @@ impl Tab {
             self.pending = None;
         }
         self.title = text(|v| unsafe { core.DocumentTitle(v) });
+        if let Ok(sound) = core.cast::<ICoreWebView2_8>() {
+            self.playing = flag(|v| unsafe { sound.IsDocumentPlayingAudio(v) });
+            self.muted = flag(|v| unsafe { sound.IsMuted(v) });
+        }
     }
 
     pub fn set_upgrade(&mut self, upgrade: Option<Upgrade>) {
@@ -136,11 +147,12 @@ impl Tab {
 
     pub fn label(&self) -> String {
         match &self.view {
-            View::Start => "Start page".into(),
+            View::Start => "New tab".into(),
             View::History => "History".into(),
             View::Favorites => "Favorites".into(),
             View::Downloads => "Downloads".into(),
             View::Settings => "Settings".into(),
+            View::Shortcuts => "Keyboard shortcuts".into(),
             View::Insecure { url, .. } => display_host(url),
             View::Web | View::Crashed if !self.title.is_empty() => self.title.clone(),
             View::Web | View::Crashed => self.url().map(display_host).unwrap_or_else(|| if self.from_page { "about:blank".into() } else { "New tab".into() }),
@@ -157,6 +169,7 @@ impl Tab {
             View::Favorites => "favorites",
             View::Downloads => "downloads",
             View::Settings => "settings",
+            View::Shortcuts => "shortcuts",
         }
     }
 

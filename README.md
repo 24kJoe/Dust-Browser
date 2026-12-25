@@ -1,4 +1,4 @@
-# Browser
+# Dust
 
 A simple web browser for Windows 11, written in Rust on top of Microsoft Edge WebView2.
 
@@ -10,9 +10,9 @@ A simple web browser for Windows 11, written in Rust on top of Microsoft Edge We
 
     cargo test --workspace
     cargo build --release --locked
-    tools\InnoSetup\ISCC.exe installer\browser.iss
+    tools\InnoSetup\ISCC.exe installer\dust.iss
 
-The installer is written to `dist\BrowserSetup.exe`.
+The installer is written to `dist\DustSetup.exe`.
 
 ## Test the real browser
 
@@ -23,4 +23,4 @@ This runs off-screen. Add `--keys` to also test the keyboard shortcuts, which ta
 
 ## Your data
 
-History, favorites, settings, open tabs and website data are kept in `%LOCALAPPDATA%\Browser`. Uninstalling leaves that folder in place; delete it to remove everything.
+History, favorites, settings, open tabs and website data are kept in `%LOCALAPPDATA%\Dust`. Dust was first called "Browser"; data saved under that name moves over the first time Dust starts. Uninstalling leaves that folder in place; delete it to remove everything.
