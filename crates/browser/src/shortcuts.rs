@@ -4,7 +4,7 @@ use serde::Deserialize;
 #[serde(rename_all = "snake_case")]
 pub enum Shortcut {
     NewTab, CloseTab, ReopenTab, NextTab, PreviousTab, Tab(usize), LastTab, MoveTabLeft, MoveTabRight,
-    NewWindow, PrivateWindow, CloseWindow, FullScreen, FocusMode,
+    NewWindow, PrivateWindow, CloseWindow, FullScreen, FocusMode, SearchTabs, Reader, Menu,
     FocusAddress, Search, Home, Reload, HardReload, Stop, Back, Forward,
     Find, FindNext, FindPrevious, Print, SavePage, DevTools,
     Favorite, Favorites, History, Downloads, ClearData, Help, Settings,
@@ -41,6 +41,8 @@ pub fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut
     const F4: u32 = 0x73;
     const F5: u32 = 0x74;
     const F6: u32 = 0x75;
+    const F9: u32 = 0x78;
+    const F10: u32 = 0x79;
     const F11: u32 = 0x7A;
     const F12: u32 = 0x7B;
     // Only digits and letters share their codes with characters.
@@ -86,6 +88,7 @@ pub fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut
             (_, 'R') => HardReload,
             (_, 'G') => FindPrevious,
             (_, 'F') => FocusMode,
+            (_, 'A') => SearchTabs,
             (_, 'O') => Favorites,
             (_, 'I' | 'J') => DevTools,
             _ => return None,
@@ -95,6 +98,7 @@ pub fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut
             (RIGHT, _) => Forward,
             (HOME, _) => Home,
             (_, 'D') => FocusAddress,
+            (_, 'F') => Menu,
             _ => return None,
         },
         (false, _, false) => match key {
@@ -105,6 +109,8 @@ pub fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut
             F5 if shift => HardReload,
             F5 => Reload,
             F6 => FocusAddress,
+            F9 if !shift => Reader,
+            F10 if !shift => Menu,
             F11 => FullScreen,
             F12 => DevTools,
             _ => return None,
@@ -143,7 +149,8 @@ mod tests {
     fn our_own_pages() {
         assert_eq!([ctrl('D'), ctrl('H'), ctrl('J')], [Favorite, History, Downloads].map(Some));
         assert_eq!([ctrl_shift('O'), ctrl_shift(0x2Eu32), plain(0x70)], [Favorites, ClearData, Help].map(Some));
-        assert_eq!(ctrl_shift('F'), Some(FocusMode));
+        assert_eq!([ctrl_shift('F'), ctrl_shift('A'), plain(0x78)], [FocusMode, SearchTabs, Reader].map(Some));
+        assert_eq!([shortcut('F'.into(), false, false, true), plain(0x79)], [Menu; 2].map(Some));
     }
 
     #[test]

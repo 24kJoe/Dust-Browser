@@ -76,3 +76,13 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 ## 0.5
 
 - Focus mode (Ctrl+Shift+F, the menu, or a tab's menu) shows one tab and refuses new tabs, windows, popups and switching in that window. The tab itself can still go anywhere. The other tabs stay as they are and return on leaving; closing the tab leaves too. It is not kept over a restart. `App::refuses` is the one gate.
+
+## 0.6
+
+- Menus, address suggestions, tab search and questions are drawn by Dust in one small window of its own (`popup.rs`, `ui/menu.*`), used again for each. It has the same locked-down page as the toolbar. Every content has a number, so a late answer to an older one is ignored. Suggestions never take the keyboard. A question waits in its own message loop, and only a clear yes counts.
+- A page's right-click menu shows the engine's own commands, without Edge's extras. In focus mode it does not offer to open links elsewhere.
+- Suggestions come only from open tabs, favorites and history on this computer; nothing typed is sent anywhere before Enter. Private windows offer no history and never see the tabs of normal windows, or the other way round.
+- Reader view (F9): `ui/reader.js` picks the article inside the website's page. Its answer is untrusted, so it is limited in size and shown only as plain text, without pictures or links.
+- Hidden tabs sleep after 30 minutes (`TrySuspend`), except pinned ones and ones with sound or a download. A setting turns it off.
+- `node tests/all.mjs` runs the browser tests in three parts at the same time.
+- Looked at and left out: AI, VPN, sidebars, vertical tabs and split view, to stay simple.

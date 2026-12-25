@@ -1,6 +1,6 @@
 use crate::{engine::{flag, text}, events::*};
-use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy};
-use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc};
+use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, reader::Article};
+use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc, time::Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 use windows::core::{HSTRING, Interface};
@@ -17,6 +17,7 @@ pub enum View {
     Downloads,
     Settings,
     Shortcuts,
+    Reader,
 }
 
 /// An https attempt that can fall back to asking about http.
@@ -56,6 +57,12 @@ pub struct Tab {
     pub playing: bool,
     pub muted: bool,
     pub loading: bool,
+    /// The page has an article, so the reader view is offered.
+    pub readable: bool,
+    pub article: Option<Article>,
+    /// Since when nobody has seen this tab.
+    pub hidden: Option<Instant>,
+    pub asleep: bool,
     pub upgrade: Option<Upgrade>,
     pub policy: Rc<RefCell<HttpsPolicy>>,
     /// Questions waiting for an answer, each with its own number.
@@ -69,7 +76,7 @@ impl Tab {
         Self {
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
             opener: None, from_page: false, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
-            site_icon: None, pinned: false, playing: false, muted: false, loading: false, upgrade: None,
+            site_icon: None, pinned: false, playing: false, muted: false, loading: false, readable: false, article: None, hidden: None, asleep: false, upgrade: None,
             prompts: VecDeque::new(), decisions: HashMap::new(), find: None,
         }
     }
@@ -144,7 +151,7 @@ impl Tab {
     pub fn url(&self) -> Option<&Url> {
         match &self.view {
             View::Insecure { url, .. } => Some(url),
-            View::Web | View::Crashed => self.committed.as_ref().or(self.asked_for()),
+            View::Web | View::Crashed | View::Reader => self.committed.as_ref().or(self.asked_for()),
             _ => None,
         }
     }
@@ -167,8 +174,8 @@ impl Tab {
             View::Settings => "Settings".into(),
             View::Shortcuts => "Keyboard shortcuts".into(),
             View::Insecure { url, .. } => display_host(url),
-            View::Web | View::Crashed if !self.title.is_empty() => self.title.clone(),
-            View::Web | View::Crashed => self.url().map(display_host).unwrap_or_else(|| if self.from_page { "about:blank".into() } else { "New tab".into() }),
+            View::Web | View::Crashed | View::Reader if !self.title.is_empty() => self.title.clone(),
+            View::Web | View::Crashed | View::Reader => self.url().map(display_host).unwrap_or_else(|| if self.from_page { "about:blank".into() } else { "New tab".into() }),
         }
     }
 
@@ -183,6 +190,7 @@ impl Tab {
             View::Downloads => "downloads",
             View::Settings => "settings",
             View::Shortcuts => "shortcuts",
+            View::Reader => "reader",
         }
     }
 

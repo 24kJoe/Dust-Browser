@@ -6,7 +6,7 @@ use std::{ffi::c_void, path::Path};
 use windows::Win32::{
     Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
-        Dwm::{DWMWA_CLOAKED, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmGetWindowAttribute, DwmSetWindowAttribute},
+        Dwm::{DWMWA_CLOAKED, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::{
             ClientToScreen, CreateSolidBrush, DeleteObject, FillRect, GetMonitorInfoW, HDC, HMONITOR, InvalidateRect,
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
@@ -34,6 +34,7 @@ pub fn register_classes() -> Result<HINSTANCE> {
             ..Default::default()
         };
         RegisterClassExW(&class);
+        RegisterClassExW(&WNDCLASSEXW { lpfnWndProc: Some(popup_proc), lpszClassName: w!("BrowserPopup"), style: CS_DROPSHADOW, ..class });
         Ok(instance)
     }
 }
@@ -159,6 +160,11 @@ pub fn in_background() -> bool {
     cfg!(debug_assertions) && std::env::var_os("BROWSER_TEST_BACKGROUND").is_some()
 }
 
+/// A number that only automated tests of debug builds can set.
+pub fn test_setting(name: &str) -> Option<u64> {
+    if in_background() { std::env::var(name).ok()?.parse().ok() } else { None }
+}
+
 pub fn show(hwnd: HWND, maximized: bool) {
     unsafe {
         if in_background() {
@@ -209,20 +215,77 @@ pub fn tell(hwnd: Option<HWND>, message: &str) {
     }
 }
 
-/// Shows a menu at a point inside the window and returns the chosen item's number.
-pub fn menu(hwnd: HWND, x: i32, y: i32, items: &[(usize, String)]) -> usize {
+pub fn scaled(hwnd: HWND, length: i32) -> i32 {
+    unsafe { length * GetDpiForWindow(hwnd) as i32 / 96 }
+}
+
+pub fn create_popup() -> Result<HWND> {
     unsafe {
-        let Ok(menu) = CreatePopupMenu() else { return 0 };
-        for (id, label) in items {
-            let kind = if *id == 0 { MF_SEPARATOR } else { MF_STRING };
-            let _ = AppendMenuW(menu, kind, *id, &HSTRING::from(label.as_str()));
-        }
-        let mut at = POINT { x, y };
-        let _ = ClientToScreen(hwnd, &mut at);
-        let chosen = TrackPopupMenu(menu, TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN, at.x, at.y, None, hwnd, None);
-        let _ = DestroyMenu(menu);
-        chosen.0 as usize
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW, w!("BrowserPopup"), w!("Dust menu"), WS_POPUP | WS_CLIPCHILDREN, 0, 0, 10, 10, None, None, Some(instance), None,
+        )?;
+        let corners = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &raw const corners as *const c_void, 4);
+        Ok(hwnd)
     }
+}
+
+/// A popup stays above its owner, and moves to its screen now so that it is drawn at the right scale.
+pub fn own_popup(popup: HWND, owner: Option<HWND>) {
+    unsafe {
+        SetWindowLongPtrW(popup, GWLP_HWNDPARENT, owner.unwrap_or_default().0 as isize);
+        if let Some(owner) = owner {
+            let mut at = POINT::default();
+            let _ = ClientToScreen(owner, &mut at);
+            let _ = SetWindowPos(popup, None, at.x, at.y, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+    }
+}
+
+/// The largest a popup of this window can be.
+pub fn popup_space(owner: HWND) -> (i32, i32) {
+    let area = monitor(unsafe { MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST) }).rcWork;
+    let margin = scaled(owner, 16);
+    (area.right - area.left - margin, area.bottom - area.top - margin)
+}
+
+/// Shows the popup at a point inside its owner, moved as far as needed to be completely on the screen.
+pub fn place_popup(popup: HWND, owner: HWND, (x, y): (i32, i32), (width, height): (i32, i32), take_keyboard: bool) {
+    unsafe {
+        let mut at = POINT { x, y };
+        let _ = ClientToScreen(owner, &mut at);
+        let wanted = RECT { left: at.x, top: at.y, right: at.x + width, bottom: at.y + height };
+        let r = if in_background() { wanted } else { fit(wanted, monitor(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)).rcWork) };
+        let _ = SetWindowPos(popup, Some(HWND_TOP), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+        if take_keyboard && !in_background() {
+            let _ = SetForegroundWindow(popup);
+        }
+    }
+}
+
+pub fn in_front(hwnd: HWND) -> bool {
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
+pub fn hide(hwnd: HWND) {
+    unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+    }
+}
+
+unsafe extern "system" fn popup_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match message {
+        WM_ACTIVATE if wparam.0 & 0xffff == WA_INACTIVE as usize => crate::popup::deliver(PopupCommand::Left),
+        WM_CLOSE => {
+            crate::popup::deliver(PopupCommand::Close);
+            return LRESULT(0);
+        }
+        // A click on a suggestion must not take the keyboard from the address bar.
+        WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
+        _ => {}
+    }
+    unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
 
 /// Puts the window under the mouse, held at this point inside it, and lets Windows move it from there, so snapping works.

@@ -1,7 +1,7 @@
 //! Engine and window callbacks only queue events. They are handled one at a time, never nested.
 
 use crate::shortcuts::Shortcut;
-use browser_core::{Url, stores::{PageEntry, Theme}};
+use browser_core::{Url, reader::Article, stores::{PageEntry, Theme}};
 use serde::Deserialize;
 use std::{cell::{Cell, RefCell}, collections::VecDeque};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -51,6 +51,15 @@ pub enum Event {
     Icon { tab: TabId, page: String, png: Vec<u8> },
     SavePage { tab: TabId, request: SaveRequest },
     SaveFailed(TabId),
+    PopupReady(Result<ICoreWebView2Controller>),
+    Popup(PopupCommand),
+    /// A page was right-clicked, at this point inside its view.
+    PageMenu { tab: TabId, request: MenuRequest, items: Vec<MenuItem>, x: i32, y: i32 },
+    /// The readable part of a page, to show or only to know that there is one.
+    Article { tab: TabId, article: Option<Article>, show: bool },
+    /// Time to look for tabs that nobody has used for a while.
+    Nap,
+    Slept(TabId),
     CleanerReady(Result<ICoreWebView2Controller>),
     DataCleared(bool),
 }
@@ -59,6 +68,54 @@ pub enum Event {
 pub struct SaveRequest {
     pub args: ICoreWebView2SaveAsUIShowingEventArgs,
     pub deferral: ICoreWebView2Deferral,
+}
+
+/// One line of the engine's own menu for a page. Without a number it is a line between groups.
+#[derive(Clone, Debug, PartialEq)]
+pub struct MenuItem {
+    pub id: i32,
+    pub name: String,
+    pub label: String,
+    pub keys: String,
+    pub enabled: bool,
+    pub checked: bool,
+}
+
+/// Held while the menu is open. Dropping it without a choice does nothing to the page.
+pub struct MenuRequest {
+    pub args: ICoreWebView2ContextMenuRequestedEventArgs,
+    pub deferral: ICoreWebView2Deferral,
+}
+
+impl MenuRequest {
+    pub fn choose(self, id: i32) {
+        unsafe {
+            let _ = self.args.SetSelectedCommandId(id);
+        }
+    }
+}
+
+impl Drop for MenuRequest {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.deferral.Complete();
+        }
+    }
+}
+
+/// Requests from the popup. `turn` says which content it was showing.
+#[derive(Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum PopupCommand {
+    Ready,
+    Size { turn: usize, width: i32, height: i32 },
+    Choose { turn: usize, id: usize },
+    Close,
+    /// The keyboard went to another window.
+    #[serde(skip)]
+    Left,
+    #[serde(skip)]
+    Crashed,
 }
 
 /// Held until the person answers. Dropping it without an answer denies the request.
@@ -120,6 +177,15 @@ pub enum Command {
     Reload,
     Stop,
     FocusPage,
+    /// Something was typed in a box at this place, in screen pixels inside the window.
+    Suggest { text: String, x: i32, y: i32, width: i32 },
+    /// The arrow keys moved to this suggestion.
+    SuggestMark { index: usize },
+    SuggestPick { index: usize },
+    SuggestClose,
+    /// The reader view wants its text.
+    Article,
+    SetSleep { on: bool },
     /// Opens or closes the details behind the lock.
     Connection,
     NewTab,

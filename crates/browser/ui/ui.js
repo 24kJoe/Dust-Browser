@@ -42,10 +42,12 @@ function showRefused(on) {
 }
 
 $("reload").onclick = () => send(state.loading ? "stop" : "reload");
+/** The bottom right corner of a button, where its menu hangs. */
 const below = node => {
   const r = node.getBoundingClientRect();
-  return { x: Math.round(r.left * devicePixelRatio), y: Math.round(r.bottom * devicePixelRatio) };
+  return { x: Math.round(r.right * devicePixelRatio), y: Math.round((r.bottom + 4) * devicePixelRatio) };
 };
+$("reader").onclick = () => send("shortcut", { name: "reader" });
 $("menu").onclick = e => send("menu", below(e.currentTarget));
 $("security").onclick = $("details-done").onclick = () => send("connection");
 $("home").onclick = () => send("shortcut", { name: "home" });
@@ -60,10 +62,42 @@ $("address-form").onsubmit = e => {
 };
 $("address").onfocus = () => { $("address").value = state.address; $("address").select(); };
 $("address").onblur = () => showAddress();
+offer($("address"), $("address-form"));
 $("address").onkeydown = e => {
   if (e.key === "Escape") { $("address").blur(); send("focus_page"); }
   submitKeys(e, $("address"));
 };
+/** Offers pages below a box while someone types in it. The list is drawn in the popup; the keyboard stays here. */
+let offered = null;
+function offer(box, around) {
+  const close = () => { if (offered) { offered = null; send("suggest_close"); } };
+  box.addEventListener("input", e => {
+    if (e.isComposing) return;
+    if (!box.value.trim()) return close();
+    const r = around.getBoundingClientRect(), px = n => Math.round(n * devicePixelRatio);
+    offered = { box, typed: box.value, fills: [box.value], at: 0 };
+    send("suggest", { text: box.value, x: px(r.left), y: px(r.bottom + 6), width: px(r.width) });
+  });
+  box.addEventListener("keydown", e => {
+    if (offered?.box !== box) return;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      e.preventDefault();
+      const n = offered.fills.length;
+      offered.at = (offered.at + (e.key === "ArrowDown" ? 1 : n - 1)) % n;
+      box.value = offered.fills[offered.at];
+      send("suggest_mark", { index: offered.at });
+    } else if (e.key === "Enter" && offered.at && !e.ctrlKey && !e.altKey) {
+      e.preventDefault();
+      const index = offered.at;
+      offered = null;
+      send("suggest_pick", { index });
+      box.blur();
+    } else if (e.key === "Enter" || e.key === "Escape") close();
+  }, true);
+  // Later, so that a click on a suggestion arrives first.
+  box.addEventListener("blur", () => setTimeout(() => { if (offered?.box === box && (document.activeElement !== box || !document.hasFocus())) close(); }, 200));
+}
+
 // Ctrl+Enter turns "dust" into www.dust.com, and Alt+Enter opens in a new tab.
 function submitKeys(e, box) {
   const text = box.value.trim();
@@ -179,8 +213,9 @@ function showTabs() {
     const t = tabNodes.get(tab.id);
     while (next?.classList.contains("closing")) next = next.nextElementSibling;
     if (next === t.node) next = next.nextElementSibling; else bar.insertBefore(t.node, next);
-    t.node.className = `tab${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
-    t.node.title = t.node.ariaLabel = tab.title;
+    t.node.className = `tab${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${tab.asleep ? " asleep" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
+    t.node.ariaLabel = tab.title;
+    t.node.title = tab.asleep ? `${tab.title}\nSleeping to save memory` : tab.title;
     t.node.ariaSelected = String(tab.id === state.active);
     t.name.textContent = tab.title;
     t.close.ariaLabel = `Close ${tab.title}`;
@@ -330,6 +365,7 @@ const views = {
     const input = el("input", { id: "home-search", placeholder: label, ariaLabel: label, autocomplete: "off", spellcheck: false });
     input.onkeydown = e => submitKeys(e, input);
     const form = el("form", {}, input);
+    offer(input, form);
     form.onsubmit = e => { e.preventDefault(); if (input.value.trim()) send("go", { text: input.value }); };
     const home = el("section", { className: "home" }, el("div", { className: "clock" }), el("div", { className: "date" }));
     if (state.private) home.append(el("p", { className: "private-note", textContent: "This is a private window. It doesn't keep history or cookies once all private windows are closed. Websites, your network and your internet provider can still see your visits, and downloaded files stay on this computer." }));
@@ -351,6 +387,7 @@ const views = {
   crashed: () => el("section", { className: "sheet start" }, el("h1", { textContent: "This page stopped working" }),
     el("p", { textContent: "Reloading usually fixes it. Anything typed into the page may be lost." }),
     el("div", { className: "actions" }, button("Reload", () => send("reload"), "primary"))),
+  reader() { send("article"); return el("article", { id: "article" }); },
   history: () => library("History", "history"),
   favorites: () => library("Favorites", "favorites"),
   downloads() {
@@ -367,30 +404,32 @@ const views = {
   },
   settings() {
     const s = state.settings;
+    const card = (title, ...parts) => el("section", { className: "card" }, el("h2", { textContent: title }), ...parts);
     return page("Settings",
-      el("h2", { textContent: "Search engine" }),
-      ...s.engines.map(name => choice("radio", "engine", name, name === s.engine, () => send("set_search", { name }))),
-      el("h2", { textContent: "Appearance" }),
-      ...[["System", "Match Windows"], ["Light", "Light"], ["Dark", "Dark"]].map(([theme, label]) =>
-        choice("radio", "theme", label, theme === s.theme, () => send("set_theme", { theme }))),
-      el("h2", { textContent: "When the browser opens" }),
-      choice("checkbox", "restore", "Reopen the tabs from last time", s.restore, e => send("set_restore", { on: e.target.checked })),
-      el("h2", { textContent: "Homepage" }),
-      choice("checkbox", "frequent", "Show frequently visited sites", s.frequent, e => send("set_frequent", { on: e.target.checked })),
-      el("h2", { textContent: "Privacy" }),
-      el("p", { textContent: "Clearing removes your history, cookies and saved website files. You will be signed out of websites. Favorites stay." }),
-      button("Clear browsing data", () => send("clear_data"), "primary"),
-      el("h2", { textContent: "About" }),
-      el("p", { textContent: `Dust ${s.version}, using Microsoft Edge WebView2 ${s.engine_version}.` }));
+      card("Search engine",
+        ...s.engines.map(name => choice("radio", "engine", name, name === s.engine, () => send("set_search", { name })))),
+      card("Appearance",
+        ...[["System", "Match Windows"], ["Light", "Light"], ["Dark", "Dark"]].map(([theme, label]) =>
+          choice("radio", "theme", label, theme === s.theme, () => send("set_theme", { theme })))),
+      card("Tabs and homepage",
+        choice("checkbox", "restore", "Reopen the tabs from last time", s.restore, e => send("set_restore", { on: e.target.checked })),
+        choice("checkbox", "frequent", "Show frequently visited sites", s.frequent, e => send("set_frequent", { on: e.target.checked })),
+        choice("checkbox", "sleep", "Put unused tabs to sleep to save memory", s.sleep, e => send("set_sleep", { on: e.target.checked })),
+        el("p", { textContent: "Tabs sleep after 30 minutes out of sight and wake when you open them. Pinned tabs, and tabs with sound or a download, stay awake." })),
+      card("Privacy",
+        el("p", { textContent: "Clearing removes your history, cookies and saved website files. You will be signed out of websites. Favorites stay." }),
+        el("div", { className: "actions" }, button("Clear browsing data", () => send("clear_data"), "primary"))),
+      card("About",
+        el("p", { textContent: `Dust ${s.version}, using Microsoft Edge WebView2 ${s.engine_version}.` })));
   },
 };
 
 const shortcutList = [
   ["Editing", ["Copy", "Ctrl C"], ["Paste", "Ctrl V"], ["Paste as plain text", "Ctrl Shift V"], ["Cut", "Ctrl X"], ["Undo", "Ctrl Z"], ["Redo", "Ctrl Y", "Ctrl Shift Z"], ["Select all", "Ctrl A"]],
   ["Tabs and windows", ["New tab", "Ctrl T"], ["Close tab", "Ctrl W", "Ctrl F4"], ["Reopen closed tab", "Ctrl Shift T"], ["Next tab", "Ctrl Tab", "Ctrl PageDown"], ["Previous tab", "Ctrl Shift Tab", "Ctrl PageUp"],
-    ["Go to tab 1 to 8", "Ctrl 1"], ["Go to the last tab", "Ctrl 9"], ["Move tab", "Ctrl Shift PageUp", "Ctrl Shift PageDown"], ["New window", "Ctrl N"], ["New private window", "Ctrl Shift N"], ["Close window", "Ctrl Shift W", "Alt F4"], ["Focus on one tab", "Ctrl Shift F"], ["Full screen", "F11"]],
+    ["Go to tab 1 to 8", "Ctrl 1"], ["Go to the last tab", "Ctrl 9"], ["Move tab", "Ctrl Shift PageUp", "Ctrl Shift PageDown"], ["New window", "Ctrl N"], ["New private window", "Ctrl Shift N"], ["Close window", "Ctrl Shift W", "Alt F4"], ["Focus on one tab", "Ctrl Shift F"], ["Search tabs", "Ctrl Shift A"], ["Full screen", "F11"]],
   ["Address bar", ["Go to the address bar", "Ctrl L", "Alt D", "F6"], ["Search from the toolbar or homepage", "Ctrl K", "Ctrl E"], ["Add www. and .com", "Ctrl Enter"], ["Open in a new tab", "Alt Enter"]],
-  ["Pages", ["Back", "Alt ←"], ["Forward", "Alt →"], ["Homepage", "Alt Home"], ["Reload", "Ctrl R", "F5"], ["Reload everything again", "Ctrl Shift R", "Ctrl F5"], ["Stop loading", "Esc"], ["Find in page", "Ctrl F"], ["Next match", "Ctrl G", "F3"], ["Previous match", "Ctrl Shift G", "Shift F3"],
+  ["Pages", ["Back", "Alt ←"], ["Forward", "Alt →"], ["Homepage", "Alt Home"], ["Reload", "Ctrl R", "F5"], ["Reload everything again", "Ctrl Shift R", "Ctrl F5"], ["Stop loading", "Esc"], ["Reader view", "F9"], ["Menu", "Alt F"], ["Find in page", "Ctrl F"], ["Next match", "Ctrl G", "F3"], ["Previous match", "Ctrl Shift G", "Shift F3"],
     ["Zoom in", "Ctrl +"], ["Zoom out", "Ctrl -"], ["Actual size", "Ctrl 0"], ["Print", "Ctrl P"], ["Save page", "Ctrl S"], ["Open a link in a background tab", "Ctrl Click"], ["Developer tools", "F12", "Ctrl Shift I"]],
   ["Dust", ["Add or remove favorite", "Ctrl D"], ["Favorites", "Ctrl Shift O"], ["History", "Ctrl H"], ["Downloads", "Ctrl J"], ["Clear browsing data", "Ctrl Shift Delete"], ["Settings", "Ctrl ,"], ["This list", "F1"]],
 ];
@@ -450,6 +489,18 @@ function drawMotes() {
 }
 new ResizeObserver(drawMotes).observe($("view"));
 
+function showArticle({ title, byline, rtl, blocks }) {
+  const article = $("article");
+  if (!article) return;
+  const tags = { heading: "h2", text: "p", item: "li", quote: "blockquote", code: "pre" };
+  const letters = blocks.reduce((n, b) => n + b.text.length, 0);
+  article.dir = rtl ? "rtl" : "ltr";
+  article.replaceChildren(el("h1", { textContent: title }),
+    el("div", { className: "byline", textContent: [byline, state.host, `${Math.max(1, Math.round(letters / 1200))} min read`].filter(Boolean).join(" · ") }),
+    ...blocks.map(b => el(tags[b.kind], { textContent: b.text })));
+}
+addEventListener("keydown", e => { if (e.key === "Escape" && state?.view === "reader" && !e.target.matches("input")) send("close_view"); });
+
 function library(title, kind) {
   const list = el("div", { id: "list" });
   const search = el("input", { className: "box", placeholder: `Search ${kind}`, ariaLabel: `Search ${kind}` });
@@ -491,6 +542,9 @@ function showView() {
 chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "list") return showList(data);
   if (data.type === "home") return showHome(data);
+  if (data.type === "suggestions") { if (offered?.typed === data.typed) offered.fills = data.fills; return; }
+  if (data.type === "open_menu") return $("menu").click();
+  if (data.type === "article") return showArticle(data.article);
   if (data.type === "tab_icon") { tabIcons.set(data.id, data.icon); if (state) showTabs(); return; }
   if (data.type === "refused") return showRefused(true);
   if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio);
@@ -499,6 +553,9 @@ chrome.webview.addEventListener("message", ({ data }) => {
   document.documentElement.classList.toggle("dark", state.dark);
   document.documentElement.classList.toggle("private-window", state.private);
   $("chrome").hidden = state.fullscreen;
+  $("reader").hidden = !state.readable;
+  $("reader").classList.toggle("on", state.view === "reader");
+  $("reader").title = state.view === "reader" ? "Leave reader view (F9)" : "Reader view (F9)";
   $("star").hidden = !state.can_favorite;
   $("star").classList.toggle("on", state.favorite);
   $("star").textContent = state.favorite ? "\uE735" : "\uE734";

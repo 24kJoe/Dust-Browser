@@ -56,6 +56,10 @@ impl HistoryStore {
         json_file::save(&self.path, &self.items)
     }
 
+    pub fn all(&self) -> impl Iterator<Item = &PageEntry> {
+        self.items.iter()
+    }
+
     pub fn newest(&self) -> Option<&PageEntry> {
         self.items.first()
     }
@@ -163,11 +167,12 @@ struct Settings {
     theme: Theme,
     restore_tabs: bool,
     show_frequent: bool,
+    sleep_tabs: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true }
+        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true, sleep_tabs: true }
     }
 }
 
@@ -197,6 +202,15 @@ impl SettingsStore {
 
     pub fn show_frequent(&self) -> bool {
         self.data.show_frequent
+    }
+
+    pub fn sleep_tabs(&self) -> bool {
+        self.data.sleep_tabs
+    }
+
+    pub fn set_sleep_tabs(&mut self, value: bool) -> io::Result<()> {
+        self.data.sleep_tabs = value;
+        json_file::save(&self.path, &self.data)
     }
 
     pub fn set_show_frequent(&mut self, value: bool) -> io::Result<()> {

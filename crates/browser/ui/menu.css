@@ -1,0 +1,43 @@
+/* The popup: its window is exactly as large as #root, and Windows rounds its corners. */
+html, body { height: auto; }
+body { display: block; background: var(--bar); }
+#root { position: absolute; top: 0; left: 0; width: max-content; overflow: auto; scrollbar-width: thin; padding: 6px; outline: 0; background: var(--bar); }
+#root button:active:enabled { scale: 1; }
+#root button { transition: background-color .08s ease; }
+.group { display: block; }
+.group + .group, .group + .bottom, .zoom + .group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.item { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 12px; width: 100%; min-width: 252px; max-width: 420px; height: 34px; padding: 0 10px; border-radius: 7px; text-align: left; }
+.item:focus-visible, .row:focus-visible { outline: 0; background: var(--hover); }
+.item .icon { font-size: 15px; color: var(--muted); text-align: center; }
+.item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item kbd { padding: 0; min-width: 0; background: transparent; color: var(--muted); }
+.top, .bottom { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
+.top { margin-bottom: 6px; }
+.top button, .bottom button { display: grid; justify-items: center; gap: 6px; padding: 11px 4px 9px; border-radius: 9px; background: var(--field); font-size: 12px; }
+.top button:hover:enabled, .bottom button:hover:enabled, .zoom button:hover:enabled { background: var(--line); }
+.top .icon { font-size: 18px; color: var(--accent); }
+.bottom { margin-top: 6px; padding-top: 8px; border-top: 1px solid var(--line); }
+.bottom button { grid-auto-flow: column; justify-content: center; align-items: center; padding: 8px 6px; }
+.bottom .icon { font-size: 13px; color: var(--muted); }
+.zoom { display: flex; align-items: center; gap: 4px; height: 38px; margin-top: 6px; padding: 5px 4px 0 10px; border-top: 1px solid var(--line); }
+.zoom .icon { font-size: 15px; width: 18px; color: var(--muted); text-align: center; }
+.zoom .name { flex: 1; margin-left: 8px; }
+.zoom button { height: 28px; min-width: 32px; padding: 0 8px; background: var(--field); font-variant-numeric: tabular-nums; }
+.zoom button.icon { color: var(--text); font-size: 12px; width: 32px; }
+
+.row { display: grid; grid-template-columns: 20px minmax(0, auto) minmax(0, 1fr) auto; align-items: center; gap: 12px; width: 100%; height: 38px; padding: 0 12px; border: 0; border-radius: 8px; text-align: left; }
+.row.marked, .row:hover { background: var(--hover); }
+.row .pic { display: grid; place-items: center; font-size: 14px; color: var(--muted); }
+.row img { width: 16px; height: 16px; object-fit: contain; border-radius: 3px; }
+.dark .row img { filter: drop-shadow(0 0 .6px #fff) drop-shadow(0 0 .6px #fff); }
+.row span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.row .detail { color: var(--muted); font-size: 12px; }
+.row .chip { padding: 3px 9px; border-radius: 10px; background: var(--field); color: var(--accent); font-size: 11px; font-weight: 600; }
+
+.tabs { width: 440px; }
+.tabs input { width: 100%; height: 36px; margin-bottom: 6px; border-radius: 8px; }
+.tabs p { margin: 10px 12px; }
+.question { width: 400px; padding: 16px 16px 12px; }
+.question p { margin: 0 0 18px; color: var(--text); font-size: 14px; white-space: pre-line; }
+.question .actions { justify-content: flex-end; }
+.question button { min-width: 88px; height: 32px; }

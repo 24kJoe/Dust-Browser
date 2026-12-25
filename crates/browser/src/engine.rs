@@ -2,7 +2,7 @@
 
 use crate::events::*;
 use crate::shortcuts::{Shortcut, shortcut};
-use browser_core::{Url, download_risk::is_risky, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}};
+use browser_core::{Url, download_risk::is_risky, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}, reader::Article};
 use std::{cell::RefCell, path::Path, rc::Rc, sync::mpsc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
@@ -15,6 +15,13 @@ use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
 const UI_ORIGIN: &str = "https://browser-ui.invalid/";
 const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; img-src data:; style-src 'self'; script-src 'self'; \
     form-action 'none'; base-uri 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store";
+
+/// Which of our own pages a view shows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum OwnPage {
+    Window(WindowId),
+    Popup,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Profile {
@@ -134,8 +141,12 @@ fn block_all_permissions(core: &ICoreWebView2) -> Result<()> {
 
 /// Our own interface: built-in files only, and the only view allowed to talk to the program.
 pub fn setup_interface(
-    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, window: WindowId,
+    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, interface: OwnPage,
 ) -> Result<ICoreWebView2> {
+    let address = match interface {
+        OwnPage::Window(_) => UI_ORIGIN.to_owned(),
+        OwnPage::Popup => format!("{UI_ORIGIN}menu"),
+    };
     unsafe {
         let core = controller.CoreWebView2()?;
         let settings: ICoreWebView2Settings9 = core.Settings()?.cast()?;
@@ -160,6 +171,9 @@ pub fn setup_interface(
                 let uri = text(|v| request.Uri(v));
                 let file: Option<(&str, &str)> = match uri.strip_prefix(UI_ORIGIN) {
                     Some("") => Some((include_str!("../ui/index.html"), "text/html")),
+                    Some("menu") => Some((include_str!("../ui/menu.html"), "text/html")),
+                    Some("menu.css") => Some((include_str!("../ui/menu.css"), "text/css")),
+                    Some("menu.js") => Some((include_str!("../ui/menu.js"), "text/javascript")),
                     Some("ui.css") => Some((include_str!("../ui/ui.css"), "text/css")),
                     Some("ui.js") => Some((include_str!("../ui/ui.js"), "text/javascript")),
                     _ => None,
@@ -172,10 +186,11 @@ pub fn setup_interface(
             })),
             &mut 0,
         )?;
+        let own = address.clone();
         core.add_NavigationStarting(
-            &NavigationStartingEventHandler::create(Box::new(|_, args| {
+            &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
-                if text(|v| args.Uri(v)) == UI_ORIGIN { Ok(()) } else { args.SetCancel(true) }
+                if text(|v| args.Uri(v)) == own { Ok(()) } else { args.SetCancel(true) }
             })),
             &mut 0,
         )?;
@@ -183,13 +198,21 @@ pub fn setup_interface(
             &NewWindowRequestedEventHandler::create(Box::new(|_, args| args.map_or(Ok(()), |a| a.SetHandled(true)))),
             &mut 0,
         )?;
+        let own = address.clone();
         core.add_WebMessageReceived(
             &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
-                if text(|v| args.Source(v)) == UI_ORIGIN
-                    && let Ok(command) = serde_json::from_str(&text(|v| args.WebMessageAsJson(v)))
-                {
-                    post(Event::Ui(window, command));
+                if text(|v| args.Source(v)) != own {
+                    return Ok(());
+                }
+                let message = text(|v| args.WebMessageAsJson(v));
+                match interface {
+                    OwnPage::Window(window) => if let Ok(command) = serde_json::from_str(&message) {
+                        post(Event::Ui(window, command));
+                    },
+                    OwnPage::Popup => if let Ok(command) = serde_json::from_str(&message) {
+                        crate::popup::deliver(command);
+                    },
                 }
                 Ok(())
             })),
@@ -202,14 +225,20 @@ pub fn setup_interface(
                 if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_BROWSER_PROCESS_EXITED {
                     post(Event::EngineExited);
                 } else if kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED {
-                    post(Event::UiCrashed(window));
+                    match interface {
+                        OwnPage::Window(window) => post(Event::UiCrashed(window)),
+                        OwnPage::Popup => crate::popup::deliver(PopupCommand::Crashed),
+                    }
                 }
                 Ok(())
             })),
             &mut 0,
         )?;
-        add_shortcuts(controller, false, move |found| Event::Shortcut(window, found))?;
-        core.Navigate(&HSTRING::from(UI_ORIGIN))?;
+        match interface {
+            OwnPage::Window(window) => add_shortcuts(controller, false, move |found| Event::Shortcut(window, found))?,
+            OwnPage::Popup => settings.SetAreDefaultContextMenusEnabled(false)?,
+        }
+        core.Navigate(&HSTRING::from(address))?;
         Ok(core)
     }
 }
@@ -309,6 +338,18 @@ pub fn setup_site(
             &DocumentTitleChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
         core.add_ContainsFullScreenElementChanged(
             &ContainsFullScreenElementChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })),
+            &mut 0,
+        )?;
+        core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
+            &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let items = menu_items(&args.MenuItems()?)?;
+                let at = get(|v| args.Location(v));
+                args.SetHandled(true)?;
+                let request = MenuRequest { deferral: args.GetDeferral()?, args };
+                post(Event::PageMenu { tab, request, items, x: at.x, y: at.y });
+                Ok(())
+            })),
             &mut 0,
         )?;
         core.add_WindowCloseRequested(
@@ -434,6 +475,54 @@ pub fn setup_site(
     }
 }
 
+/// The engine's own lines for what was right-clicked, without the ones that belong to Edge.
+fn menu_items(found: &ICoreWebView2ContextMenuItemCollection) -> Result<Vec<MenuItem>> {
+    const LEFT_OUT: [&str; 7] = ["share", "webCapture", "inspectElement", "createQrCode", "webSelect", "readAloud", "openLinkInEdge"];
+    let mut items = Vec::new();
+    unsafe {
+        for i in 0..get(|v| found.Count(v)) {
+            let item = found.GetValueAtIndex(i)?;
+            let kind = get(|v| item.Kind(v));
+            let name = text(|v| item.Name(v));
+            if kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SUBMENU || LEFT_OUT.contains(&name.as_str()) {
+                continue;
+            }
+            let line = kind == COREWEBVIEW2_CONTEXT_MENU_ITEM_KIND_SEPARATOR;
+            // "&" marks the letter that chooses the line; "&&" is a real one.
+            let label = text(|v| item.Label(v)).replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
+            items.push(MenuItem {
+                id: if line { 0 } else { get(|v| item.CommandId(v)) },
+                label: if name == "openLinkInNewWindow" { "Open link in new tab".into() } else { label },
+                name,
+                keys: text(|v| item.ShortcutKeyDescription(v)),
+                enabled: flag(|v| item.IsEnabled(v)),
+                checked: flag(|v| item.IsChecked(v)),
+            });
+        }
+    }
+    Ok(items)
+}
+
+/// Looks for the part of a page that is there to be read. The page could give any answer, so it is checked as plain text.
+pub fn read_article(core: &ICoreWebView2, tab: TabId, show: bool) -> Result<()> {
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+        post(Event::Article { tab, article: Article::parse(&answer), show });
+        Ok(())
+    }));
+    unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/reader.js")), &done) }
+}
+
+/// Lets a hidden page rest. The engine wakes it when it is shown, and refuses when the page is still busy.
+pub fn sleep(core: &ICoreWebView2, tab: TabId) -> Result<()> {
+    let done = TrySuspendCompletedHandler::create(Box::new(move |result, slept| {
+        if result.is_ok() && slept {
+            post(Event::Slept(tab));
+        }
+        Ok(())
+    }));
+    unsafe { core.cast::<ICoreWebView2_3>()?.TrySuspend(&done) }
+}
+
 const ICON_LIMIT: usize = 64 * 1024;
 
 fn read_icon(core: &ICoreWebView2, tab: TabId) -> Result<()> {
@@ -522,6 +611,15 @@ pub fn hard_reload(core: &ICoreWebView2) -> Result<()> {
     unsafe {
         core.CallDevToolsProtocolMethod(w!("Page.reload"), w!("{\"ignoreCache\":true}"),
             &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))))
+    }
+}
+
+/// What our own views show before their page is drawn.
+pub fn set_background(controller: &ICoreWebView2Controller, core: &ICoreWebView2, dark: bool) {
+    set_dark(core, dark);
+    let color = if dark { COREWEBVIEW2_COLOR { A: 255, R: 0x26, G: 0x24, B: 0x22 } } else { COREWEBVIEW2_COLOR { A: 255, R: 0xf7, G: 0xf5, B: 0xf3 } };
+    unsafe {
+        let _ = controller.cast::<ICoreWebView2Controller2>().and_then(|c| c.SetDefaultBackgroundColor(color));
     }
 }
 

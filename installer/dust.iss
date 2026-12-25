@@ -2,7 +2,7 @@
 [Setup]
 AppId={{6B0C6F0E-3B1B-4C39-9B0D-5C7E1C7B9A42}
 AppName=Dust
-AppVersion=0.5.0
+AppVersion=0.6.0
 AppPublisher=Dust
 DefaultDirName={localappdata}\Programs\Dust
 UsePreviousAppDir=no

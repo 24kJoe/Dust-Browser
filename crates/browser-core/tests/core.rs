@@ -421,3 +421,69 @@ mod connection {
         assert!(!Connection::parse("nonsense").secure);
     }
 }
+
+mod suggest {
+    use browser_core::{stores::PageEntry, suggest::{Source, find}};
+
+    fn page(url: &str, title: &str) -> PageEntry {
+        PageEntry { url: url.into(), title: title.into(), at: 0 }
+    }
+    fn urls(text: &str, pages: &[(Source, PageEntry)], limit: usize) -> Vec<String> {
+        find(text, pages.iter().map(|(s, p)| (*s, p)), limit).into_iter().map(|f| f.page.url).collect()
+    }
+
+    #[test]
+    fn addresses_that_start_with_the_text_come_first() {
+        let pages = [
+            (Source::History, page("https://news.test/about-dust", "All about it")),
+            (Source::History, page("https://other.test/", "Dusty shelves")),
+            (Source::History, page("https://www.dust.test/", "Home")),
+        ];
+        assert_eq!(urls("Dust", &pages, 5), ["https://www.dust.test/", "https://other.test/", "https://news.test/about-dust"]);
+        assert_eq!(urls("https://www.dust", &pages, 5), ["https://www.dust.test/"]);
+        assert_eq!(urls("dust", &pages, 1), ["https://www.dust.test/"]);
+    }
+
+    #[test]
+    fn every_word_must_match_and_nothing_gives_nothing() {
+        let pages = [(Source::Favorite, page("https://a.test/", "Green apple pie")), (Source::Favorite, page("https://b.test/", "Apple news"))];
+        assert_eq!(urls("apple pie", &pages, 5), ["https://a.test/"]);
+        assert!(urls("  ", &pages, 5).is_empty() && urls("https://", &pages, 5).is_empty() && urls("zebra", &pages, 5).is_empty());
+    }
+
+    #[test]
+    fn a_page_is_offered_once_as_the_open_tab() {
+        let pages = [(Source::Tab(7), page("https://a.test", "A")), (Source::Favorite, page("https://a.test/", "A")), (Source::History, page("http://www.a.test/", "A"))];
+        let found = find("a.test", pages.iter().map(|(s, p)| (*s, p)), 5);
+        assert_eq!(found.iter().map(|f| f.source).collect::<Vec<_>>(), [Source::Tab(7)]);
+    }
+}
+
+mod reader {
+    use browser_core::reader::{Article, Kind};
+
+    fn article(paragraphs: usize, extra: &str) -> String {
+        let long = "A sentence that is long enough to count as something to read. ".repeat(4);
+        let blocks: Vec<String> = (0..paragraphs).map(|_| format!(r#"{{"kind":"text","text":"{long}"}}"#)).collect();
+        format!(r#"{{"title":"T","blocks":[{}{extra}]}}"#, blocks.join(","))
+    }
+
+    #[test]
+    fn reads_an_article_and_drops_empty_parts() {
+        let a = Article::parse(&article(3, r#",{"kind":"heading","text":"  "},{"kind":"code","text":"x"}"#)).unwrap();
+        assert_eq!((a.title.as_str(), a.blocks.len(), a.blocks[3].kind), ("T", 4, Kind::Code));
+    }
+
+    #[test]
+    fn refuses_pages_with_little_to_read_and_anything_odd() {
+        assert!(Article::parse(&article(2, "")).is_none());
+        for odd in ["null", "", "[]", r#"{"title":1}"#, &article(3, r#",{"kind":"script","text":"x"}"#)] {
+            assert!(Article::parse(odd).is_none(), "{odd}");
+        }
+    }
+
+    #[test]
+    fn a_huge_page_is_cut_short() {
+        assert!(Article::parse(&article(9000, "")).unwrap().blocks.len() <= 3000);
+    }
+}

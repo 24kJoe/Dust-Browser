@@ -27,7 +27,7 @@ public static class Front {
 '@
 [void][Front]::SetProcessDPIAware()
 $none = [UIntPtr]::Zero
-$names = @{ TAB = 9; ENTER = 13; ESC = 27; PGUP = 33; PGDN = 34; END = 35; HOME = 36; LEFT = 37; RIGHT = 39; DEL = 46; '+' = 187; ',' = 188; '-' = 189 }
+$names = @{ TAB = 9; ENTER = 13; ESC = 27; PGUP = 33; PGDN = 34; END = 35; HOME = 36; LEFT = 37; UP = 38; RIGHT = 39; DOWN = 40; DEL = 46; '+' = 187; ',' = 188; '-' = 189 }
 foreach ($i in 1..12) { $names["F$i"] = 111 + $i }
 while ($null -ne ($line = [Console]::In.ReadLine())) {
   $what, $text = $line -split ' ', 2

@@ -4,6 +4,7 @@ mod app;
 mod downloads;
 mod engine;
 mod events;
+mod popup;
 mod shortcuts;
 mod tab;
 mod window;
@@ -25,6 +26,9 @@ use windows::Win32::{
     },
 };
 use windows::core::{HSTRING, Result, w};
+
+/// Every other timer has the number of a tab.
+const NAP_TIMER: usize = usize::MAX;
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -114,7 +118,9 @@ fn start(name: &HSTRING, data: Data, private: bool) -> webview2_com::Result<()> 
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let instance = window::register_classes()?;
-        set_dispatcher(create_dispatcher(instance, name)?);
+        let dispatcher = create_dispatcher(instance, name)?;
+        set_dispatcher(dispatcher);
+        SetTimer(Some(dispatcher), NAP_TIMER, if window::test_setting("BROWSER_TEST_SLEEP_MS").is_some() { 300 } else { 60_000 }, None);
         let mut app = App::new(data)?;
         app.open_window(private)?;
         APP.set(Some(app));
@@ -161,6 +167,7 @@ unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPAR
     match message {
         WM_DRAIN => drain(),
         WM_ACTIVATE_EXISTING => post(Event::SecondLaunch { private: wparam.0 == 1 }),
+        WM_TIMER if wparam.0 == NAP_TIMER => post(Event::Nap),
         WM_TIMER => {
             unsafe {
                 let _ = KillTimer(Some(hwnd), wparam.0);

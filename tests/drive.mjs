@@ -1,5 +1,5 @@
 // Drives the real browser through its debugging port, against a server on this computer.
-// Usage: node tests/drive.mjs [--keys]
+// Usage: node tests/drive.mjs [--keys] [--part=1|2|3] (the parts do not need each other and can run at the same time)
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
@@ -20,6 +20,8 @@ const pages = {
   "/link": `<title>Link</title><body style="margin:0"><a href="/second" style="display:block;height:100vh">link</a>`,
   "/box": `<title>Box</title><input id="box" autofocus><p style="height:3000px">needle needle`,
   "/icon": `<title>Icon</title><link rel="icon" href="/dot.png"><input id="box" value="hello world"><p>text</p>`,
+  "/article": `<title>Story</title><meta name="author" content="A. Writer"><nav><p>${"Menu words that nobody wants to read here at all. ".repeat(3)}</p></nav><article><h1>The story</h1>${["First", "Second", "Third", "Fourth"].map(n => `<p>${n} part. ${"This is a sentence of the story, long enough to read. ".repeat(6)}</p>`).join("")}<h2>&lt;b&gt;Later&lt;/b&gt;</h2><blockquote>Someone said it.</blockquote><pre>let x = 1;</pre></article><footer><p>${"Footer words. ".repeat(9)}</p></footer>`,
+  "/busy": `<title>Busy</title><script>window.n = 0; setInterval(() => n++, 50)</script>`,
   "/popup": `<title>Popup</title><script>window.open("/second")</script>`,
 };
 const server = createServer((req, res) => {
@@ -46,7 +48,7 @@ const base = `http://127.0.0.1:${port}`;
 let debugPort, child;
 async function launch() {
   debugPort = 9400 + Math.floor(Math.random() * 500);
-  child = spawn(exe, ["--data-dir", dir], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+  child = spawn(exe, ["--data-dir", dir], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP *.test 127.0.0.1:${port}"` } });
   const mine = child;
   mine.stderr.on("data", d => console.log(`      browser: ${d}`));
@@ -54,7 +56,15 @@ async function launch() {
   await until("window ready", async () => (await uis()).length === 1 && await run(await ui(), "!!state && state.type === \"state\""), 15000);
 }
 const targets = async () => { try { return (await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()).filter(t => t.type === "page"); } catch { return []; } };
-const uis = async () => (await targets()).filter(t => t.url.startsWith("https://browser-ui.invalid"));
+const uis = async () => (await targets()).filter(t => t.url === "https://browser-ui.invalid/");
+const popup = async () => (await targets()).find(t => t.url === "https://browser-ui.invalid/menu"); // menus, suggestions and questions
+const popupText = async () => run(await popup(), `document.getElementById("root").innerText`);
+const popupOpen = async (part = "") => until(`popup with "${part}"`, async () => { const t = await popupText(); return t && t.includes(part) && t; });
+const popupGone = async () => until("popup closed", async () => !(await popupText()));
+const popupKey = async (key, code = 0) => { for (const type of ["keyDown", "keyUp"]) await cdp(await popup(), "Input.dispatchKeyEvent", { type, key, windowsVirtualKeyCode: code }); };
+const pick = async label => run(await popup(), `[...document.querySelectorAll("#root button")].find(b => (b.querySelector("span:not(.icon):not(.pic)") ?? b).textContent === ${JSON.stringify(label)}).click()`);
+const type = async (selector, text) => run(await ui(), `(b => { b.focus(); b.value = ${JSON.stringify(text)}; b.dispatchEvent(new InputEvent("input", { bubbles: true })); })(document.querySelector(${JSON.stringify(selector)}))`);
+const uiKey = async (selector, key) => run(await ui(), `document.querySelector(${JSON.stringify(selector)}).dispatchEvent(new KeyboardEvent("keydown", { key: ${JSON.stringify(key)}, bubbles: true, cancelable: true }))`);
 const sockets = new Map();
 let nextId = 1;
 async function cdp(target, method, params = {}) {
@@ -108,10 +118,11 @@ const ask = line => new Promise((ok, no) => {
 });
 const keys = async text => { const got = await ask("keys " + text); if (got !== "sent") throw new Error("the browser window was " + got); await sleep(120); };
 
-let failed = 0;
+let failed = 0, part = 1;
+const wantedPart = Number(process.argv.find(a => a.startsWith("--part="))?.slice(7) ?? 0);
 const only = process.argv.find(a => a.startsWith("--only="))?.slice(7);
 async function test(name, body) {
-  if (only && !new RegExp(only).test(name)) return;
+  if ((only && !new RegExp(only).test(name)) || (wantedPart && wantedPart !== part)) return;
   const at = Date.now();
   try { await body(); console.log(`ok    ${name} (${Date.now() - at} ms)`); }
   catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message}`); }
@@ -192,7 +203,42 @@ if (withKeys) {
     await go(base + "/link", "Link"); const s = await state(); same(await ask("click"), "sent", "click");
     await count(s.tabs.length + 1); await sleep(400); same((await state()).active, s.active, "front tab"); await until("loaded behind", async () => (await state()).tabs.some(t => t.title === "Second" && t.id !== s.active));
   });
-  await key("Ctrl+Shift+Delete asks first", async () => { await keys("^+{DEL}"); await sleep(400); same(await ask("front"), "#32770", "question"); await keys("{ENTER}"); await sleep(300); same(await ask("front"), "BrowserWindow", "closed with No"); });
+  await key("Ctrl+Shift+Delete asks first, and Enter means no", async () => { await keys("^+{DEL}"); await popupOpen("signed out"); same(await ask("front"), "BrowserPopup", "question"); await ask("keys {ENTER}"); await popupGone(); await sleep(300); same(await ask("front"), "BrowserWindow", "closed with No"); });
+  const inPopup = async () => until("keyboard in the popup", async () => await ask("front") === "BrowserPopup" && run(await popup(), "document.hasFocus()"));
+  const front = async () => until("window in front", async () => await ask("front") === "BrowserWindow");
+  await key("Alt+F opens the menu, arrows and letters move in it, Esc goes back to the page", async () => {
+    await go(base + "/box", "Box"); await keys("%f"); await popupOpen("New tab"); await inPopup();
+    await keys("{DOWN}"); same(await run(await popup(), "document.activeElement.innerText.includes('New tab')"), true, "first");
+    await keys("{ESC}"); await popupGone(); await front(); await inPage("/box");
+    await keys("{F10}"); await popupOpen("New tab"); await inPopup(); await keys("h"); await keys("{ENTER}"); await popupGone(); await view("history"); await front();
+    await keys("%{LEFT}"); await view("web"); await inPage("/box");
+  });
+  await key("Find and Search tabs in the menu get the keyboard", async () => {
+    await keys("%f"); await inPopup(); await keys("f"); await keys("f"); await keys("{ENTER}"); await popupGone();
+    await until("find box", async () => run(await ui(), 'document.hasFocus() && document.activeElement.id === "find-text"')); await sleep(400);
+    same(await run(await ui(), "document.activeElement.id"), "find-text", "still there"); await keys("{ESC}"); await inPage("/box");
+    const s = await state(); await keys("^t"); await count(s.tabs.length + 1); await inAddress();
+    await keys("%f"); await inPopup(); await keys("s"); await keys("{ENTER}"); await popupOpen("This tab"); await inPopup(); await sleep(400);
+    await keys("box"); await keys("{ENTER}"); await popupGone(); await front(); await until("switched", async () => (await state()).active === s.active); await inPage("/box");
+    await send("close_tab", { id: (await state()).tabs.find(t => !s.tabs.some(o => o.id === t.id)).id }); await count(s.tabs.length);
+  });
+  await key("suggestions leave the keyboard in the address bar, and Down and Enter open one", async () => {
+    await go(base + "/box", "Box"); await keys("^l"); await inAddress(); await keys("secon"); await popupOpen("Second"); await inAddress();
+    same(await ask("front"), "BrowserWindow", "front"); await until("fills", async () => run(await ui(), "offered.fills.length > 1"));
+    await keys("{DOWN}"); await keys("{ENTER}"); await popupGone(); await until("opened", async () => (await state()).address.includes("/second")); await go(base + "/box", "Box");
+  });
+  await key("copy, cut and paste work from the right-click menu", async () => {
+    const t = await page("/box"); await keys("^l"); await inAddress(); await keys("{ESC}"); await inPage("/box");
+    await run(t, 'window.seen = []; box = document.querySelector("#box"); box.value = "hello"; box.focus(); for (const n of ["copy", "cut", "paste"]) box.addEventListener(n, e => { seen.push(n); e.preventDefault(); }); 0');
+    const [x, y] = await run(t, "(r => [r.left + 20, r.top + r.height / 2])(box.getBoundingClientRect())");
+    for (const name of ["Copy", "Cut", "Paste"]) {
+      await run(t, "box.select()");
+      for (const type of ["mousePressed", "mouseReleased"]) await cdp(t, "Input.dispatchMouseEvent", { type, x, y, button: "right", clickCount: 1 });
+      await popupOpen("Paste"); await inPopup(); await pick(name); await popupGone(); await inPage("/box");
+    }
+    await until("events", async () => (await run(t, "seen.length")) === 3); same(await run(t, "seen"), ["copy", "cut", "paste"], "events");
+  });
+  await key("a menu closes when the window does not have the keyboard any more", async () => { await keys("%f"); await inPopup(); await ask("minimize"); await popupGone(); });
   await key("Ctrl+N and Ctrl+Shift+N open windows, Ctrl+Shift+W closes them", async () => {
     for (const k of ["^n", "^+n"]) { await keys(k); await until("window", async () => (await uis()).length === 2 && (await Promise.all((await uis()).map(u => run(u, "!!state")))).every(Boolean)); await sleep(700); await keys("^+w"); await until("closed", async () => (await uis()).length === 1); await sleep(300); }
   });
@@ -470,6 +516,7 @@ if (withKeys) {
     await run(target, 'box.blur(); box.value = ""');
     await cdp(target, "Emulation.setFocusEmulationEnabled", { enabled: false });
   };
+  part = 2;
   await test("copy, cut, paste, undo, redo and select all work in pages", async () => {
     await go(base + "/icon", "Icon");
     await editing(await site(base + "/icon"), "#box");
@@ -485,6 +532,7 @@ if (withKeys) {
     await until("icon again", shown);
   });
   await test("the homepage shows the time, favorites and frequent sites", async () => {
+    await go(base + "/second", "Second"); await go(base + "/icon", "Icon"); // a site is frequent from the second visit
     await send("shortcut", { name: "favorite" });
     await until("star", async () => (await state()).favorite);
     await send("shortcut", { name: "home" });
@@ -674,6 +722,121 @@ if (withKeys) {
     await send("go", { text: base + "/second", new_tab: true });
     await until("two tabs", async () => { const s = await state(); return s.tabs.length === 2 && s.tabs[1].title === "Second"; });
   });
+  part = 3;
+  const menuAt = async () => { await click("#menu"); return popupOpen("Focus on this tab"); };
+  await test("the menu is drawn by Dust, and choosing in it works", async () => {
+    await go(base + "/", "Home");
+    const text = await menuAt();
+    for (const part of ["New tab", "New window", "Private", "Search tabs", "Add to favorites", "Print", "Zoom", "100%", "History", "Settings"]) if (!text.includes(part)) throw new Error(part + " missing");
+    const size = await run(await popup(), "(r => [innerWidth >= r.width, r.width > 200, r.height > 300])(document.getElementById('root').getBoundingClientRect())");
+    same(size, [true, true, true], "size");
+    await run(await popup(), `document.querySelector('[title^="Zoom in"]').click()`);
+    await popupOpen("110%");
+    await run(await popup(), `document.querySelector('[title^="Actual size"]').click()`);
+    await popupOpen("100%");
+    await popupKey("Escape", 27); await popupGone();
+    await send("shortcut", { name: "menu" }); await popupOpen("New tab"); await pick("History"); await popupGone();
+    await until("history", async () => (await state()).view === "history");
+    await send("close_view");
+  });
+  await test("the menu works with the arrow keys and first letters", async () => {
+    await menuAt();
+    const at = async () => run(await popup(), "document.activeElement.innerText.split('\\n').find(l => /[a-z]/i.test(l))?.trim()");
+    await popupKey("ArrowDown", 40); same(await at(), "New tab", "first");
+    await popupKey("ArrowUp", 38); same(await at(), "Full screen", "last");
+    await popupKey("Home", 36); await popupKey("d", 68); same(await at(), "Downloads", "letter");
+    await popupKey("Escape", 27); await popupGone();
+  });
+  await test("the menus of tabs and pages look the same, and act", async () => {
+    await go(base + "/link", "Link");
+    const s = await state(), n = s.tabs.length;
+    await send("tab_menu", { id: s.active, x: 50, y: 30 });
+    await popupOpen("Duplicate"); await pick("Pin");
+    await until("pinned", async () => (await state()).tabs.find(t => t.id === s.active).pinned);
+    await send("tab_menu", { id: s.active, x: 50, y: 30 }); await popupOpen("Unpin"); await pick("Unpin");
+    const right = async () => { for (const type of ["mousePressed", "mouseReleased"]) await cdp(await site("/link"), "Input.dispatchMouseEvent", { type, x: 100, y: 100, button: "right", clickCount: 1 }); };
+    await right();
+    const text = await popupOpen("Open link in new tab");
+    if (/new window|Inspect/i.test(text)) throw new Error(text);
+    await pick("Open link in new tab"); await popupGone();
+    await until("link opened", async () => (await state()).tabs.length === n + 1);
+    await send("close_tab", { id: (await state()).tabs.find(t => !s.tabs.some(o => o.id === t.id)).id });
+    await send("shortcut", { name: "focus_mode" }); await until("focused", async () => (await state()).focus);
+    await send("select_tab", { id: s.active });
+    await right(); same((await popupOpen("Copy link")).includes("Open link"), false, "opening in focus mode");
+    await popupKey("Escape", 27); await popupGone();
+    await click("#menu"); same(/New tab|New window|Search tabs/.test(await popupOpen("Leave focus mode")), false, "opening in the menu");
+    await pick("Leave focus mode"); await until("left", async () => !(await state()).focus);
+  });
+  await test("a question waits, and only a clear yes means yes", async () => {
+    await go(base + "/", "Home");
+    send("clear_data"); await popupOpen("signed out"); await sleep(500);
+    same(await run(await popup(), "document.activeElement.textContent"), "Cancel", "chosen first");
+    await popupKey("Escape", 27); await popupGone();
+    await menuAt(); await pick("History"); await until("history", async () => (await state()).view === "history");
+    const rows = () => ui().then(u => run(u, "document.querySelectorAll('#list .row').length"));
+    const had = await until("rows", rows);
+    clickText("Clear history"); await popupOpen("undone"); await sleep(500); await pick("Cancel"); await popupGone();
+    same(await rows(), had, "kept");
+    clickText("Clear history"); await popupOpen("undone"); await sleep(500); await pick("Clear history"); await popupGone();
+    await until("cleared", async () => await rows() === 0);
+    await send("close_view");
+  });
+  await test("typing offers open tabs, favorites and visited pages", async () => {
+    await go(base + "/evil-title", '<img src=x onerror="document.title=\'HACKED\'">');
+    await go(base + "/second", "Second");
+    await send("shortcut", { name: "new_tab" });
+    await until("new tab", async () => (await state()).view === "start");
+    const n = (await state()).tabs.length;
+    await type("#address", "secon");
+    const text = await popupOpen("Second");
+    if (!text.includes("Search Google") || !text.includes("Switch to tab")) throw new Error(text);
+    await until("fills", async () => run(await ui(), "offered.fills.length > 1"));
+    await uiKey("#address", "ArrowDown");
+    same(await run(await ui(), "$('address').value"), base + "/second", "filled in");
+    await until("marked", async () => run(await popup(), "[...document.querySelectorAll('.row')].findIndex(r => r.classList.contains('marked')) === 1"));
+    await uiKey("#address", "Enter"); await popupGone();
+    await until("switched", async () => { const s = await state(); return s.tabs.length === n && s.tabs.find(t => t.id === s.active).title === "Second"; });
+    await type("#address", "onerror"); await popupOpen("<img");
+    same(await run(await popup(), "[!!document.querySelector('img[src=x]'), document.title]"), [false, "Dust menu"], "title as text");
+    await uiKey("#address", "Escape"); await popupGone();
+    await type("#address", "zzz"); await popupOpen("zzz"); await type("#address", ""); await popupGone();
+  });
+  await test("private windows offer no visited pages", async () => {
+    const old = (await uis()).map(t => t.id);
+    await send("shortcut", { name: "private_window" });
+    const added = await until("private window", async () => (await uis()).find(t => !old.includes(t.id)));
+    await until("ready", async () => run(added, "!!state?.private"));
+    front = (await uis()).findIndex(t => t.id === added.id);
+    await type("#address", "second");
+    const text = await popupOpen("second"); await popupKey("Escape", 27); await popupGone();
+    await send("shortcut", { name: "close_window" }); front = 0;
+    await until("closed", async () => (await uis()).length === old.length);
+    same(text.includes(base), false, "visited page or open tab shown");
+  });
+  await test("tab search finds a tab and goes to it", async () => {
+    await send("shortcut", { name: "search_tabs" });
+    await popupOpen("This tab");
+    const wanted = (await state()).tabs.find(t => t.id !== undefined && t.title === "New tab");
+    await run(await popup(), `(b => { b.value = "new"; b.dispatchEvent(new Event("input")); })(document.querySelector("input"))`);
+    same(await run(await popup(), "document.querySelectorAll('.row').length"), (await state()).tabs.filter(t => /new/i.test(t.title)).length, "found");
+    await popupKey("Enter", 13); await popupGone();
+    await until("there", async () => (await state()).active === wanted.id);
+    await send("close_tab", { id: wanted.id });
+  });
+  await test("the reader view shows an article as plain text", async () => {
+    await go(base + "/", "Home"); same((await state()).readable, false, "offered for a short page");
+    await go(base + "/article", "Story");
+    await until("offered", async () => (await state()).readable);
+    await click("#reader"); await until("reader", async () => (await state()).view === "reader");
+    const text = await until("text", async () => run(await ui(), "document.getElementById('article').innerText"));
+    if (/Menu words|Footer words/.test(text) || !/First part[^]*Fourth part[^]*<b>Later<\/b>[^]*Someone said it[^]*let x = 1/.test(text) || !text.includes("A. Writer")) throw new Error(text);
+    same((await state()).address, base + "/article", "address");
+    await send("shortcut", { name: "reader" }); await until("left", async () => (await state()).view === "web");
+    await send("shortcut", { name: "reader" }); await until("again", async () => (await state()).view === "reader");
+    await go(base + "/second", "Second");
+  });
+  part = 2;
   await test("every shortcut is listed under F1", async () => {
     await send("shortcut", { name: "help" });
     await until("list", async () => run(await ui(), `document.querySelectorAll(".keys dt").length > 35`));
@@ -695,6 +858,24 @@ if (withKeys) {
     await until("tabs", async () => (await state()).tabs.length === before.length);
     same((await state()).dark, true, "theme kept");
     same((await state()).tabs[0].pinned, true, "pinned after");
+  });
+  part = 3;
+  if (!wantedPart || wantedPart === part) {
+    await stop();
+    process.env.BROWSER_TEST_SLEEP_MS = "1500";
+    await launch();
+  }
+  await test("unused tabs sleep, pinned ones do not, and they wake when opened", async () => {
+    await go(base + "/busy", "Busy"); const busy = (await state()).active;
+    await send("shortcut", { name: "new_tab" }); await go(base + "/box", "Box"); const box = (await state()).active;
+    await send("tab_menu", { id: box, x: 20, y: 20 }); await popupOpen("Pin"); await pick("Pin");
+    await send("shortcut", { name: "new_tab" });
+    const tab = async id => (await state()).tabs.find(t => t.id === id);
+    await until("asleep", async () => (await tab(busy)).asleep, 12000);
+    await sleep(800); same((await tab(box)).asleep, false, "pinned");
+    await send("select_tab", { id: busy }); await until("awake", async () => !(await tab(busy)).asleep);
+    const n = await until("running", async () => run(await site("/busy"), "n")); await sleep(300);
+    same(await run(await site("/busy"), "n") > n, true, "carries on");
   });
 }
 } catch (e) { failed++; console.log(e.message); } finally {
