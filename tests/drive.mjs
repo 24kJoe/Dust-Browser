@@ -55,7 +55,7 @@ async function launch() {
   mine.on("exit", code => { if (!mine.stopping) console.log(`      BROWSER EXITED with code ${code}`); });
   await until("window ready", async () => (await uis()).length === 1 && await run(await ui(), "!!state && state.type === \"state\""), 15000);
 }
-const targets = async () => { try { return (await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()).filter(t => t.type === "page"); } catch { return []; } };
+const targets = async () => { try { return (await (await fetch(`http://127.0.0.1:${debugPort}/json`, { signal: AbortSignal.timeout(3000) })).json()).filter(t => t.type === "page"); } catch { return []; } };
 const uis = async () => (await targets()).filter(t => t.url === "https://browser-ui.invalid/");
 const popup = async () => (await targets()).find(t => t.url === "https://browser-ui.invalid/menu"); // menus, suggestions and questions
 const popupText = async () => run(await popup(), `document.getElementById("root").innerText`);
@@ -74,7 +74,7 @@ async function cdp(target, method, params = {}) {
     s = { ws, waiting: new Map() };
     ws.onmessage = m => { const d = JSON.parse(m.data); s.waiting.get(d.id)?.(d); s.waiting.delete(d.id); };
     ws.onclose = () => { sockets.delete(target.id); s.waiting.forEach(f => f({ error: "closed" })); };
-    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = no; });
+    await new Promise((ok, no) => { ws.onopen = ok; ws.onerror = () => no(new Error("no connection to the page")); setTimeout(() => no(new Error("the page did not answer")), 5000); });
     sockets.set(target.id, s);
   }
   const id = nextId++;
@@ -242,7 +242,7 @@ if (withKeys) {
   await key("Ctrl+N and Ctrl+Shift+N open windows, Ctrl+Shift+W closes them", async () => {
     for (const k of ["^n", "^+n"]) { await keys(k); await until("window", async () => (await uis()).length === 2 && (await Promise.all((await uis()).map(u => run(u, "!!state")))).every(Boolean)); await sleep(700); await keys("^+w"); await until("closed", async () => (await uis()).length === 1); await sleep(300); }
   });
-  await key("Ctrl+P opens print", async () => { await keys("^p"); await until("print", async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()).some(t => /print/.test(t.url))); await keys("{ESC}"); await sleep(500); });
+  await key("Ctrl+P opens print", async () => { await keys("^p"); await until("print", async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json`, { signal: AbortSignal.timeout(3000) })).json()).some(t => /print/.test(t.url))); await keys("{ESC}"); await sleep(500); });
   await key("the keyboard comes back to the page after minimizing", async () => {
     await go(base + "/box", "Box"); await keys("^l"); await inAddress(); await keys("{ESC}"); await inPage("/box");
     await ask("minimize"); await raise(); await inPage("/box");
