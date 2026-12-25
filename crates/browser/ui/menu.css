@@ -14,7 +14,7 @@ body { display: block; background: var(--bar); }
 .group + .group, .group + .bottom, .zoom + .group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
 .item { display: grid; grid-template-columns: 18px 1fr auto; align-items: center; gap: 12px; width: 100%; min-width: 252px; max-width: 420px; height: 34px; padding: 0 10px; border-radius: var(--small); text-align: start; }
 .item:focus-visible, .row:focus-visible { outline: 0; background: var(--hover); }
-.item .icon { font-size: 15px; color: var(--muted); text-align: center; }
+.item .icon { font-size: 16px; color: var(--muted); text-align: center; }
 .item span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .item kbd { padding: 0; min-width: 0; background: transparent; color: var(--muted); }
 .top, .bottom { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 6px; }
@@ -44,6 +44,11 @@ body { display: block; background: var(--bar); }
 .tabs { width: 440px; }
 .tabs input { width: 100%; height: 36px; margin-bottom: 6px; border-radius: 8px; }
 .tabs p { margin: 10px 12px; }
+.peek { width: 320px; }
+.kept { display: flex; align-items: center; gap: 9px; }
+.kept span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kept i, .row .pic i { width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+.row.inner { padding-inline-start: 34px; }
 .question { width: 400px; padding: 16px 16px 12px; }
 .question p { margin: 0 0 18px; color: var(--text); font-size: 14px; white-space: pre-line; }
 .question .actions { justify-content: flex-end; }
@@ -153,7 +158,7 @@ body { display: block; background: var(--bar); }
 .sitemenu .actions, .focuscard .actions { justify-content: flex-end; padding: 0 6px 6px; }
 .focuscard .actions { padding: 12px 0 0; }
 .verdict { margin: 0 0 6px; padding: 14px; border-radius: 10px; background: var(--field); color: var(--field-text); --muted: var(--field-muted); --ink: var(--field-ink); --danger: var(--field-danger); }
-.verdict .icon { margin-inline-end: 10px; font-size: 16px; color: var(--ink); vertical-align: -2px; }
+.verdict .icon { margin-inline-end: 10px; font-size: 16px; color: var(--ink); }
 .verdict.insecure .icon, .verdict.insecure b { color: var(--danger); }
 .verdict p { margin: 8px 0 0; }
 .sitemenu dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 12px 10px; font-size: 12px; user-select: text; }
@@ -182,7 +187,7 @@ body { display: block; background: var(--bar); }
 
 /* The menu of a page: what is used most as round buttons, then only what fits the place that was clicked. */
 .strip { display: flex; justify-content: space-between; gap: 4px; margin: 2px 2px 6px; padding: 5px; border-radius: 22px; background: var(--field); }
-#root .round { width: 34px; height: 34px; padding: 0; border-radius: 50%; font: 14px var(--icons, "Segoe Fluent Icons", "Segoe MDL2 Assets"); color: var(--field-ink); background: transparent; }
+#root .round { width: 34px; height: 34px; padding: 0; border-radius: 50%; font: 14px var(--icons, "Dust Icons", "Segoe Fluent Icons", "Segoe MDL2 Assets"); color: var(--field-ink); background: transparent; }
 #root .round:hover:enabled, #root .round:focus-visible { background: var(--accent); color: var(--on-accent); outline: 0; }
 .round:disabled { opacity: .35; }
 #root.page { padding: 7px; }
@@ -192,3 +197,35 @@ body { display: block; background: var(--bar); }
 .code canvas { border-radius: 12px; }
 .code b { max-width: 100%; margin-top: 6px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .code p { margin: 0 0 8px; color: var(--muted); }
+
+/* Downloads: a small list below its button. */
+.files { width: 380px; }
+.files .head { gap: 2px; padding: 4px 4px 8px 12px; }
+[dir=rtl] .files .head { padding: 4px 12px 8px 4px; }
+.files .head b { flex: 1; }
+#root .files button.icon { background: transparent; }
+#root .files button.icon:hover { background: var(--hover); }
+.files .icon { width: 34px; height: 34px; font-size: 16px; color: var(--muted); }
+.files button.icon:hover { color: var(--text); }
+.files .list > p { margin: 8px 12px 14px; color: var(--muted); }
+.download { position: relative; display: flex; align-items: center; gap: 2px; min-height: 62px; padding-inline-end: 6px; border-radius: var(--r); }
+.download:hover { background: var(--hover); }
+#root .download .file-open { background: transparent; opacity: 1; }
+.download .file-open { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; height: 62px; padding: 0 10px; background: transparent; text-align: start; opacity: 1; }
+.download .type { display: grid; flex: none; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: color-mix(in srgb, var(--c) 20%, transparent); color: color-mix(in srgb, var(--c) 72%, var(--text)); font-size: 18px; }
+.download .words { display: grid; gap: 3px; min-width: 0; }
+.download .name, .download .far { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.download .name { font-weight: 600; }
+.download .far { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.download.bad .far { color: var(--danger); }
+.download .does { display: flex; flex: none; gap: 4px; }
+.download .word { height: 30px; padding: 0 12px; background: var(--field); color: var(--field-text); }
+.download .word.primary { background: var(--accent); color: var(--on-accent); }
+.download .line { position: absolute; bottom: 3px; inset-inline: 60px 12px; height: 3px; overflow: hidden; border-radius: 2px; background: var(--line); }
+.download .line::after { content: ""; display: block; height: 100%; border-radius: 2px; background: var(--ink); transform: scaleX(var(--far)); transform-origin: left; transition: transform .25s linear; }
+[dir=rtl] .download .line::after { transform-origin: right; }
+.download.paused .line::after { background: var(--muted); }
+.download .line.unsure::after { width: 35%; animation: unsure 1.4s ease-in-out infinite alternate; }
+@keyframes unsure { from { translate: 0; } to { translate: 186%; } }
+[dir=rtl] .download .line.unsure::after { animation-direction: alternate-reverse; translate: 0; }
+@media (prefers-reduced-motion: reduce) { .download .line::after { transition: none; } .download .line.unsure::after { width: 100%; animation: none; opacity: .5; } }

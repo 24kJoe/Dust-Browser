@@ -1,0 +1,19 @@
+[package]
+name = "setup"
+version = "0.9.0"
+edition = "2024"
+
+[[bin]]
+name = "dust-setup"
+path = "src/main.rs"
+
+[dependencies]
+browser-core = { path = "../browser-core" }
+loader = { path = "../loader" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+webview2-com = "0.39.1"
+windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Globalization", "Win32_Graphics_Dwm", "Win32_Graphics_Gdi", "Win32_Storage_Compression", "Win32_Storage_FileSystem", "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Registry", "Win32_System_Threading", "Win32_UI_HiDpi", "Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
+
+[build-dependencies]
+winresource = "0.1.34"

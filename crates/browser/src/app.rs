@@ -3,8 +3,11 @@
 mod features;
 mod gate;
 mod keeper;
+mod kept;
+mod others;
 mod page_menu;
 mod main_menu;
+mod notices;
 mod prefs;
 mod search;
 mod site;
@@ -28,6 +31,7 @@ use browser_core::{
     look::{BUTTONS, Look, SWATCHES},
     profiles::Profiles,
     reader::Article,
+    saved_groups::SavedGroups,
     site_rules::SiteRules,
     stores::*,
     extension::power,
@@ -36,7 +40,7 @@ use browser_core::{
     words::{self, Language, tr},
 };
 use serde_json::json;
-use std::{collections::HashSet, path::PathBuf, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::{HashMap, HashSet}, path::PathBuf, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::{Foundation::{HWND, POINT, RECT}, UI::WindowsAndMessaging::*};
 use windows::core::{HSTRING, Result};
@@ -72,6 +76,7 @@ pub struct Data {
     sites: SitesStore,
     sessions: SessionStore,
     session: Session,
+    groups: SavedGroups,
     placement: Option<window::Placement>,
 }
 
@@ -93,6 +98,7 @@ impl Data {
             icons: IconStore::open(dir)?,
             sites: SitesStore::open(dir)?,
             session: sessions.load()?,
+            groups: SavedGroups::open(dir)?,
             sessions,
             placement: json_file::load(&dir.join("window.json"))?,
             dir: dir.to_owned(),
@@ -134,6 +140,8 @@ struct Window {
     only: Option<TabId>,
     /// What the focus is for, how long it lasts and what waits until it is over. There as long as `only` is.
     work: Option<browser_core::focus::Session>,
+    /// Another profile's window stands in its place, so this one is not shown.
+    aside: bool,
     last_state: String,
     last_layout: Option<(RECT, RECT, TabId, bool, Option<RECT>)>,
     /// Where the developer tools are, with their edge and the line above them.
@@ -144,6 +152,16 @@ impl Window {
     fn tab(&mut self) -> Option<&mut Tab> {
         let active = self.active;
         self.tabs.iter_mut().find(|t| t.id == active)
+    }
+
+    /// Whether this tab is in a group that was put away.
+    fn is_away(&self, tab: &Tab) -> bool {
+        tab.group.is_some_and(|g| self.groups.iter().any(|(id, group)| *id == g && group.away))
+    }
+
+    /// How many tabs the row has. The ones that were put away come after them.
+    fn in_row(&self) -> usize {
+        self.tabs.iter().filter(|t| !self.is_away(t)).count()
     }
 
     fn send(&self, message: &serde_json::Value) {
@@ -187,6 +205,12 @@ impl Window {
 }
 
 pub struct App {
+    /// The window that waits for another profile to take its place.
+    leaving: Option<others::Leaving>,
+    /// What this Dust was started with: the window whose place it takes, and a page to open.
+    arriving: Option<Arrival>,
+    /// How often in a row nothing of any profile was to be seen.
+    unseen: u32,
     /// The window being moved by its only tab.
     carried: Option<WindowId>,
     /// The window that shows where the carried tab would go.
@@ -212,10 +236,14 @@ pub struct App {
     typing: search::Typing,
     sessions: SessionStore,
     saved_session: Session,
+    saved_groups: SavedGroups,
     closed: ClosedTabs,
     windows: Vec<Window>,
     next_id: usize,
     downloads: Vec<Download>,
+    notices: notices::Notices,
+    /// What the list of downloads last showed.
+    shown_files: String,
     /// Closed tabs kept alive, blank and hidden, until their downloads finish.
     finishing: Vec<(WindowId, TabId, ICoreWebView2Controller)>,
     helper: features::Helper,
@@ -241,11 +269,15 @@ pub struct App {
 }
 
 impl App {
-    pub fn new(data: Data) -> webview2_com::Result<Self> {
+    pub fn new(data: Data, arriving: Option<Arrival>) -> webview2_com::Result<Self> {
         let environment = engine::create_environment(&data.dir)?;
         engine::ask_where(data.settings.ask_download());
         words::set(data.settings.language().unwrap_or_else(window::ui_language));
+        window::set_root(crate::number_of(&data.root));
         let mut app = Self {
+            leaving: None,
+            arriving,
+            unseen: 0,
             carried: None,
             offering: None,
             popup: Popup::new(&environment)?,
@@ -265,6 +297,7 @@ impl App {
             sites: data.sites,
             typing: search::Typing::default(),
             saved_session: data.session,
+            saved_groups: data.groups,
             sessions: data.sessions,
             tools: Place::load(&data.dir),
             tools_for: None,
@@ -284,6 +317,8 @@ impl App {
             windows: Vec::new(),
             next_id: 1,
             downloads: Vec::new(),
+            notices: Default::default(),
+            shown_files: String::new(),
             finishing: Vec::new(),
             windows_dark: window::windows_is_dark(),
             started: Instant::now(),
@@ -312,6 +347,7 @@ impl App {
         // A second window starts empty and takes its own place.
         let first = !private && !self.windows.iter().any(|w| !w.private);
         let hwnd = window::create(id, self.dark(private), &self.colors(private)["strip"], self.placement.filter(|_| first))?;
+        let taken = self.arriving.as_ref().filter(|_| first).and_then(|a| window::copy_place(hwnd, a.from));
         let policy = HttpsPolicy::default();
         let mut urls: Vec<(Url, Option<usize>)> = Vec::new();
         let mut groups = Vec::new();
@@ -336,8 +372,8 @@ impl App {
         let active = tabs[selected.min(tabs.len() - 1)].id;
         self.windows.push(Window {
             id, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: 0, panel: None, panel_width: 0, groups, tabs, active, policy, focus: None,
-            maximize: first && self.placement.is_some_and(|p| p.maximized),
-            bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false, only: None, work: None, last_state: String::new(),
+            maximize: taken.unwrap_or(first && self.placement.is_some_and(|p| p.maximized)),
+            bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false, only: None, work: None, aside: false, last_state: String::new(),
             last_layout: None, tools: None,
         });
         engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result)))
@@ -347,7 +383,7 @@ impl App {
     fn tear_tab(&mut self, window: WindowId, id: TabId, x: i32, y: i32) -> Result<()> {
         let Some(w) = self.window(window).filter(|w| w.tabs.iter().any(|t| t.id == id)) else { return Ok(()) };
         let (old, private) = (w.hwnd, w.private);
-        if w.tabs.len() == 1 || w.only.is_some() {
+        if w.in_row() == 1 || w.only.is_some() {
             self.carried = w.only.is_none().then_some(window);
             window::drag(old, x, y);
             return Ok(());
@@ -358,7 +394,7 @@ impl App {
         let window_like_it = Window {
             id: new, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: w.chrome_height, panel: None, panel_width: 0, groups: Vec::new(), tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
             focus: None, maximize: false, bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false,
-            only: None, work: None, last_state: String::new(), last_layout: None, tools: None,
+            only: None, work: None, aside: false, last_state: String::new(), last_layout: None, tools: None,
         };
         self.windows.push(window_like_it);
         self.hand_over(id, new);
@@ -378,7 +414,7 @@ impl App {
         let Some(at) = w.tabs.iter().position(|t| t.id == id) else { return };
         let mut tab = w.tabs.remove(at);
         w.last_layout = None;
-        let next = w.tabs.get(at.min(w.tabs.len().saturating_sub(1))).map(|t| t.id);
+        let next = w.tabs.get(at.min(w.in_row().saturating_sub(1))).map(|t| t.id);
         if let (true, Some(next)) = (was_active, next) {
             self.select(from, next);
             // The keyboard goes with the tab.
@@ -428,7 +464,7 @@ impl App {
 
     /// The window whose tabs a carried window is over, if it can join them, and how far along the row.
     fn row_under(&self, id: WindowId, mouse: POINT) -> Option<(WindowId, i32)> {
-        let carried = self.windows.iter().find(|w| w.id == id && w.tabs.len() == 1)?;
+        let carried = self.windows.iter().find(|w| w.id == id && w.in_row() == 1)?;
         let (behind, x) = window::tabs_behind(carried.hwnd, mouse)?;
         let target = self.windows.iter().find(|w| w.hwnd == behind && w.private == carried.private && w.ready && w.fullscreen.is_none() && w.only.is_none())?;
         Some((target.id, x))
@@ -475,14 +511,18 @@ impl App {
                 }
                 None => self.report(|app| app.open_window(true)),
             },
-            Event::SecondLaunch { private: false } => match self.windows.iter().find(|w| !w.private) {
-                Some(w) => window::bring_forward(w.hwnd),
+            Event::SecondLaunch { private: false } => match self.windows.iter().filter(|w| !w.private).min_by_key(|w| w.aside).map(|w| w.id) {
+                Some(id) => self.come_back(id),
                 None => self.report(|app| app.open_window(false)),
             },
             Event::ThemeChanged => {
                 self.windows_dark = window::windows_is_dark();
                 self.apply_theme();
             }
+            Event::Notified { tab, id, text } => self.notified(tab, id, text),
+            Event::NoticeGone(id) => self.notice_gone(id),
+            Event::NoticesReady(result) => self.notices_ready(result),
+            Event::Notice(command) => self.notice_said(command),
             Event::PopupReady(result) => {
                 let environment = self.environment.clone();
                 self.popup.view_ready(&environment, result);
@@ -490,7 +530,17 @@ impl App {
             Event::Popup(command) => self.popup(command),
             Event::PageMenu { tab, request, items, under, x, y } => self.page_menu(tab, request, &items, under, x, y),
             Event::Article { tab, article, show } => self.article(tab, article, show),
-            Event::Nap => self.nap(),
+            Event::Nap => {
+                self.nap();
+                self.notices_later();
+                self.rest_notices();
+                self.look_around();
+            }
+            Event::Arrival(arrival) => self.arrive(arrival),
+            Event::Taken { window, stays } => self.taken(window, stays),
+            Event::OthersGone => self.others_gone(),
+            Event::Copied => self.copied(),
+            Event::ComeBack(id) => self.come_back(id),
             Event::MenuTick => return self.popup.look(),
             Event::Slept(tab) => {
                 if let Some(t) = self.find_tab(tab).filter(|t| t.hidden.is_some()) {
@@ -768,6 +818,7 @@ impl App {
                 self.shield_at = at.or(self.shield_at);
                 if let Some(shield) = shield {
                     crate::guard::arm(shield);
+                    self.films_changed();
                 }
             }
             Event::Distant(Distant::Guessed { prefix, text, words }) => self.guessed(&prefix, text, words),
@@ -973,7 +1024,7 @@ impl App {
         w.active = tab;
         // A tab that is opened cannot stay folded away.
         let group = w.tabs.iter().find(|t| t.id == tab).and_then(|t| t.group);
-        w.groups.iter_mut().filter(|(id, _)| Some(*id) == group).for_each(|(_, g)| g.folded = false);
+        w.groups.iter_mut().filter(|(id, _)| Some(*id) == group).for_each(|(_, g)| (g.folded, g.away) = (false, false));
         self.wake(window, tab);
         let Some(w) = self.window(window) else { return };
         let Some(t) = w.tab() else { return };
@@ -1074,7 +1125,7 @@ impl App {
             TabAction::Close => self.close_tab(tab),
             TabAction::CloseOthers | TabAction::CloseRight => {
                 let from = if action == TabAction::CloseRight { at + 1 } else { 0 };
-                let closing: Vec<TabId> = w.tabs[from..].iter().filter(|t| t.id != tab && !t.pinned).map(|t| t.id).collect();
+                let closing: Vec<TabId> = w.tabs[from..].iter().filter(|t| t.id != tab && !t.pinned && !w.is_away(t)).map(|t| t.id).collect();
                 if closing.contains(&w.active) {
                     self.select(window, tab);
                 }
@@ -1086,9 +1137,9 @@ impl App {
     }
 
     fn tab_menu(&mut self, tab: TabId, x: i32, y: i32) {
-        let Some(w) = self.window_of(tab) else { return };
+        let Some(w) = self.windows.iter().find(|w| w.tabs.iter().any(|t| t.id == tab)) else { return };
         let Some(at) = w.tabs.iter().position(|t| t.id == tab) else { return };
-        let (t, focused, others) = (&w.tabs[at], w.only.is_some(), w.tabs.iter().any(|t| t.id != tab && !t.pinned));
+        let (t, focused, others) = (&w.tabs[at], w.only.is_some(), w.tabs.iter().any(|t| t.id != tab && !t.pinned && !w.is_away(t)));
         let mut groups = Vec::new();
         if !focused {
             groups.push(vec![line(1, "add", "New tab\tCtrl+T"), line(3, "duplicate", "Duplicate")]);
@@ -1109,16 +1160,24 @@ impl App {
                 let _ = id;
                 group.push(named(100 + i, "", &say!("Add to {0}", if g.name.is_empty() { tr("Group") } else { g.name.clone() })));
             }
+            if !w.private {
+                let closed = self.saved_groups.all().iter().filter(|g| !w.groups.iter().any(|(_, open)| open.saved == Some(g.id)));
+                group.extend(closed.take(12).map(|g| named(10_000 + g.id, "", &say!("Add to {0}", if g.name.is_empty() { tr("Group") } else { g.name.clone() }))));
+            }
             if t.group.is_some() {
                 group.push(line(12, "ungroup", "Remove from group"));
             }
             groups.push(group);
         }
+        if !focused && !w.private && !self.is_guest() && t.page().is_some() && self.profiles.list.len() > 1 {
+            groups.push(self.profiles.list.iter().enumerate().filter(|(_, p)| p.id != self.person).take(8)
+                .map(|(i, p)| json!({ "id": 20_000 + i, "face": [p.name, p.color], "label": say!("Move to {0}", p.name) })).collect());
+        }
         let mut closing = vec![line(6, "close", "Close\tCtrl+W")];
         if !focused && others {
             closing.push(line(7, "", "Close other tabs"));
         }
-        if !focused && w.tabs[at + 1..].iter().any(|t| !t.pinned) {
+        if !focused && w.tabs[at + 1..].iter().any(|t| !t.pinned && !w.is_away(t)) {
             closing.push(line(8, "", "Close tabs to the right"));
         }
         if !focused && !w.private {
@@ -1146,6 +1205,13 @@ impl App {
             }
             11 => return self.new_group(window, tab, anchor),
             12 => return self.set_group(tab, None),
+            20_000.. => {
+                if let Some(person) = self.profiles.list.get(id - 20_000).map(|p| p.id.clone()) {
+                    self.switch_profile(window, &person, Some(tab));
+                }
+                return;
+            }
+            10_000.. => return self.take_tab(id - 10_000, tab),
             100.. => {
                 let group = self.window(window).and_then(|w| w.groups.get(id - 100)).map(|(id, _)| *id);
                 if group.is_some() {
@@ -1186,7 +1252,7 @@ impl App {
     fn close_tab(&mut self, id: TabId) {
         let Some(w) = self.window_of(id) else { return };
         let (window, hwnd) = (w.id, w.hwnd);
-        if w.tabs.len() == 1 {
+        if w.in_row() == 1 && w.tabs.iter().any(|t| t.id == id && !w.is_away(t)) {
             return self.close_window(window);
         }
         let ends_focus = w.only == Some(id);
@@ -1203,7 +1269,7 @@ impl App {
         let private = w.private;
         let Some(at) = w.tabs.iter().position(|t| t.id == id) else { return };
         let mut tab = w.tabs.remove(at);
-        let next = w.tabs[at.min(w.tabs.len() - 1)].id;
+        let next = w.tabs[at.min(w.in_row().max(1) - 1)].id;
         let was_active = w.active == id;
         tab.set_upgrade(None);
         crate::guard::forget(id);
@@ -1279,6 +1345,7 @@ impl App {
             });
             let _ = DestroyWindow(hwnd);
         }
+        self.tell_others_gone();
     }
 
     fn close_find(w: &mut Window) {
@@ -1349,7 +1416,7 @@ impl App {
             return;
         }
         let Some(w) = self.window(id) else { return };
-        let ids: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
+        let ids: Vec<TabId> = w.tabs.iter().filter(|t| !w.is_away(t)).map(|t| t.id).collect();
         let at = ids.iter().position(|t| *t == w.active).unwrap_or(0);
         // These need the toolbar, which full screen hides.
         if matches!(shortcut, Shortcut::NewTab | Shortcut::FocusAddress | Shortcut::Search | Shortcut::Find) {
@@ -1365,7 +1432,7 @@ impl App {
             }
             Shortcut::NextTab | Shortcut::PreviousTab => {
                 // Past the tabs that are folded away.
-                let hidden = |id: &TabId| w.tabs.iter().any(|t| t.id == *id && w.groups.iter().any(|(g, group)| t.group == Some(*g) && group.folded));
+                let hidden = |id: &TabId| w.tabs.iter().any(|t| t.id == *id && w.groups.iter().any(|(g, group)| t.group == Some(*g) && group.hidden()));
                 let step = if shortcut == Shortcut::NextTab { 1 } else { ids.len() - 1 };
                 let next = (1..=ids.len()).map(|n| ids[(at + n * step) % ids.len()]).find(|id| !hidden(id));
                 if let Some(next) = next {
@@ -1455,6 +1522,17 @@ impl App {
             Shortcut::History => self.show(id, View::History),
             Shortcut::Downloads => self.show(id, View::Downloads),
             Shortcut::PrivateWindow => self.report(|app| app.open_window(true)),
+            Shortcut::NextProfile | Shortcut::Profile(_) => {
+                self.reload_profiles();
+                let list = &self.profiles.list;
+                let at = match shortcut {
+                    Shortcut::Profile(n) => n,
+                    _ => list.iter().position(|p| p.id == self.person).map_or(0, |at| (at + 1) % list.len()),
+                };
+                if let Some(person) = list.get(at).map(|p| p.id.clone()) {
+                    self.switch_profile(id, &person, None);
+                }
+            }
             Shortcut::ZoomIn => self.zoom(id, 1.1),
             Shortcut::ZoomOut => self.zoom(id, 1.0 / 1.1),
             Shortcut::ZoomReset => self.zoom(id, 0.0),
@@ -1486,6 +1564,7 @@ impl App {
             PopupCommand::Close => {
                 self.popup.close();
             }
+            PopupCommand::File { turn, id, act } => self.file_pressed(turn, id, &act),
             PopupCommand::Crashed => self.popup.start_again(),
             PopupCommand::Edit { turn, name, color } => self.edited(turn, name, color),
             PopupCommand::Focus { turn, goal, minutes, stay, hush } => {
@@ -1518,10 +1597,20 @@ impl App {
                     }
                 }
                 match open.kind {
+                    // Its buttons say themselves what they do.
+                    Kind::Files { .. } => {}
                     Kind::Main(links) => self.menu_chosen(open.window, id, &links, open.anchor),
                     Kind::Tab(tab) => self.tab_menu_chosen(open.window, tab, id, open.anchor),
                     Kind::Group(group) => self.group_menu_chosen(open.window, group, id),
+                    Kind::Kept(group) => self.kept_menu_chosen(open.window, group, id),
+                    Kind::Peek(picks) | Kind::Groups(picks) => self.kept_chosen(open.window, &picks, id),
                     Kind::Bookmark(url) => self.favorite_menu_chosen(open.window, url, id),
+                    Kind::More(names) => {
+                        if let (Some(w), Some(name)) = (self.window(open.window), names.get(id)) {
+                            w.send(&json!({ "type": "press", "name": name }));
+                        }
+                    }
+                    Kind::Other(person) => self.person_menu_chosen(open.window, &person, id),
                     Kind::Person => self.menu_chosen(open.window, id, &[], open.anchor),
                     Kind::Page(menu) => self.page_menu_chosen(open.window, *menu, id),
                     Kind::Code(url) => self.copy_link(open.window, Some(url)),
@@ -1594,8 +1683,10 @@ impl App {
             return;
         }
         let after = window::test_setting("BROWSER_TEST_SLEEP_MS").map_or(Duration::from_secs(u64::from(self.settings.sleep_after()) * 60), Duration::from_millis);
+        // A page that sleeps cannot tell anything.
+        let awake = self.waiting_for_news();
         for t in self.windows.iter().flat_map(|w| &w.tabs) {
-            if !t.asleep && !t.pinned && !t.playing && !t.loading && t.hidden.is_some_and(|since| since.elapsed() >= after)
+            if !awake.contains(&t.id) && !t.asleep && !t.pinned && !t.playing && !t.loading && t.hidden.is_some_and(|since| since.elapsed() >= after)
                 && !self.downloads.iter().any(|d| d.tab == t.id && d.active())
                 && let Some(core) = &t.core
             {
@@ -1650,8 +1741,16 @@ impl App {
                 self.window(id).into_iter().for_each(|w| w.send(&crate::shortcuts::describe()));
                 self.send_extension_pictures();
                 if !again {
-                    window::show(hwnd, maximize);
+                    let arrival = if self.windows.iter().any(|w| w.id == id && !w.private) { self.arriving.take() } else { None };
+                    match &arrival {
+                        Some(a) => window::show_instead(hwnd, maximize, a.from),
+                        None => window::show(hwnd, maximize),
+                    }
                     self.select(id, active);
+                    if let Some(a) = arrival {
+                        self.open_arrived(id, a.url);
+                        window::say_taken(a.from, false);
+                    }
                 }
             }
             Command::ChromeHeight { height, panel } => {
@@ -1684,6 +1783,14 @@ impl App {
             }
             Command::RenameFavorite { url, title } => self.rename_favorite(&url, &title),
             Command::FavoriteMenu { url, x, y } => self.favorite_menu(id, url, x, y + window::top_strip(hwnd)),
+            Command::KeptPress { group } => self.press_group(id, group),
+            Command::KeptPeek { group, x, y } => self.peek_group(id, group, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start }),
+            Command::KeptPeekEnd => self.popup.peek_over(),
+            Command::KeptList { x, y } => if !self.popup.just_left() {
+                self.list_groups(id, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start });
+            },
+            Command::KeptMenu { group, x, y } => self.kept_menu(id, group, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start }),
+            Command::KeptTake { group, id: tab } => self.take_tab(group, tab),
             Command::FoldGroup { group } => self.fold_group(id, group),
             Command::GroupMenu { group, x, y } => self.group_menu(id, group, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start }),
             Command::Media => self.ask_media(id),
@@ -1791,6 +1898,16 @@ impl App {
             Command::ProfileAdd { name, color, open } => self.add_profile(id, &name, &color, open),
             Command::ProfileEdit { id: person, name, color } => self.edit_profile(&person, &name, &color),
             Command::ProfileOpen { id: person } => self.open_profile(id, &person),
+            Command::ProfileSwitch { id: person } => self.switch_profile(id, &person, None),
+            Command::NoticeTry => self.try_notice(),
+            Command::FilesMenu { x, y, asked } => self.files_menu(id, Anchor { x, y: y + window::top_strip(hwnd), side: Side::End }, asked),
+            Command::MoreMenu { names, labels, x, y } => {
+                if !self.popup.just_left() {
+                    let lines: Vec<_> = names.iter().zip(&labels).enumerate().map(|(i, (name, label))| json!({ "id": i, "icon": button_icon(name), "label": label })).collect();
+                    self.open_popup(id, Anchor { x, y: y + window::top_strip(hwnd), side: Side::End }, Kind::More(names), json!({ "type": "menu", "groups": [lines] }));
+                }
+            }
+            Command::PersonMenu { id: person, x, y } => self.person_menu(id, &person, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start }),
             Command::ProfileStart { id: person } => self.start_with(person),
             Command::ProfileShortcut { id: person } => self.profile_shortcut(id, &person),
             Command::ProfileDelete { id: person } => self.delete_profile(id, &person),
@@ -1812,6 +1929,12 @@ impl App {
                 if let Some(url) = Url::parse(&url).ok().filter(|u| matches!(u.scheme(), "http" | "https")) {
                     self.navigate(id, url);
                 }
+            }
+            Command::Trap { keep } => self.trap_answered(id, keep),
+            #[cfg(debug_assertions)]
+            Command::TestCopied { text } => {
+                let tab = w.active;
+                self.catch_trap(tab, &text);
             }
             Command::Back => self.history_step(id, true),
             Command::Forward => self.history_step(id, false),
@@ -1865,7 +1988,7 @@ impl App {
                     let tab = w.tabs.remove(from);
                     // Pinned tabs stay together at the start.
                     let edge = pinned(&w.tabs);
-                    let to = if tab.pinned { to.min(edge) } else { to.clamp(edge, w.tabs.len()) };
+                    let to = if tab.pinned { to.min(edge) } else { to.clamp(edge, w.in_row().max(edge)) };
                     w.tabs.insert(to, tab);
                     let groups: Vec<_> = w.tabs.iter().map(|t| t.group).collect();
                     w.tabs[to].group = match group {
@@ -2160,8 +2283,9 @@ impl App {
 
     /// Brings the screen and the saved session up to date with the state.
     fn refresh(&mut self) {
+        self.windows.iter_mut().for_each(Self::settle_groups);
+        self.keep_groups();
         for i in 0..self.windows.len() {
-            Self::settle_groups(&mut self.windows[i]);
             let private = self.windows[i].private;
             let (dark, colors) = (self.dark(private), self.colors(private));
             self.layout(i, engine::color(&colors["page"]));
@@ -2172,13 +2296,16 @@ impl App {
         if self.windows.is_empty() {
             unsafe { PostQuitMessage(0) };
         }
+        self.follow_files();
+        self.settle_notices();
+        self.notices_later();
     }
 
     fn layout(&mut self, i: usize, color: COREWEBVIEW2_COLOR) {
         let place = self.tools;
         let w = &mut self.windows[i];
         // Nobody sees a minimized window, so its page may rest too. Sound goes on.
-        if window::is_minimized(w.hwnd) {
+        if w.aside || window::is_minimized(w.hwnd) {
             if w.last_layout.take().is_some() {
                 for controller in w.ui.iter().map(|(c, _)| c).chain(w.tabs.iter().filter_map(|t| t.controller.as_ref())) {
                     unsafe {
@@ -2324,7 +2451,8 @@ impl App {
             "type": "state", "private": w.private, "dark": dark, "maximized": window::is_maximized(w.hwnd),
             "fullscreen": w.fullscreen.is_some(), "active": w.active, "view": t.view_name(),
             "focus": focus, "panel": w.panel, "colors": colors, "look": self.look,
-            "groups": w.groups.iter().filter(|_| w.only.is_none()).map(|(id, g)| json!({ "id": id, "name": g.name, "color": g.color, "folded": g.folded })).collect::<Vec<_>>(),
+            "groups": w.groups.iter().filter(|_| w.only.is_none()).map(|(id, g)| json!({ "id": id, "name": g.name, "color": g.color, "folded": g.hidden(), "away": g.away })).collect::<Vec<_>>(),
+            "saved": if w.private || w.only.is_some() { Vec::new() } else { self.describe_groups(w) },
             "profile": self.me(), "profiles": self.profiles.list, "start": self.profiles.start,
             "tools": w.tools.map(|r| json!({ "side": self.tools.side, "left": r.left, "top": r.top, "width": r.right - r.left, "height": r.bottom - r.top, "page": t.page_width })),
             "store": self.in_store(t).filter(|_| !w.private).map(|id| json!({ "added": self.extensions.iter().any(|e| e.id == id), "busy": self.fetching.is_some() || self.candidate.is_some() })),
@@ -2339,13 +2467,14 @@ impl App {
             "search": search, "security": security, "loading": t.loading, "can_back": t.can_back() || !matches!(t.view, View::Web | View::Start) || (t.view == View::Start && t.committed.is_some()),
             "can_forward": t.can_forward(), "prompt": prompt, "find": find, "notice": w.notice, "readable": t.view == View::Reader || t.is_web() && t.readable,
             "favorites": self.favorites.search(""), "blocked": t.committed.as_ref().filter(|_| t.is_web()).and_then(address::blocked_search),
+            "trap": crate::guard::trap(t.id).filter(|_| t.is_web()).map(|text| text.chars().take(300).collect::<String>()),
             "favorite": t.is_web() && t.page().is_some_and(|u| self.favorites.contains(u.as_str())),
             "can_favorite": t.is_web() && t.page().is_some(),
-            "downloads": self.held.iter().filter(|h| h.window == w.id).map(gate::Held::describe).chain(self.downloads.iter().filter(|d| d.window == w.id).map(Download::describe)).collect::<Vec<_>>(),
+            "downloads": self.files_of(w.id),
             "settings": { "engines": ENGINES.map(|(n, _)| n), "engine": search::engine_name(self.settings.search_prefix()), "used": engine, "live": self.settings.live_search(), "private_engine": self.settings.private_prefix().and_then(search::engine_name), "theme": self.settings.theme(),
                 "language": self.settings.language(), "restore": self.settings.restore_tabs(), "frequent": self.settings.show_frequent(), "sleep": self.settings.sleep_tabs(), "passwords": self.settings.save_passwords(), "autofill": self.settings.autofill(),
                 "tracking": self.settings.tracking(), "folder": self.download_folder(), "own_folder": self.settings.download_folder().is_some(), "ask_download": self.settings.ask_download(),
-                "sleep_after": self.settings.sleep_after(), "zoom": self.settings.zoom(), "focus_minutes": self.settings.focus_minutes(), "focus_stay": self.settings.focus_stay(), "focus_hush": self.settings.focus_hush(),
+                "sleep_after": self.settings.sleep_after(), "notice_sound": self.settings.notice_sound(), "notice_top": self.settings.notice_top(), "notice_text": self.settings.notice_text(), "zoom": self.settings.zoom(), "focus_minutes": self.settings.focus_minutes(), "focus_stay": self.settings.focus_stay(), "focus_hush": self.settings.focus_hush(),
                 "block_ads": self.settings.block_ads(), "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
                 "swatches": SWATCHES, "buttons": BUTTONS, "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
         });
@@ -2399,6 +2528,19 @@ fn with_pin(mut row: serde_json::Value, name: &str, shown: &[String]) -> serde_j
         row["pin"] = json!({ "id": 2000 + at, "on": shown.iter().any(|b| b == name) });
     }
     row
+}
+
+/// The sign in a menu for a button of the toolbar.
+fn button_icon(name: &str) -> &str {
+    match name {
+        "bookmarks" => "favorites",
+        "copy_link" => "copyLinkLocation",
+        "devtools" => "code",
+        "customize" => "paint",
+        "profile" => "person",
+        "private" | "history" | "media" | "downloads" | "find" | "print" | "focus" => name,
+        _ => "extension",
+    }
 }
 
 fn line(id: usize, icon: &str, label: &str) -> serde_json::Value {

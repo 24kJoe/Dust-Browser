@@ -31,7 +31,7 @@ pub(super) fn security(w: &Window, t: &Tab) -> &'static str {
 
 impl App {
     /// What holds for this site in this tab. What was answered for the tab comes first, and a private window never uses what was allowed elsewhere.
-    fn right(&self, private: bool, tab: &Tab, site: &str, kind: &'static str) -> Option<bool> {
+    pub(super) fn right(&self, private: bool, tab: &Tab, site: &str, kind: &'static str) -> Option<bool> {
         let kept = self.rules.answer(site, kind).filter(|allow| !(private && *allow));
         tab.decisions.get(&(site.to_owned(), kind)).copied().or(kept)
     }
@@ -278,6 +278,7 @@ impl App {
         };
         self.check(saved);
         self.settle_sounds();
+        self.settle_notices();
         self.send_rules(window);
     }
 }

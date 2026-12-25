@@ -5,18 +5,29 @@ use serde::{Deserialize, Serialize};
 
 pub const GROUP_COLORS: [&str; 8] = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "teal"];
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Group {
     pub name: String,
     pub color: String,
     /// Only its name shows.
     #[serde(default)]
     pub folded: bool,
+    /// Put away: not even its name is in the row, only in the bookmarks bar.
+    #[serde(default)]
+    pub away: bool,
+    /// Its number among the kept groups. Private windows keep none.
+    #[serde(default)]
+    pub saved: Option<usize>,
 }
 
 impl Group {
     pub fn new(name: &str, color: &str) -> Self {
-        Self { name: short(name, 40), color: GROUP_COLORS.iter().find(|c| **c == color).unwrap_or(&GROUP_COLORS[0]).to_string(), folded: false }
+        Self { name: short(name, 40), color: GROUP_COLORS.iter().find(|c| **c == color).unwrap_or(&GROUP_COLORS[0]).to_string(), folded: false, away: false, saved: None }
+    }
+
+    /// Whether its tabs are out of sight.
+    pub fn hidden(&self) -> bool {
+        self.folded || self.away
     }
 }
 

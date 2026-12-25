@@ -9,11 +9,11 @@ use windows::Win32::{
     Foundation::{E_POINTER, HWND},
     UI::{Input::KeyboardAndMouse::{GetAsyncKeyState, GetKeyState, VK_CONTROL, VK_MENU, VK_SHIFT}, Shell::SHCreateMemStream},
 };
-use windows::core::{BOOL, HSTRING, Interface, PCWSTR, PWSTR, Result, w};
+use windows::core::{BOOL, HSTRING, Interface, PWSTR, Result, w};
 
 /// ".invalid" is reserved and never exists on the internet; we answer every request to it ourselves.
 const UI_ORIGIN: &str = "https://browser-ui.invalid/";
-const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; img-src data:; style-src 'self'; script-src 'self'; \
+const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; img-src data:; style-src 'self'; script-src 'self'; font-src 'self'; \
     form-action 'none'; base-uri 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store";
 
 /// Which of our own pages a view shows.
@@ -21,6 +21,7 @@ const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; img-src d
 pub enum OwnPage {
     Window(WindowId),
     Popup,
+    Notices,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -67,13 +68,10 @@ pub fn create_environment(data_dir: &Path) -> webview2_com::Result<ICoreWebView2
         options.set_additional_browser_arguments(format!("{PLAIN_TOOLS} {more}").trim().to_owned());
     }
     let options: ICoreWebView2EnvironmentOptions = options.into();
-    let folder = HSTRING::from(data_dir.join("Engine").as_os_str());
+    let (own, folder) = (data_dir.to_path_buf(), data_dir.join("Engine"));
     let (tx, rx) = mpsc::channel();
     CreateCoreWebView2EnvironmentCompletedHandler::wait_for_async_operation(
-        Box::new(move |handler| unsafe {
-            CreateCoreWebView2EnvironmentWithOptions(PCWSTR::null(), &folder, &options, &handler)
-                .map_err(webview2_com::Error::WindowsError)
-        }),
+        Box::new(move |handler| loader::create(&own, &folder, &options, &handler).map_err(webview2_com::Error::WindowsError)),
         Box::new(move |error, environment| {
             error?;
             let _ = tx.send(environment.ok_or_else(|| windows::core::Error::from(E_POINTER)));
@@ -100,9 +98,26 @@ pub fn create_view(
             parent,
             &options,
             &CreateCoreWebView2ControllerCompletedHandler::create(Box::new(move |error, controller| {
-                done(error.and_then(|()| controller.ok_or_else(|| E_POINTER.into())));
+                let made = error.and_then(|()| controller.ok_or_else(|| E_POINTER.into()));
+                if let Ok(controller) = &made {
+                    let _ = close_engine_downloads(controller);
+                }
+                done(made);
                 Ok(())
             })),
+        )
+    }
+}
+
+/// Downloads are shown by Dust. Should the engine open its own list all the same, as for a page nobody set up, it goes at once.
+fn close_engine_downloads(controller: &ICoreWebView2Controller) -> Result<()> {
+    unsafe {
+        controller.CoreWebView2()?.cast::<ICoreWebView2_9>()?.add_IsDefaultDownloadDialogOpenChanged(
+            &IsDefaultDownloadDialogOpenChangedEventHandler::create(Box::new(|core, _| {
+                let Some(core) = core.and_then(|c| c.cast::<ICoreWebView2_9>().ok()) else { return Ok(()) };
+                if get(|v| core.IsDefaultDownloadDialogOpen(v)).as_bool() { core.CloseDefaultDownloadDialog() } else { Ok(()) }
+            })),
+            &mut 0,
         )
     }
 }
@@ -155,6 +170,7 @@ pub fn setup_interface(
     let address = match interface {
         OwnPage::Window(_) => UI_ORIGIN.to_owned(),
         OwnPage::Popup => format!("{UI_ORIGIN}menu"),
+        OwnPage::Notices => format!("{UI_ORIGIN}notices"),
     };
     unsafe {
         let core = controller.CoreWebView2()?;
@@ -182,6 +198,9 @@ pub fn setup_interface(
                 let file: Option<(&str, &str)> = match uri.strip_prefix(UI_ORIGIN) {
                     Some("") => Some((include_str!("../ui/index.html"), "text/html")),
                     Some("menu") => Some((include_str!("../ui/menu.html"), "text/html")),
+                    Some("notices") => Some((include_str!("../ui/notices.html"), "text/html")),
+                    Some("notices.css") => Some((include_str!("../ui/notices.css"), "text/css")),
+                    Some("notices.js") => Some((include_str!("../ui/notices.js"), "text/javascript")),
                     Some("menu.css") => Some((include_str!("../ui/menu.css"), "text/css")),
                     Some("words.js") => {
                         words = format!("const LANG = \"{}\", WORDS = {};\n{}", words::now().code(), serde_json::json!(words::list()), include_str!("../ui/words.js"));
@@ -197,10 +216,10 @@ pub fn setup_interface(
                     Some("ui.js") => Some((include_str!("../ui/ui.js"), "text/javascript")),
                     _ => None,
                 };
-                let (body, kind) = file.unwrap_or(("", "text/plain"));
-                let (status, reason) = if file.is_some() { (200, w!("OK")) } else { (404, w!("Not Found")) };
+                let (body, kind) = file.map(|(text, kind)| (text.as_bytes(), kind)).or_else(|| uri.ends_with("/icons.ttf").then_some((&include_bytes!("../ui/icons.ttf")[..], "font/ttf"))).unwrap_or_default();
+                let (status, reason) = if !body.is_empty() { (200, w!("OK")) } else { (404, w!("Not Found")) };
                 let headers = HSTRING::from(format!("Content-Type: {kind}; charset=utf-8\r\n{UI_HEADERS}"));
-                let stream = SHCreateMemStream(Some(body.as_bytes()));
+                let stream = SHCreateMemStream(Some(body));
                 args.SetResponse(&environment.CreateWebResourceResponse(stream.as_ref(), status, reason, &headers)?)
             })),
             &mut 0,
@@ -232,6 +251,9 @@ pub fn setup_interface(
                     OwnPage::Popup => if let Ok(command) = serde_json::from_str(&message) {
                         crate::popup::deliver(command);
                     },
+                    OwnPage::Notices => if let Ok(command) = serde_json::from_str(&message) {
+                        post(Event::Notice(command));
+                    },
                 }
                 Ok(())
             })),
@@ -247,6 +269,7 @@ pub fn setup_interface(
                     match interface {
                         OwnPage::Window(window) => post(Event::UiCrashed(window)),
                         OwnPage::Popup => crate::popup::deliver(PopupCommand::Crashed),
+                        OwnPage::Notices => post(Event::Notice(NoticeCommand::Crashed)),
                     }
                 }
                 Ok(())
@@ -255,10 +278,75 @@ pub fn setup_interface(
         )?;
         match interface {
             OwnPage::Window(window) => add_shortcuts(controller, false, move |found| Event::Shortcut(window, found))?,
-            OwnPage::Popup => settings.SetAreDefaultContextMenusEnabled(false)?,
+            OwnPage::Popup | OwnPage::Notices => settings.SetAreDefaultContextMenusEnabled(false)?,
         }
         core.Navigate(&HSTRING::from(address))?;
         Ok(core)
+    }
+}
+
+/// What a site wants to tell, and the way to tell the site what became of it.
+#[derive(Default)]
+pub struct NoticeText {
+    pub origin: String,
+    pub title: String,
+    pub body: String,
+    pub tag: String,
+    /// It stays until the person has done something with it.
+    pub stay: bool,
+    pub silent: bool,
+    pub engine: Option<ICoreWebView2Notification>,
+}
+
+impl NoticeText {
+    pub fn shown(&self) {
+        self.engine.iter().for_each(|e| unsafe { let _ = e.ReportShown(); });
+    }
+
+    pub fn clicked(&self) {
+        self.engine.iter().for_each(|e| unsafe { let _ = e.ReportClicked(); });
+    }
+
+    pub fn closed(&self) {
+        self.engine.iter().for_each(|e| unsafe { let _ = e.ReportClosed(); });
+    }
+}
+
+/// Notifications are shown by Dust. An engine that is too old to hand them over shows them itself.
+fn watch_notices(core: &ICoreWebView2, tab: TabId) -> Result<()> {
+    thread_local!(static COUNT: Cell<usize> = const { Cell::new(1 << 40) });
+    let Ok(core) = core.cast::<ICoreWebView2_24>() else { return Ok(()) };
+    unsafe {
+        core.add_NotificationReceived(
+            &NotificationReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let engine = args.Notification()?;
+                args.SetHandled(true)?;
+                let id = COUNT.replace(COUNT.get() + 1);
+                engine.add_CloseRequested(&NotificationCloseRequestedEventHandler::create(Box::new(move |_, _| { post(Event::NoticeGone(id)); Ok(()) })), &mut 0)?;
+                let short = |t: String, most: usize| t.chars().take(most).collect::<String>();
+                let text = NoticeText {
+                    origin: text(|v| args.SenderOrigin(v)), title: short(text(|v| engine.Title(v)), 200), body: short(text(|v| engine.Body(v)), 600), tag: text(|v| engine.Tag(v)),
+                    stay: flag(|v| engine.RequiresInteraction(v)), silent: flag(|v| engine.IsSilent(v)), engine: Some(engine),
+                };
+                post(Event::Notified { tab, id, text });
+                Ok(())
+            })),
+            &mut 0,
+        )
+    }
+}
+
+/// Keeps in the browsing profile whether a site may show notifications, or that nothing was decided.
+pub fn tell_notices(core: &ICoreWebView2, site: &str, allow: Option<bool>) -> Result<()> {
+    let state = match allow {
+        Some(true) => COREWEBVIEW2_PERMISSION_STATE_ALLOW,
+        Some(false) => COREWEBVIEW2_PERMISSION_STATE_DENY,
+        None => COREWEBVIEW2_PERMISSION_STATE_DEFAULT,
+    };
+    unsafe {
+        core.cast::<ICoreWebView2_13>()?.Profile()?.cast::<ICoreWebView2Profile4>()?
+            .SetPermissionState(COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS, &HSTRING::from(site), state, &SetPermissionStateCompletedHandler::create(Box::new(|_| Ok(()))))
     }
 }
 
@@ -370,6 +458,9 @@ pub fn setup_site(
         let strayed = Rc::new(RefCell::new(None));
         let gone = strayed.clone();
         guard::listen(&core, tab)?;
+        guard::watch_films(&core, tab);
+        watch_notices(&core, tab)?;
+        core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(include_str!("../ui/notice.js")), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))))?;
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |core, args| {
                 let Some(args) = args else { return Ok(()) };

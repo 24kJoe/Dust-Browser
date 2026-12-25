@@ -21,7 +21,9 @@ pub const SCENES: [&str; 9] = ["plain", "silk", "ember", "velvet", "dunes", "mis
 pub const DENSITIES: [&str; 3] = ["compact", "normal", "roomy"];
 /// Every button that can be in the toolbar, besides the menu.
 pub const BUTTONS: [&str; 13] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile"];
-const BUTTONS_AT_FIRST: [&str; 8] = ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"];
+const BUTTONS_AT_FIRST: [&str; 4] = ["extensions", "media", "downloads", "profile"];
+/// What it was before 1.0. Whoever never changed it gets the shorter row.
+const BUTTONS_BEFORE: [&str; 8] = ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"];
 const SAVED_LIMIT: usize = 50;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -56,6 +58,8 @@ pub struct Look {
     pub density: String,
     pub buttons: Vec<String>,
     pub address_left: bool,
+    /// The whole address of a page, and not only the name of its site.
+    pub full_address: bool,
     pub bookmarks_bar: bool,
     pub clock: bool,
     pub motes: bool,
@@ -70,7 +74,7 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false,
+            style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, full_address: true,
             bookmarks_bar: true, clock: true, motes: true, home_bookmarks: true, picture: false, scene: String::new(), dim: 30,
         }
     }
@@ -92,6 +96,9 @@ impl Style {
 impl Look {
     pub fn load(dir: &Path) -> io::Result<Self> {
         let mut look: Self = json_file::load(&dir.join("look.json"))?;
+        if look.buttons == BUTTONS_BEFORE {
+            look.buttons = BUTTONS_AT_FIRST.map(str::to_owned).to_vec();
+        }
         look.clean();
         Ok(look)
     }

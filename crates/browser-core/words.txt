@@ -369,7 +369,6 @@ The file from Chrome's store failed its security check, so it wasn't added. | ل
 # Profiles
 You are here | أنت هنا | Estás aquí
 Opens with Dust | يُفتح مع Dust | Se abre con Dust
-Open {0} in its own window | فتح {0} في نافذته الخاصة | Abrir {0} en su propia ventana
 Name of the profile | اسم الملف الشخصي | Nombre del perfil
 Open Dust with this one | فتح Dust بهذا الملف | Abrir Dust con este
 Put on the desktop | وضع على سطح المكتب | Poner en el escritorio
@@ -851,3 +850,111 @@ The last guest profile is still closing. Try again in a moment. | ما زال م
 Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment. | تعذّرت قراءة بياناتك المحفوظة، لذلك توقف Dust لحمايتها. حاول مرة أخرى بعد لحظة. | No se pudieron leer tus datos guardados, así que Dust se detuvo para protegerlos. Inténtalo de nuevo en un momento.
 Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11. | تعذّر تشغيل Dust. يحتاج إلى Microsoft Edge WebView2 Runtime الذي يأتي مع Windows 11. | Dust no pudo iniciarse. Necesita Microsoft Edge WebView2 Runtime, que viene con Windows 11.
 This profile can't be deleted. | لا يمكن حذف هذا الملف الشخصي. | Este perfil no se puede eliminar.
+
+# Groups in the bookmarks bar
+All groups | كل المجموعات | Todos los grupos
+Group {0}, tabs: {1} | مجموعة {0}، علامات التبويب: {1} | Grupo {0}, pestañas: {1}
+Added to {0}. | أُضيف إلى {0}. | Añadida a {0}.
+Put away | إخفاء | Guardar
+Delete group | حذف المجموعة | Eliminar grupo
+Delete "{0}" and close its tabs? | حذف "{0}" وإغلاق علامات تبويبها؟ | ¿Eliminar "{0}" y cerrar sus pestañas?
+This group has no pages yet. | لا توجد صفحات في هذه المجموعة بعد. | Este grupo aún no tiene páginas.
+Search groups and their tabs | ابحث في المجموعات وعلامات تبويبها | Busca en los grupos y sus pestañas
+No group matches. | لا توجد مجموعة مطابقة. | Ningún grupo coincide.
+
+# One window for all profiles
+Move to {0} | نقل إلى {0} | Mover a {0}
+Next profile | الملف الشخصي التالي | Perfil siguiente
+{0} goes to a profile by its place. | {0} ينتقل إلى ملف شخصي حسب ترتيبه. | {0} va a un perfil según su posición.
+Switch to this profile | الانتقال إلى هذا الملف الشخصي | Cambiar a este perfil
+Open in its own window | فتح في نافذة مستقلة | Abrir en su propia ventana
+More buttons | أزرار أخرى | Más botones
+Profiles are switched outside full screen. | يمكن تبديل الملفات الشخصية بعد الخروج من ملء الشاشة. | Los perfiles se cambian fuera de la pantalla completa.
+
+# A page that wants people to run a command
+This page tried to trick you | حاولت هذه الصفحة خداعك | Esta página intentó engañarte
+It put a command into your clipboard that could harm your computer. Dust took it out again. No real check asks you to paste anything into Windows. | وضعت في الحافظة أمرًا قد يضر جهازك، وأزاله Dust. لا يوجد تحقق حقيقي يطلب منك لصق أي شيء في Windows. | Puso en tu portapapeles un comando que podría dañar tu equipo. Dust lo quitó. Ninguna comprobación real te pide pegar algo en Windows.
+Leave this page | مغادرة هذه الصفحة | Salir de esta página
+Copy it anyway | انسخه على أي حال | Copiarlo de todos modos
+The command was copied. Only paste it if you know what it does. | نُسخ الأمر. لا تلصقه إلا إذا كنت تعرف ما يفعله. | El comando se copió. Pégalo solo si sabes lo que hace.
+The clipboard is in use. Try again in a moment. | الحافظة مستخدمة الآن. حاول بعد لحظة. | El portapapeles está en uso. Inténtalo en un momento.
+
+# The installer and the uninstaller
+Install Dust | تثبيت Dust | Instalar Dust
+Remove Dust | إزالة Dust | Quitar Dust
+Put Dust on the desktop | ضع Dust على سطح المكتب | Poner Dust en el escritorio
+Delete my data too | احذف بياناتي أيضًا | Eliminar también mis datos
+Bookmarks, passwords, history and groups of all profiles. This can't be undone. | الإشارات وكلمات المرور والسجل والمجموعات في كل الملفات الشخصية. لا يمكن التراجع عن ذلك. | Marcadores, contraseñas, historial y grupos de todos los perfiles. No se puede deshacer.
+Keep Dust | الاحتفاظ بـ Dust | Conservar Dust
+Dust is open | Dust مفتوح الآن | Dust está abierto
+It has to close for a moment. Its windows are closed the usual way, so nothing is lost. | يجب إغلاقه للحظة. تُغلق نوافذه بالطريقة المعتادة، فلا يضيع شيء. | Tiene que cerrarse un momento. Sus ventanas se cierran de la forma habitual, así que no se pierde nada.
+Close Dust and continue | إغلاق Dust والمتابعة | Cerrar Dust y continuar
+Open Dust | فتح Dust | Abrir Dust
+Try again | حاول مجددًا | Reintentar
+Taking Dust off this computer… | جارٍ إزالة Dust من هذا الجهاز… | Quitando Dust de este equipo…
+Gathering the dust… | نجمع ذرات الغبار… | Reuniendo el polvo…
+That didn't work | لم ينجح ذلك | No ha funcionado
+Dust is gone | أُزيل Dust | Dust se ha ido
+Dust is ready | Dust جاهز | Dust está listo
+It is in the Start menu. Have a calm time on the web. | ستجده في قائمة ابدأ. نتمنى لك تصفحًا هادئًا. | Está en el menú Inicio. Que disfrutes de una web tranquila.
+Everything you had in it is deleted too. Thank you for trying it. | حُذف أيضًا كل ما كان لديك فيه. شكرًا لتجربته. | También se eliminó todo lo que tenías en él. Gracias por probarlo.
+Your bookmarks, passwords and history are still here, in case you come back. | إشاراتك وكلمات مرورك وسجلك ما زالت هنا إن أردت العودة. | Tus marcadores, contraseñas e historial siguen aquí, por si vuelves.
+Remove Dust? | إزالة Dust؟ | ¿Quitar Dust?
+A newer Dust | إصدار أحدث من Dust | Un Dust más nuevo
+Dust is already here | Dust مثبّت بالفعل | Dust ya está aquí
+The program and its shortcuts go. You decide about everything you kept in it. | سيُحذف البرنامج واختصاراته، وأنت تقرر ما يحدث لكل ما حفظته فيه. | Se van el programa y sus accesos directos. Tú decides sobre todo lo que guardaste en él.
+A calm browser for Windows. It installs in a moment, only for you. | متصفح هادئ لنظام Windows. يُثبَّت في لحظة، ولك وحدك. | Un navegador tranquilo para Windows. Se instala en un momento, solo para ti.
+Everything you have in it stays as it is. | يبقى كل ما لديك فيه كما هو. | Todo lo que tienes en él se queda como está.
+You can install it again. Everything you have in it stays as it is. | يمكنك تثبيته مجددًا. يبقى كل ما لديك فيه كما هو. | Puedes instalarlo de nuevo. Todo lo que tienes en él se queda como está.
+Install | تثبيت | Instalar
+Install again | تثبيت مجددًا | Instalar de nuevo
+Dust couldn't be installed, and nothing was changed. | تعذّر تثبيت Dust، ولم يتغير شيء. | No se pudo instalar Dust y no se cambió nada.
+Dust is installed, but not everything around it could be set up. | ثُبّت Dust، لكن تعذّر إعداد بعض ما حوله. | Dust está instalado, pero no se pudo preparar todo lo demás.
+A part of Dust is still in use. Close all of its windows, then try again. | ما زال جزء من Dust مستخدمًا. أغلق كل نوافذه ثم حاول مجددًا. | Una parte de Dust sigue en uso. Cierra todas sus ventanas e inténtalo de nuevo.
+Dust is gone, but a part of your data couldn't be deleted. | أُزيل Dust، لكن تعذّر حذف جزء من بياناتك. | Dust se ha ido, pero no se pudo eliminar una parte de tus datos.
+This installer is damaged. Download it again. | ملف التثبيت تالف. نزّله مجددًا. | Este instalador está dañado. Descárgalo de nuevo.
+The uninstaller couldn't start. | تعذّر بدء برنامج الإزالة. | No se pudo iniciar el desinstalador.
+Dust needs the Microsoft Edge WebView2 Runtime, which this computer does not have. Open Microsoft's page to get it? | يحتاج Dust إلى Microsoft Edge WebView2 Runtime، وهو غير موجود على هذا الجهاز. هل تريد فتح صفحة Microsoft للحصول عليه؟ | Dust necesita Microsoft Edge WebView2 Runtime, que este equipo no tiene. ¿Abrir la página de Microsoft para obtenerlo?
+Where should Dust live? | أين تريد أن يسكن Dust؟ | ¿Dónde debe vivir Dust?
+Drives | الأقراص | Unidades
+Up one folder | المجلد الأعلى | Subir una carpeta
+Folders | المجلدات | Carpetas
+Put it here | ضعه هنا | Ponerlo aquí
+Drive {0} | القرص {0} | Unidad {0}
+{0} GB free | {0} غ.ب متاحة | {0} GB libres
+There are no folders in here. | لا توجد مجلدات هنا. | No hay carpetas aquí.
+Dust gets a folder of its own in here. | سيُنشأ لـ Dust مجلد خاص به هنا. | Dust tendrá aquí su propia carpeta.
+Dust keeps your data there, so the program needs another place. | يحفظ Dust بياناتك هناك، فاختر مكانًا آخر للبرنامج. | Dust guarda ahí tus datos, así que el programa necesita otro lugar.
+Windows keeps this folder for administrators. Choose another one. | يخصص Windows هذا المجلد للمسؤولين. اختر مجلدًا آخر. | Windows reserva esta carpeta para administradores. Elige otra.
+There is not enough space here. | لا توجد مساحة كافية هنا. | No hay espacio suficiente aquí.
+This folder can't be opened. | تعذّر فتح هذا المجلد. | No se puede abrir esta carpeta.
+# Downloads below their button
+Show all downloads | عرض كل التنزيلات | Ver todas las descargas
+Full address | العنوان كامل | Dirección completa
+Shows the whole address of a page. Otherwise only the name of its site. | يعرض عنوان الصفحة كاملًا، وإلا فاسم الموقع فقط. | Muestra la dirección completa de una página. Si no, solo el nombre del sitio.
+An older copy was found in {0}. It goes, and your data stays. | وجدنا نسخة أقدم في {0}. ستُحذف، وتبقى بياناتك كما هي. | Se encontró una copia anterior en {0}. Se va, y tus datos se quedan.
+{0} older copies were found. They go, and your data stays. | عدد النسخ الأقدم التي وجدناها: {0}. ستُحذف، وتبقى بياناتك كما هي. | Se encontraron {0} copias anteriores. Se van, y tus datos se quedan.
+# Notifications
+This is how a notification looks | هذا شكل الإشعار | Así se ve una notificación
+A click opens the tab it came from. The bell turns the site's notifications off. | بالضغط تُفتح علامة التبويب التي جاء منها، والجرس يوقف إشعارات الموقع. | Un clic abre la pestaña de la que vino. La campana desactiva las notificaciones del sitio.
+New notification | إشعار جديد | Notificación nueva
+Turn off notifications from {0} | إيقاف إشعارات {0} | Desactivar las notificaciones de {0}
+{0} more | {0} أخرى | {0} más
+Close all | إغلاق الكل | Cerrar todas
+Sites may ask | يمكن للمواقع أن تطلب | Los sitios pueden pedirlo
+Otherwise no new site can. Those you allowed go on. | وإلا فلن يطلب أي موقع جديد، وتستمر المواقع التي سمحت لها. | Si no, ningún sitio nuevo puede. Los que permitiste siguen.
+Where they appear | مكان الظهور | Dónde aparecen
+In a corner of the screen, also while you use another program. A full screen is never disturbed: they come afterwards. | في ركن الشاشة، حتى وأنت تستخدم برنامجًا آخر. ولا تقاطع ملء الشاشة، بل تظهر بعده. | En una esquina de la pantalla, también mientras usas otro programa. Nunca interrumpen la pantalla completa: llegan después.
+At the bottom | في الأسفل | Abajo
+At the top | في الأعلى | Arriba
+The one you chose in Windows for notifications. | الصوت الذي اخترته في Windows للإشعارات. | El que elegiste en Windows para las notificaciones.
+Notification sound | صوت الإشعارات | Sonido de las notificaciones
+Show what they say | إظهار محتواها | Mostrar lo que dicen
+Otherwise only which site has something new. | وإلا فيظهر اسم الموقع فقط. | Si no, solo qué sitio tiene algo nuevo.
+See how they look | معاينة الشكل | Ver cómo se ven
+Show one | أظهر إشعارًا | Mostrar una
+Sites | المواقع | Sitios
+Notifications from {0} | إشعارات {0} | Notificaciones de {0}
+Ask me again about {0} | اسألني مجددًا عن {0} | Volver a preguntarme por {0}
+Last one {0} | آخر إشعار {0} | La última, {0}
+No site has asked yet. When one does, you decide, and it is listed here. | لم يطلب أي موقع بعد. عندما يطلب موقع، تقرر أنت، ويظهر هنا. | Ningún sitio lo ha pedido todavía. Cuando uno lo haga, tú decides y aparecerá aquí.

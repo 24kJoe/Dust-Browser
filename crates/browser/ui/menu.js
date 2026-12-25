@@ -206,6 +206,62 @@ const shows = {
     return [el("div", { className: "code" }, canvas, el("b", { textContent: host }), el("p", { textContent: tr("Point the camera of a phone at it to open the page there.") }),
       el("div", { className: "actions" }, el("button", { className: "primary", textContent: tr("Copy link"), onclick: () => choose(1) }), el("button", { textContent: tr("Close"), onclick: () => send("close") })))];
   },
+  // Downloads. The rows stay and only what changed in them is written again, so nothing moves under the mouse.
+  files({ files, asked }) {
+    root.role = "dialog";
+    root.ariaLabel = tr("Downloads");
+    fileRows.clear();
+    fileList = el("div", { className: "list" });
+    const act = (glyph, label, what) => { const b = el("button", { className: "icon", title: label, textContent: glyph, onclick: () => send("file", { turn, id: 0, act: what }) }); b.ariaLabel = label; return b; };
+    const node = el("div", { className: "files" }, el("div", { className: "head" }, el("b", { textContent: tr("Downloads") }), act("\uE838", tr("Open folder"), "folder"), act("\uE8A7", tr("Show all downloads"), "all")), fileList);
+    openedByItself = !asked;
+    fillFiles(files);
+    return [node];
+  },
+  // What a group has in it. It never has the keyboard, so a line is chosen on press.
+  peek({ name, color, rows }) {
+    root.role = "menu";
+    const head = el("div", { className: "title kept" }, el("i"), el("span", { dir: "auto", textContent: name }));
+    head.dataset.color = color;
+    return [el("div", { className: "tabs peek" }, head, ...(rows.length ? rows.map(r => {
+      const node = el("button", { className: "row", title: r.title }, picture({ image: r.image, icon: "globe" }), el("span", { dir: "auto", textContent: r.title }), el("span", { className: "detail", textContent: r.detail === r.title ? "" : r.detail }));
+      node.role = "menuitem";
+      node.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); choose(r.id); } };
+      return node;
+    }) : [el("p", { textContent: tr("This group has no pages yet.") })]))];
+  },
+  groups({ groups }) {
+    root.role = "dialog";
+    const box = el("input", { className: "box", placeholder: tr("Search groups and their tabs"), ariaLabel: tr("Search groups and their tabs"), autocomplete: "off", spellcheck: false });
+    const list = el("div");
+    let marked = 0;
+    const mark = by => {
+      const rows = [...list.querySelectorAll(".row")];
+      marked = rows.length ? (marked + by + rows.length) % rows.length : 0;
+      rows.forEach((r, i) => r.classList.toggle("marked", i === marked));
+      rows[marked]?.scrollIntoView({ block: "nearest" });
+    };
+    const fill = () => {
+      const words = box.value.toLowerCase().split(/\s+/).filter(Boolean), has = text => words.every(w => text.toLowerCase().includes(w));
+      list.replaceChildren(...groups.flatMap(g => {
+        const tabs = words.length ? g.tabs.filter(t => has(`${t.title} ${t.detail}`)) : [];
+        if (!has(g.name) && !tabs.length) return [];
+        const node = el("button", { className: "row", tabIndex: -1, onclick: () => choose(g.id) }, el("span", { className: "pic" }, el("i")), el("span", { dir: "auto", textContent: g.name }), el("span", { className: "detail", textContent: g.tabs.slice(0, 3).map(t => t.title).join(" · ") }), el("span", { className: "chip", textContent: g.tabs.length }));
+        node.dataset.color = g.color;
+        return [node, ...tabs.slice(0, 6).map(t => el("button", { className: "row inner", tabIndex: -1, onclick: () => choose(t.id) }, picture({ image: t.image, icon: "globe" }), el("span", { dir: "auto", textContent: t.title }), el("span", { className: "detail", textContent: t.detail })))];
+      }));
+      if (!list.children.length) list.append(el("p", { textContent: tr("No group matches.") }));
+      marked = 0;
+      mark(0);
+    };
+    box.oninput = () => { fill(); measure(); };
+    box.onkeydown = e => {
+      if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); mark(e.key === "ArrowDown" ? 1 : -1); }
+      if (e.key === "Enter") { e.preventDefault(); list.querySelector(".marked")?.click(); }
+    };
+    fill();
+    return [el("div", { className: "tabs" }, box, list)];
+  },
   tabs({ tabs }) {
     root.role = "dialog";
     const box = el("input", { className: "box", placeholder: tr("Search tabs"), ariaLabel: tr("Search tabs"), autocomplete: "off", spellcheck: false });
@@ -363,7 +419,54 @@ function measure() {
   send("size", { turn, width: Math.ceil(width * devicePixelRatio), height: Math.ceil(height * devicePixelRatio), shape });
 }
 
+const fileRows = new Map();
+let fileList = null, openedByItself = false, fileTimer = 0;
+function fillFiles(files) {
+  const shown = files.slice(0, 5), before = fileList.childElementCount;
+  for (const id of fileRows.keys()) if (!shown.some(f => f.id === id)) { fileRows.get(id).node.remove(); fileRows.delete(id); }
+  shown.forEach((f, i) => {
+    if (!fileRows.has(f.id)) fileRows.set(f.id, fileRow(f.id));
+    const { node, show } = fileRows.get(f.id);
+    show(f);
+    if (fileList.children[i] !== node) fileList.insertBefore(node, fileList.children[i] ?? null);
+  });
+  if (!shown.length) fileList.replaceChildren(el("p", { textContent: tr("No downloads yet") }));
+  else fileList.querySelector(":scope > p")?.remove();
+  // What came by itself goes by itself, unless it asks something or the mouse is on it.
+  clearTimeout(fileTimer);
+  if (openedByItself && !files.some(f => f.review)) fileTimer = setTimeout(function gone() { if (root.matches(":hover")) fileTimer = setTimeout(gone, 1500); else send("file", { turn, id: 0, act: "over" }); }, 5000);
+  return before !== fileList.childElementCount;
+}
+function fileRow(id) {
+  const type = el("span", { className: "type icon", ariaHidden: "true" }), name = el("span", { className: "name", dir: "auto" }), about = el("span", { className: "far" }), bar = el("i", { className: "line" }), does = el("div", { className: "does" });
+  const act = what => () => send("file", { turn, id, act: what }), open = el("button", { className: "file-open", onclick: act("open") }, type, el("span", { className: "words" }, name, about));
+  const node = el("section", { className: "download" }, open, does, bar);
+  const button = (glyph, label, what) => { const b = el("button", { className: "icon", textContent: glyph, title: label, onclick: act(what) }); b.ariaLabel = label; return b; };
+  let was = "";
+  return { node, show(f) {
+    const [glyph, color] = fileKind(f.name);
+    type.textContent = f.review ? "\uE7BA" : glyph;
+    node.dataset.color = f.review ? "yellow" : color;
+    name.textContent = f.name;
+    open.title = f.done && !f.missing ? tr("Open {0}", f.name) : f.name;
+    about.textContent = fileAbout(f);
+    bar.hidden = !f.active || f.review;
+    bar.classList.toggle("unsure", !(f.total > 0));
+    bar.style.setProperty("--far", f.total > 0 ? f.received / f.total : 1);
+    node.classList.toggle("paused", f.paused);
+    node.classList.toggle("bad", !f.active && !f.done);
+    open.disabled = !f.done || f.missing;
+    const key = [f.active, f.paused, f.done, f.review, f.missing].join();
+    if (key === was) return;
+    was = key;
+    does.replaceChildren(...(f.review ? [el("button", { className: "word", textContent: tr("Discard"), onclick: act("discard") }), el("button", { className: "word primary", textContent: tr("Keep"), onclick: act("keep") })]
+      : f.active ? [button(f.paused ? "\uE768" : "\uE769", f.paused ? tr("Continue") : tr("Pause"), "pause"), button("\uE711", tr("Cancel"), "cancel")]
+      : [...(f.done && !f.missing ? [button("\uE838", tr("Show in folder"), "show")] : []), button("\uE711", tr("Remove from this list. The file stays."), "remove")]));
+  } };
+}
 chrome.webview.addEventListener("message", ({ data }) => {
+  if (data.type === "files_now") { if (shownType === "files" && fileList?.isConnected) { fillFiles(data.files); measure(); } return; }
+  clearTimeout(fileTimer);
   if (data.type === "clear") { sitePage = ""; clearTimeout(flyTimer); fly = flyFrom = null; flyLabel = ""; root.className = ""; return root.replaceChildren(); }
   if (data.type === "mark") return root.querySelectorAll(".row").forEach((r, i) => r.classList.toggle("marked", i === data.index));
   const again = root.firstChild && turn && data.type === shownType ? [...root.querySelectorAll("button")].indexOf(document.activeElement) : -1;

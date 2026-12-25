@@ -15,6 +15,7 @@
 <body>
 <header id="chrome">
   <div id="strip">
+    <div id="people" role="group" aria-label="Profiles" hidden></div>
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
     <button id="new-tab" class="icon" aria-label="New tab" title="New tab (Ctrl+T)">&#xE710;</button>
     <div id="focus-bar" hidden>
@@ -43,10 +44,13 @@
     </form>
     <div class="group end">
       <div id="buttons"></div>
+      <button id="more" class="icon" aria-label="More buttons" title="More buttons" aria-haspopup="menu" hidden>&#xE76C;</button>
       <button id="menu" class="icon" aria-label="Menu" title="Menu">&#xE712;</button>
     </div>
   </div>
   <nav id="bookmarks" aria-label="Bookmarks" hidden>
+    <div id="kept" role="group" aria-label="Tab groups"></div>
+    <button id="all-groups" class="icon" aria-label="All groups" title="All groups" hidden>&#xE80A;</button>
     <div id="bookmark-row"></div>
     <button id="all-bookmarks" class="icon" aria-label="All bookmarks" title="All bookmarks">&#xE76C;</button>
   </nav>
@@ -55,6 +59,13 @@
     <button id="deny"></button>
     <button id="allow"></button>
     <button id="always"></button>
+  </div>
+  <div id="trap" class="bar" role="alert" hidden>
+    <span class="icon" aria-hidden="true">&#xE7BA;</span>
+    <span id="trap-text"><b>This page tried to trick you</b> <span>It put a command into your clipboard that could harm your computer. Dust took it out again. No real check asks you to paste anything into Windows.</span> <code id="trap-command" dir="ltr"></code></span>
+    <button id="trap-leave" class="primary">Leave this page</button>
+    <button id="trap-stay">Stay here</button>
+    <button id="trap-keep">Copy it anyway</button>
   </div>
   <div id="stray" class="bar" role="alert" hidden>
     <span id="stray-text"></span>

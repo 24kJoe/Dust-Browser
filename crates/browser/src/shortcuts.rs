@@ -13,7 +13,7 @@ pub enum Shortcut {
     FocusAddress, Search, Home, Reload, HardReload, Stop, Back, Forward,
     Find, FindNext, FindPrevious, Print, SavePage, DevTools,
     Favorite, Favorites, History, Downloads, ClearData, Help, Settings,
-    ZoomIn, ZoomOut, ZoomReset,
+    ZoomIn, ZoomOut, ZoomReset, NextProfile, Profile(usize),
 }
 
 impl Shortcut {
@@ -31,7 +31,7 @@ impl Shortcut {
 
 /// What the person can give other keys: its name in the file, what it does, and the keys it has at first.
 type Action = (&'static str, &'static str, &'static str, Shortcut, &'static [&'static str]);
-const ACTIONS: [Action; 38] = {
+const ACTIONS: [Action; 39] = {
     use Shortcut::*;
     const TABS: &str = "Tabs and windows";
     const PAGE: &str = "Pages";
@@ -48,6 +48,7 @@ const ACTIONS: [Action; 38] = {
         ("new_window", "New window", TABS, NewWindow, &["Ctrl+N"]),
         ("private_window", "New private window", TABS, PrivateWindow, &["Ctrl+Shift+N"]),
         ("close_window", "Close window", TABS, CloseWindow, &["Ctrl+Shift+W"]),
+        ("next_profile", "Next profile", TABS, NextProfile, &["Ctrl+Shift+M"]),
         ("full_screen", "Full screen", TABS, FullScreen, &["F11"]),
         ("focus_address", "Go to the address bar", PAGE, FocusAddress, &["Ctrl+L", "Alt+D", "F6"]),
         ("search", "Search the web", PAGE, Search, &["Ctrl+K", "Ctrl+E"]),
@@ -174,7 +175,7 @@ pub fn give(name: &str, (key, ctrl, shift, alt): (u32, bool, bool, bool), take: 
             let left = keys_of(own, other).into_iter().filter(|k| *k != keys).collect();
             own.insert(other.0.into(), left);
         } else if standard(key, ctrl, shift, alt).is_some_and(|s| !ACTIONS.iter().any(|a| a.3 == s)) {
-            return Given::No(say!("{0} goes to a tab by its place.", keys));
+            return Given::No(if alt { say!("{0} goes to a profile by its place.", keys) } else { say!("{0} goes to a tab by its place.", keys) });
         }
         own.insert(action.0.into(), vec![keys]);
         Given::Yes
@@ -281,6 +282,7 @@ fn standard(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
             (_, 'G') => FindPrevious,
             (_, 'F') => FocusMode,
             (_, 'A') => SearchTabs,
+            (_, 'M') => NextProfile,
             (_, 'O') => Favorites,
             (_, 'I' | 'J') => DevTools,
             _ => return None,
@@ -291,6 +293,7 @@ fn standard(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
             (HOME, _) => Home,
             (_, 'D') => FocusAddress,
             (_, 'F') => Menu,
+            (_, '1'..='9') => Profile((key - 0x31) as usize),
             _ => return None,
         },
         (false, _, false) => match key {
@@ -361,6 +364,7 @@ mod tests {
         assert_eq!([ctrl('\t'), ctrl(0x22u32), ctrl_shift('\t'), ctrl(0x21u32)], [NextTab, NextTab, PreviousTab, PreviousTab].map(Some));
         assert_eq!([ctrl_shift(0x21u32), ctrl_shift(0x22u32)], [MoveTabLeft, MoveTabRight].map(Some));
         assert_eq!([ctrl('1'), ctrl('8'), ctrl('9')], [Tab(0), Tab(7), LastTab].map(Some));
+        assert_eq!([ctrl_shift('M'), shortcut('1'.into(), false, false, true), shortcut('3'.into(), false, false, true)], [NextProfile, Profile(0), Profile(2)].map(Some));
     }
 
     #[test]

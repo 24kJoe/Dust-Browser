@@ -135,6 +135,8 @@ impl App {
         w.groups.retain(|(id, _)| tabs.iter().any(|t| t.group == Some(*id)));
         if !w.groups.is_empty() {
             browser_core::groups::gather(&mut w.tabs, |t| t.group);
+            let away: Vec<usize> = w.groups.iter().filter(|(_, g)| g.away).map(|(id, _)| *id).collect();
+            w.tabs.sort_by_key(|t| t.group.is_some_and(|g| away.contains(&g)));
         }
     }
 
@@ -165,7 +167,7 @@ impl App {
         let Some(w) = self.window(window) else { return };
         let Some((_, g)) = w.groups.iter_mut().find(|(id, _)| *id == group) else { return };
         g.folded = !g.folded;
-        let folded: Vec<usize> = w.groups.iter().filter(|(_, g)| g.folded).map(|(id, _)| *id).collect();
+        let folded: Vec<usize> = w.groups.iter().filter(|(_, g)| g.hidden()).map(|(id, _)| *id).collect();
         let hidden = |t: &Tab| t.group.is_some_and(|g| folded.contains(&g));
         let Some(at) = w.tabs.iter().position(|t| t.id == w.active).filter(|at| hidden(&w.tabs[*at])) else { return };
         let next = w.tabs[at..].iter().chain(w.tabs[..at].iter().rev()).find(|t| !hidden(t)).map(|t| t.id);
@@ -196,21 +198,15 @@ impl App {
                 self.select(window, new);
             }
             2 => {
-                if let Some(w) = self.window(window) {
-                    w.tabs.iter_mut().filter(|t| t.group == Some(group)).for_each(|t| t.group = None);
-                }
-            }
-            3 => {
                 let Some(w) = self.window(window) else { return };
-                let closing: Vec<TabId> = w.tabs.iter().filter(|t| t.group == Some(group)).map(|t| t.id).collect();
-                // The window stays, also when it had nothing else.
-                if closing.len() == w.tabs.len() {
-                    self.new_tab(window, None);
-                } else if closing.contains(&w.active) && let Some(other) = w.tabs.iter().find(|t| t.group != Some(group)).map(|t| t.id) {
-                    self.select(window, other);
+                w.tabs.iter_mut().filter(|t| t.group == Some(group)).for_each(|t| t.group = None);
+                // Its tabs go on without it, so there is nothing left to keep.
+                if let Some(kept) = w.groups.iter().find(|(id, _)| *id == group).and_then(|(_, g)| g.saved) {
+                    let saved = self.saved_groups.remove(kept);
+                    self.check(saved);
                 }
-                closing.into_iter().for_each(|tab| self.close_tab(tab));
             }
+            3 => self.close_group(window, group),
             5 => self.fold_group(window, group),
             _ => {}
         }
@@ -224,8 +220,12 @@ impl App {
             Kind::Group(group) => {
                 let group = *group;
                 if let Some((_, g)) = self.window(window).and_then(|w| w.groups.iter_mut().find(|(id, _)| *id == group)) {
-                    *g = Group { folded: g.folded, ..Group::new(&name, &color) };
+                    *g = Group { folded: g.folded, away: g.away, saved: g.saved, ..Group::new(&name, &color) };
                 }
+            }
+            Kind::Kept(group) => {
+                let group = *group;
+                self.edit_kept(group, &name, &color);
             }
             Kind::Bookmark(url) => {
                 let url = url.clone();
@@ -303,6 +303,58 @@ impl App {
     pub(super) fn finished_file(&self, id: usize) -> Option<(String, PathBuf, String)> {
         let now = self.downloads.iter().find(|d| d.id == id && d.done()).map(|d| (d.name(), d.path.clone(), d.from.clone()));
         now.or_else(|| self.log.items().iter().find(|i| i.id == id && i.end == browser_core::download_log::End::Done).map(|i| (i.name(), i.path.clone(), i.from.clone())))
+    }
+
+    /// The downloads of a window, the ones that wait for an answer first.
+    pub(super) fn files_of(&self, window: WindowId) -> Vec<serde_json::Value> {
+        self.held.iter().filter(|h| h.window == window).map(super::gate::Held::describe).chain(self.downloads.iter().filter(|d| d.window == window).map(Download::describe)).collect()
+    }
+
+    pub(super) fn files_menu(&mut self, window: WindowId, anchor: Anchor, asked: bool) {
+        // Nothing that opens by itself may take away what the person has open.
+        if if asked { self.popup.just_left() } else { self.popup.open().is_some() && !self.popup.shows_files() } {
+            return;
+        }
+        let asked = asked || self.popup.open().is_some_and(|o| matches!(o.kind, Kind::Files { asked: true }));
+        let files = json!(self.files_of(window));
+        self.shown_files = files.to_string();
+        self.open_popup(window, anchor, Kind::Files { asked }, json!({ "type": "files", "files": files, "asked": asked }));
+    }
+
+    /// Keeps the open list as it is now, without making it anew.
+    pub(super) fn follow_files(&mut self) {
+        let Some(window) = self.popup.open().filter(|_| self.popup.shows_files()).map(|o| o.window) else { return };
+        let files = json!(self.files_of(window));
+        let text = files.to_string();
+        if text != self.shown_files {
+            self.shown_files = text;
+            self.popup.send(&json!({ "type": "files_now", "files": files }));
+        }
+    }
+
+    pub(super) fn file_pressed(&mut self, turn: usize, id: usize, act: &str) {
+        let Some(window) = self.popup.current(turn).filter(|_| self.popup.shows_files()).map(|o| o.window) else { return };
+        let command = match act {
+            "open" => Command::DownloadOpen { id },
+            "show" => Command::DownloadShow { id },
+            "pause" => Command::DownloadPause { id },
+            "cancel" => Command::DownloadCancel { id },
+            "keep" => Command::DownloadKeep { id, keep: true },
+            "discard" => Command::DownloadKeep { id, keep: false },
+            "remove" => Command::DownloadRemove { id },
+            "folder" => Command::DownloadsFolder,
+            "all" => Command::ShowDownloads,
+            // The list has been there long enough. A menu that took its place stays.
+            "over" => {
+                self.popup.close();
+                return;
+            }
+            _ => return,
+        };
+        if matches!(act, "open" | "show" | "folder" | "all") {
+            self.popup.close();
+        }
+        self.command(window, command);
     }
 
     pub(super) fn forget_download(&mut self, id: usize) {
@@ -785,7 +837,7 @@ impl App {
 
     pub(super) fn add_profile(&mut self, window: WindowId, name: &str, color: &str, open: bool) {
         if let Some(id) = self.change_profiles(|p| p.add(name, color)).filter(|_| open) {
-            self.open_profile(window, &id);
+            self.switch_profile(window, &id, None);
         }
     }
 
@@ -823,7 +875,8 @@ impl App {
         if id == profiles::FIRST || !self.ask(hwnd, &question, "Delete profile") {
             return;
         }
-        if crate::is_open(&folder) {
+        // One that only waits in the background is closed first.
+        if !crate::close_hidden(&folder) {
             return self.notice(window, "This profile is open. Close all of its windows first, then delete it.");
         }
         let deleted = profiles::delete(&self.root, id);

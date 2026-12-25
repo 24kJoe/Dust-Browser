@@ -1,7 +1,7 @@
 //! Stands between a page and what it loads, opens and leads to. Also hears what Dust's own small script inside pages has to say.
 
 use crate::{engine::text, events::*};
-use browser_core::{Url, shield::{self, Press, Shield, Verdict, same_page}};
+use browser_core::{Url, film::Film, trick, shield::{self, Press, Shield, Verdict, same_page}};
 use serde::Deserialize;
 use serde_json::json;
 use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc, time::{Duration, Instant}};
@@ -23,6 +23,12 @@ struct Watched {
     /// The page that opened this tab, while the tab is still empty.
     born: Option<Born>,
     stopped: usize,
+    /// The page asks people to open the Run box of Windows.
+    lures: bool,
+    /// A command that the page wanted in the clipboard.
+    trap: Option<String>,
+    /// The number that the engine gave to the script for films, and how often it was changed.
+    film: (Option<String>, u32),
 }
 
 pub struct Born {
@@ -95,7 +101,7 @@ pub fn arrived(tab: TabId, page: &str) {
         w.moving = false;
         // An empty page is only the start of a window that is still on its way.
         if !page.is_empty() && !page.starts_with("about:") {
-            (w.born, w.asked) = (None, None);
+            (w.born, w.asked, w.trap, w.lures) = (None, None, None, false);
         }
     });
 }
@@ -169,18 +175,106 @@ pub fn watch_requests(core: &ICoreWebView2, on: bool) {
             }
         }
     }
+    let _ = watch_frames(core, "", on);
+}
+
+/// Frames of other sites run by themselves, and the engine says nothing about what they load. So each gets a line of its own.
+fn watch_frames(core: &ICoreWebView2, line: &str, on: bool) -> Result<()> {
+    call_on(core, line, w!("Target.setAutoAttach"), json!({ "autoAttach": on, "waitForDebuggerOnStart": on, "flatten": true, "filter": [{ "type": "iframe" }] }))
+}
+
+/// The same words as in `KINDS`, by the names that such a line has for them. It does not know web sockets.
+const FRAME_KINDS: [(&str, &str); 6] = [("Script", "script"), ("Image", "image"), ("Media", "media"), ("XHR", "xmlhttprequest"), ("Fetch", "xmlhttprequest"), ("Ping", "ping")];
+
+/// A frame of another site has begun. It waits until its requests are watched.
+fn frame_began(core: &ICoreWebView2, about: &serde_json::Value) -> Result<()> {
+    let Some(line) = about["sessionId"].as_str() else { return Ok(()) };
+    let patterns: Vec<_> = FRAME_KINDS.iter().map(|(kind, _)| json!({ "urlPattern": "*", "resourceType": kind })).collect();
+    let _ = call_on(core, line, w!("Fetch.enable"), json!({ "patterns": patterns }));
+    let _ = watch_frames(core, line, true);
+    call_on(core, line, w!("Runtime.runIfWaitingForDebugger"), json!({}))
+}
+
+fn frame_asks(core: &ICoreWebView2, tab: TabId, line: &str, about: &serde_json::Value) -> Result<()> {
+    let (Some(id), Some(url)) = (about["requestId"].as_str(), about["request"]["url"].as_str()) else { return Ok(()) };
+    let word = FRAME_KINDS.iter().find(|(kind, _)| about["resourceType"] == *kind).map(|(_, word)| *word);
+    let page = text(|v| unsafe { core.Source(v) });
+    // Whose request it is decides whether something is foreign: a player may load its own parts.
+    let from = about["request"]["headers"]["Referer"].as_str().unwrap_or(&page);
+    if word.is_some_and(|word| stops_part(tab, url, from, &page, word)) {
+        return call_on(core, line, w!("Fetch.failRequest"), json!({ "requestId": id, "errorReason": "BlockedByClient" }));
+    }
+    call_on(core, line, w!("Fetch.continueRequest"), json!({ "requestId": id }))
+}
+
+/// Gives a tab the script that keeps advertisements out of YouTube, or takes it away. It counts from the next page on.
+pub fn watch_films(core: &ICoreWebView2, tab: TabId) {
+    let (script, old, turn) = GUARD.with_borrow_mut(|g| {
+        let on = Url::parse("https://www.youtube.com/").is_ok_and(|u| g.works_on(&u));
+        let film = g.shield.as_ref().map_or_else(Film::default, |s| s.film().clone());
+        let w = g.tabs.entry(tab).or_default();
+        w.film.1 += 1;
+        let mut hosts = vec!["youtube.com", "youtube-nocookie.com", "youtubekids.com"];
+        if crate::window::in_background() {
+            hosts.push("localhost");
+        }
+        let rules = json!({ "hosts": hosts, "cut": film.cut, "own": film.own }).to_string();
+        (on.then(|| include_str!("../ui/film.js").replace("/*RULES*/", &rules)), w.film.0.take(), w.film.1)
+    });
+    unsafe {
+        if let Some(old) = old {
+            let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old));
+        }
+        let Some(script) = script else { return };
+        let own = core.clone();
+        let _ = core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, number| {
+            // Changed again before the engine answered.
+            let late = GUARD.with_borrow_mut(|g| match g.tabs.get_mut(&tab) {
+                Some(w) if w.film.1 == turn => { w.film.0 = Some(number.clone()); false }
+                _ => true,
+            });
+            if late {
+                let _ = own.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(number));
+            }
+            Ok(())
+        })));
+    }
+}
+
+/// Something from a page was copied. Says whether it is a trap, and then keeps it for the question to the person.
+pub fn copied(tab: TabId, page: &Url, text: &str) -> bool {
+    GUARD.with_borrow_mut(|g| {
+        let caught = g.works_on(page) && trick::is_trap(text, g.tabs.get(&tab).is_some_and(|w| w.lures));
+        if caught {
+            g.tabs.entry(tab).or_default().trap = Some(text.to_owned());
+        }
+        caught
+    })
+}
+
+pub fn trap(tab: TabId) -> Option<String> {
+    GUARD.with_borrow(|g| g.tabs.get(&tab)?.trap.clone())
+}
+
+pub fn forget_trap(tab: TabId) {
+    GUARD.with_borrow_mut(|g| if let Some(w) = g.tabs.get_mut(&tab) { w.trap = None });
 }
 
 pub fn stops(tab: TabId, core: &ICoreWebView2, url: &str, kind: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> bool {
     let Some((_, word)) = KINDS.iter().find(|(k, _)| *k == kind) else { return false };
+    // The page itself, not a part of it. Whether it may open was decided when the visit started.
+    if kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && GUARD.with_borrow(|g| g.tabs.get(&tab).is_none_or(|w| w.moving)) {
+        return false;
+    }
+    let page = text(|v| unsafe { core.Source(v) });
+    stops_part(tab, url, &page, &page, word)
+}
+
+/// Whether something that `from` wants to load is stopped on this page.
+fn stops_part(tab: TabId, url: &str, from: &str, page: &str, word: &str) -> bool {
     GUARD.with_borrow_mut(|g| {
         let Some(shield) = g.shield.clone().filter(|_| g.on) else { return false };
-        // The page itself, not a part of it. Whether it may open was decided when the visit started.
-        if kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && g.tabs.get(&tab).is_none_or(|w| w.moving) {
-            return false;
-        }
-        let page = text(|v| unsafe { core.Source(v) });
-        if !shield.blocks(url, &page, word) || !Url::parse(&page).is_ok_and(|p| g.works_on(&p)) {
+        if !shield.blocks(url, from, word) || !Url::parse(page).is_ok_and(|p| g.works_on(&p)) {
             return false;
         }
         g.tabs.entry(tab).or_default().stopped += 1;
@@ -194,7 +288,7 @@ pub fn stops(tab: TabId, core: &ICoreWebView2, url: &str, kind: COREWEBVIEW2_WEB
 enum Heard {
     Hello { page: String },
     Names { page: String, classes: Vec<String>, ids: Vec<String> },
-    Press { link: Option<String>, on: String },
+    Press { link: Option<String>, on: String, #[serde(default)] lures: bool },
     Login { site: String, user: String, secret: String },
     Calm,
     Field { site: String, x: f64, y: f64, w: f64, h: f64 },
@@ -207,6 +301,12 @@ const WORLD: &str = "Dust";
 fn call(core: &ICoreWebView2, method: windows::core::PCWSTR, with: serde_json::Value) -> Result<()> {
     let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
     unsafe { core.CallDevToolsProtocolMethod(method, &HSTRING::from(with.to_string()), &done) }
+}
+
+/// The same for a part of the page that has a line of its own.
+fn call_on(core: &ICoreWebView2, line: &str, method: windows::core::PCWSTR, with: serde_json::Value) -> Result<()> {
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe { core.cast::<ICoreWebView2_11>()?.CallDevToolsProtocolMethodForSession(&HSTRING::from(line), method, &HSTRING::from(with.to_string()), &done) }
 }
 
 /// Lets one of the script's own functions run in the page it spoke from.
@@ -224,6 +324,21 @@ pub fn listen(core: &ICoreWebView2, tab: TabId) -> Result<()> {
                 let Some(context) = call["executionContextId"].as_i64().filter(|_| call["name"] == "dustTell") else { return Ok(()) };
                 let Ok(heard) = serde_json::from_str(call["payload"].as_str().unwrap_or_default()) else { return Ok(()) };
                 hear(&core, tab, context, heard)
+            })),
+            &mut 0,
+        )?;
+        core.GetDevToolsProtocolEventReceiver(w!("Target.attachedToTarget"))?.add_DevToolsProtocolEventReceived(
+            &DevToolsProtocolEventReceivedEventHandler::create(Box::new(|core, args| {
+                let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
+                frame_began(&core, &serde_json::from_str(&text(|v| args.ParameterObjectAsJson(v))).unwrap_or_default())
+            })),
+            &mut 0,
+        )?;
+        core.GetDevToolsProtocolEventReceiver(w!("Fetch.requestPaused"))?.add_DevToolsProtocolEventReceived(
+            &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |core, args| {
+                let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
+                let line = text(|v| args.cast::<ICoreWebView2DevToolsProtocolEventReceivedEventArgs2>().map_or(Ok(()), |a| a.SessionId(v)));
+                frame_asks(&core, tab, &line, &serde_json::from_str(&text(|v| args.ParameterObjectAsJson(v))).unwrap_or_default())
             })),
             &mut 0,
         )?;
@@ -252,13 +367,16 @@ fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<
                 return answer(core, context, "dustHide", &[&css, ""]);
             }
         },
-        Heard::Press { link, on } => {
+        Heard::Press { link, on, lures } => {
             let press = match (link.and_then(|l| Url::parse(&l).ok()), on.as_str()) {
                 (Some(link), "link") => Press::Link(link),
                 (_, "button") => Press::Button,
                 _ => Press::Elsewhere,
             };
-            GUARD.with_borrow_mut(|g| g.tabs.entry(tab).or_default().press = Some((Instant::now(), press)));
+            GUARD.with_borrow_mut(|g| {
+                let w = g.tabs.entry(tab).or_default();
+                (w.press, w.lures) = (Some((Instant::now(), press)), lures);
+            });
         }
         Heard::Login { site, user, secret } => post(Event::Login { tab, site, user, secret }),
         Heard::Calm => post(Event::Calm(tab)),

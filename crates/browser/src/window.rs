@@ -7,13 +7,13 @@ use std::{cell::RefCell, collections::HashMap, ffi::c_void, path::{Path, PathBuf
 use windows::Win32::{
     Foundation::{COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
-        Dwm::{DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWCP_DONOTROUND, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute, DwmSetWindowAttribute},
+        Dwm::{DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWCP_DONOTROUND, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::{
             ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, CreateSolidBrush, RGN_OR, SetWindowRgn, DeleteObject, FillRect, GetMonitorInfoW, HDC, HMONITOR, InvalidateRect,
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
         },
     },
-    System::{DataExchange::{CloseClipboard, RegisterClipboardFormatW, EmptyClipboard, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
+    System::{DataExchange::{CloseClipboard, RegisterClipboardFormatW, EmptyClipboard, GetClipboardData, GetClipboardOwner, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
     UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{Common::COMDLG_FILTERSPEC, FOLDERID_Downloads, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
@@ -31,6 +31,7 @@ pub fn register_classes() -> Result<HINSTANCE> {
             ..Default::default()
         };
         RegisterClassExW(&class);
+        RegisterClassExW(&WNDCLASSEXW { lpfnWndProc: Some(notices_proc), lpszClassName: w!("DustNotices"), style: CS_DROPSHADOW, ..class });
         RegisterClassExW(&WNDCLASSEXW { lpfnWndProc: Some(popup_proc), lpszClassName: w!("BrowserPopup"), style: CS_DROPSHADOW, ..class });
         Ok(instance)
     }
@@ -80,6 +81,7 @@ pub fn create(id: WindowId, dark: bool, bar: &str, before: Option<Placement>) ->
         )?;
         let dpi = GetDpiForWindow(hwnd) as i32;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, id as isize);
+        let _ = SetPropW(hwnd, ROOT, Some(HANDLE(ROOT_NUMBER.get() as _)));
         set_look(hwnd, dark, bar);
         let mut now = RECT::default();
         GetWindowRect(hwnd, &mut now)?;
@@ -252,6 +254,45 @@ pub fn copy_text(hwnd: HWND, text: &str) -> bool {
     copy(hwnd, UNICODE_TEXT, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>())
 }
 
+/// The text that was just copied, and the number of the program that did it.
+pub fn copied_text() -> Option<(u32, String)> {
+    unsafe {
+        let mut owner = 0;
+        GetWindowThreadProcessId(GetClipboardOwner().ok()?, Some(&mut owner));
+        // Somebody else may be looking at it at the same moment.
+        (0..10).find(|n| OpenClipboard(None).is_ok() || { std::thread::sleep(std::time::Duration::from_millis(n * 2)); false })?;
+        let text = GetClipboardData(13).ok().and_then(|data| {
+            let memory = windows::Win32::Foundation::HGLOBAL(data.0);
+            let (start, size) = (GlobalLock(memory).cast::<u16>(), GlobalSize(memory) / 2);
+            if start.is_null() {
+                return None;
+            }
+            let all = std::slice::from_raw_parts(start, size.min(20_000));
+            let text = String::from_utf16_lossy(&all[..all.iter().position(|c| *c == 0).unwrap_or(all.len())]);
+            let _ = GlobalUnlock(memory);
+            Some(text)
+        });
+        let _ = CloseClipboard();
+        Some((owner, text?))
+    }
+}
+
+/// Takes this text out of the clipboard, if it is still there.
+pub fn empty_clipboard(text: &str) {
+    if copied_text().is_some_and(|(_, now)| now == text) {
+        unsafe {
+            if OpenClipboard(None).is_ok() {
+                let _ = EmptyClipboard();
+                let _ = CloseClipboard();
+            }
+        }
+    }
+}
+
+pub fn is_in_front(hwnd: HWND) -> bool {
+    unsafe { GetForegroundWindow() == hwnd }
+}
+
 /// Copies a password. Programs that keep a history of what was copied, such as Windows itself, are told to leave it out.
 pub fn copy_secret(hwnd: HWND, text: &str) -> bool {
     copy_text(hwnd, text) && (in_background() || unsafe {
@@ -344,6 +385,54 @@ pub fn create_popup() -> Result<HWND> {
         let corners = DWMWCP_ROUND;
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &raw const corners as *const c_void, 4);
         Ok(hwnd)
+    }
+}
+
+/// The window for notifications: above everything, and never with the keyboard.
+pub fn create_notices() -> Result<HWND> {
+    unsafe {
+        let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        let hwnd = CreateWindowExW(
+            WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE, w!("DustNotices"), w!("Dust notifications"), WS_POPUP | WS_CLIPCHILDREN, 0, 0, 10, 10, None, None, Some(instance), None,
+        )?;
+        let corners = DWMWCP_ROUND;
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &raw const corners as *const c_void, 4);
+        Ok(hwnd)
+    }
+}
+
+/// In the corner of the screen on which this window is.
+pub fn place_notices(hwnd: HWND, beside: HWND, (width, height): (i32, i32), top: bool) {
+    let area = monitor(unsafe { MonitorFromWindow(beside, MONITOR_DEFAULTTONEAREST) }).rcWork;
+    let gap = scaled(hwnd, 14);
+    let height = height.min(area.bottom - area.top - 2 * gap);
+    let (left, up) = (area.right - gap - width, if top { area.top + gap } else { area.bottom - gap - height });
+    // Tests look at the page itself, and nobody at this screen is shown anything.
+    let (left, up) = if in_background() { (-32000, 0) } else { (left, up) };
+    unsafe {
+        let _ = SetWindowPos(hwnd, Some(HWND_TOPMOST), left, up, width, height, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+    }
+}
+
+pub fn destroy(hwnd: HWND) {
+    unsafe {
+        let _ = DestroyWindow(hwnd);
+    }
+}
+
+/// Whether something fills the screen that must not be disturbed: a film, a game or a talk.
+pub fn is_occupied() -> bool {
+    use windows::Win32::UI::Shell::{QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN, SHQueryUserNotificationState};
+    !in_background() && unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| [QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN].contains(&s))
+}
+
+/// The sound that the person chose in Windows for notifications.
+pub fn chime() {
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM};
+    if !in_background() {
+        unsafe {
+            let _ = PlaySoundW(w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM);
+        }
     }
 }
 
@@ -486,6 +575,143 @@ pub fn in_front(hwnd: HWND) -> bool {
     unsafe { GetForegroundWindow() == hwnd }
 }
 
+// Several profiles, one window: each profile is a Dust of its own, and their windows take each other's place.
+
+/// Every window of Dust says with this which folder of profiles it belongs to, and whether it only waits.
+const ROOT: PCWSTR = w!("DustRoot");
+const ASIDE: PCWSTR = w!("DustAside");
+thread_local! {
+    static ROOT_NUMBER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+pub fn set_root(number: u64) {
+    ROOT_NUMBER.set(number | 1); // never nothing
+}
+
+fn is_of_dust(hwnd: HWND) -> bool {
+    unsafe { GetPropW(hwnd, ROOT).0 as u64 == ROOT_NUMBER.get() }
+}
+
+/// The windows of all profiles.
+fn family() -> Vec<HWND> {
+    let (mut found, mut last) = (Vec::new(), None);
+    while let Ok(next) = unsafe { FindWindowExW(None, last, w!("BrowserWindow"), None) } {
+        if is_of_dust(next) {
+            found.push(next);
+        }
+        last = Some(next);
+    }
+    found
+}
+
+fn waits(hwnd: HWND) -> bool {
+    unsafe { !GetPropW(hwnd, ASIDE).is_invalid() }
+}
+
+/// Whether the person sees any window of any profile. A minimized one counts, as it is in the taskbar.
+pub fn any_seen() -> bool {
+    family().into_iter().any(|w| unsafe { IsWindowVisible(w).as_bool() })
+}
+
+fn without_fading(hwnd: HWND, act: impl FnOnce()) {
+    let set = |off: bool| unsafe {
+        let value = BOOL::from(off);
+        let _ = DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &raw const value as *const c_void, 4);
+    };
+    set(true);
+    act();
+    set(false);
+}
+
+/// Gives a window that is not showing the place of another profile's. Says whether that one fills its screen.
+pub fn copy_place(hwnd: HWND, from: isize) -> Option<bool> {
+    let from = HWND(from as _);
+    if !is_of_dust(from) {
+        return None;
+    }
+    let before = placement(from)?;
+    let mut now = RECT::default();
+    unsafe {
+        GetWindowRect(from, &mut now).ok()?;
+        // Snapped to a side, a window is elsewhere than where it would go back to.
+        let r = if before.maximized || IsIconic(from).as_bool() { RECT { left: before.left, top: before.top, right: before.right, bottom: before.bottom } } else { now };
+        SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE).ok()?;
+    }
+    Some(before.maximized)
+}
+
+/// Shows a window where another profile's is, right on top of it.
+pub fn show_instead(hwnd: HWND, maximized: bool, from: isize) {
+    without_fading(hwnd, || {
+        let maximized = copy_place(hwnd, from).unwrap_or(maximized);
+        unsafe {
+            let _ = RemovePropW(hwnd, ASIDE);
+            if in_background() {
+                let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+                return;
+            }
+            let _ = ShowWindow(hwnd, if maximized { SW_SHOWMAXIMIZED } else { SW_SHOWNORMAL });
+            let _ = SetForegroundWindow(hwnd);
+        }
+    });
+}
+
+/// Tells a window of another profile that what it wanted is showing.
+pub fn say_taken(from: isize, stays: bool) {
+    let from = HWND(from as _);
+    if is_of_dust(from) {
+        unsafe {
+            let _ = PostMessageW(Some(from), WM_TAKEN, WPARAM(stays.into()), LPARAM(0));
+        }
+    }
+}
+
+pub fn step_aside(hwnd: HWND) {
+    without_fading(hwnd, || unsafe {
+        let _ = SetPropW(hwnd, ASIDE, Some(HANDLE(1 as _)));
+        let _ = ShowWindow(hwnd, SW_HIDE);
+    });
+}
+
+pub fn step_forward(hwnd: HWND) {
+    unsafe {
+        let _ = RemovePropW(hwnd, ASIDE);
+        let _ = ShowWindow(hwnd, if in_background() { SW_SHOWNOACTIVATE } else { SW_SHOW });
+    }
+}
+
+/// The next window that comes to the front may be another program's, as the person asked for it here.
+pub fn let_others_forward() {
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+    }
+}
+
+/// Asks one window that waits to show itself again.
+pub fn call_back() {
+    if let Some(next) = family().into_iter().find(|w| waits(*w) && !is_ours(*w)) {
+        unsafe {
+            let _ = AllowSetForegroundWindow(ASFW_ANY);
+            let _ = PostMessageW(Some(next), WM_COME_BACK, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Closes the Dust that this dispatcher belongs to, if nobody sees it.
+pub fn close_unseen(dispatcher: HWND) -> bool {
+    let process_of = |hwnd| {
+        let mut process = 0;
+        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process)) };
+        process
+    };
+    let process = process_of(dispatcher);
+    let windows: Vec<HWND> = family().into_iter().filter(|w| process_of(*w) == process).collect();
+    if windows.is_empty() || !windows.iter().all(|w| waits(*w)) {
+        return false;
+    }
+    windows.into_iter().all(|w| unsafe { PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() })
+}
+
 pub fn is_minimized(hwnd: HWND) -> bool {
     unsafe { IsIconic(hwnd).as_bool() }
 }
@@ -498,6 +724,15 @@ pub fn hide(hwnd: HWND) {
 
 fn is_bare_alt(wparam: WPARAM, lparam: LPARAM) -> bool {
     wparam.0 & 0xfff0 == SC_KEYMENU as usize && lparam.0 != ' ' as isize
+}
+
+unsafe extern "system" fn notices_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    match message {
+        WM_CLOSE => LRESULT(0),
+        // The person goes on typing where they are.
+        WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
+        _ => unsafe { DefWindowProcW(hwnd, message, wparam, lparam) },
+    }
 }
 
 unsafe extern "system" fn popup_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -723,6 +958,14 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 // Esc puts the window back, and then it was not dropped anywhere.
                 let canceled = GetAsyncKeyState(VK_ESCAPE.0.into()) < 0 && !in_background();
                 post(Event::WindowDropped { window: id, canceled });
+            }
+            WM_TAKEN if id != 0 => {
+                post(Event::Taken { window: id, stays: wparam.0 == 1 });
+                return LRESULT(0);
+            }
+            WM_COME_BACK if id != 0 => {
+                post(Event::ComeBack(id));
+                return LRESULT(0);
             }
             WM_SETFOCUS if id != 0 => post(Event::Focused(id)),
             // Alt alone would open an invisible menu here, and every page would wait for it. Alt+Space still works.

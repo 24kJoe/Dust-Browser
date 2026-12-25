@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="LANGUAGE">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Dust</title>
+<style>
+:root { color-scheme: dark; --page: #12110f; --text: #f4efe7; --muted: #a9a196; --gold: #d9a860; --line: rgb(244 239 231 / .12); --danger: #e8604f; --ease-out: cubic-bezier(.23, 1, .32, 1); }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; overflow: hidden; }
+body { position: relative; background: radial-gradient(90% 120% at 82% 45%, #2b241b 0%, #1a1815 42%, var(--page) 78%); color: var(--text); font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", sans-serif; user-select: none; cursor: default; }
+[dir=rtl] body { background: radial-gradient(90% 120% at 18% 45%, #2b241b 0%, #1a1815 42%, var(--page) 78%); }
+#drag { position: absolute; inset: 0 0 auto; height: 48px; app-region: drag; }
+#captions { position: absolute; top: 0; inset-inline-end: 0; display: flex; app-region: no-drag; }
+#captions button { width: 46px; height: 38px; border-radius: 0; padding: 0; background: transparent; color: var(--muted); font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
+#captions button:hover { background: rgb(255 255 255 / .08); color: var(--text); }
+#captions #close:hover { background: #c42b1c; color: #fff; }
+canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+#planet { position: absolute; top: 50%; inset-inline-end: 84px; width: 236px; height: 236px; margin-top: -118px; opacity: 0; transition: opacity .9s ease; filter: drop-shadow(0 24px 60px rgb(217 168 96 / .22)); }
+#planet svg { width: 100%; height: 100%; }
+/* Only the planet and its ring, without the tile of the icon. */
+#planet svg > rect { display: none; }
+.whole #planet { opacity: 1; }
+main { position: absolute; inset-block: 0; inset-inline-start: 56px; width: 372px; display: flex; flex-direction: column; justify-content: center; }
+section { transition: opacity .32s var(--ease-out), transform .32s var(--ease-out); }
+@starting-style { section { opacity: 0; transform: translateY(10px); } }
+h1 { margin: 0 0 10px; font: 300 46px/1.1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.02em; text-wrap: balance; }
+[dir=rtl] h1 { font-weight: 400; font-size: 40px; line-height: 1.3; letter-spacing: 0; }
+p { margin: 0 0 26px; color: var(--muted); font-size: 15px; text-wrap: pretty; }
+.actions { display: flex; align-items: center; gap: 10px; }
+button { height: 44px; padding: 0 22px; border: 0; border-radius: 22px; background: rgb(255 255 255 / .08); color: var(--text); font: 600 14px "Segoe UI Variable Text", "Segoe UI", sans-serif; transition: background-color .14s ease, scale .16s var(--ease-out), filter .14s ease; }
+button:hover { background: rgb(255 255 255 / .14); }
+button:active { scale: .97; }
+#captions button:active { scale: 1; }
+.primary { padding: 0 30px; background: var(--text); color: #1a1815; }
+.primary:hover { background: #fff; }
+.danger { background: var(--danger); color: #fff; }
+.danger:hover { background: var(--danger); filter: brightness(1.1); }
+:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+label { display: flex; align-items: center; gap: 12px; margin: 0 0 26px; }
+label span { flex: 1; }
+label small { display: block; color: var(--muted); font-size: 12px; }
+input[type=checkbox] { appearance: none; flex: none; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 12px; background: rgb(255 255 255 / .14); transition: background-color .18s ease; }
+input[type=checkbox]::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: translate .2s var(--ease-out); }
+input:checked { background: var(--gold); }
+input:checked::after { translate: 18px; background: #1a1815; }
+[dir=rtl] input:checked::after { translate: -18px; }
+.risky:has(:checked) small { color: var(--danger); }
+.risky input:checked { background: var(--danger); }
+svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#planet svg { stroke: none; }
+.place { display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; margin: -8px 0 26px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 255 255 / .04); font-weight: 400; font-size: 13px; }
+.place svg { color: var(--gold); }
+.place bdi { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
+[dir=rtl] .place bdi { text-align: end; }
+.place em { font-style: normal; font-weight: 600; color: var(--gold); }
+#older { margin: -14px 0 22px; font-size: 13px; color: var(--gold); }
+#older bdi { overflow-wrap: anywhere; }
+main:has(#where:not([hidden])) { width: 470px; }
+#where h1 { font-size: 32px; margin-bottom: 20px; }
+/* Every drive is a small planet, and its ring shows how full it is. */
+#drives { display: flex; gap: 8px; margin-bottom: 16px; overflow-x: auto; scrollbar-width: none; }
+#drives button { display: flex; flex: none; align-items: center; gap: 12px; height: 60px; padding: 0 18px 0 10px; border: 1px solid var(--line); border-radius: 18px; background: rgb(255 255 255 / .03); font-weight: 400; text-align: start; }
+[dir=rtl] #drives button { padding: 0 10px 0 18px; }
+#drives button:hover { background: rgb(255 255 255 / .08); }
+#drives [aria-pressed=true] { border-color: var(--gold); background: rgb(217 168 96 / .1); }
+#drives i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #57524c, #2a2724 68%) content-box, conic-gradient(var(--gold) var(--full), rgb(255 255 255 / .14) 0) border-box; padding: 5px; font: 600 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+#drives b { display: block; font-size: 13px; }
+#drives small { color: var(--muted); font-size: 12px; }
+#drives.many { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
+#drives.many button { flex-direction: column; justify-content: center; gap: 5px; height: 78px; padding: 0 4px; text-align: center; }
+#drives.many b { display: none; }
+#drives.many + #here + #folders { height: 130px; }
+body:has(#where:not([hidden])) #version { display: none; }
+#here { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; color: var(--muted); font-size: 13px; }
+#here button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
+#here button:disabled { opacity: .3; }
+#here bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#folders { height: 148px; margin-bottom: 8px; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: rgb(18 17 15 / .5); scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .2) transparent; }
+#folders button { display: flex; align-items: center; gap: 12px; width: 100%; height: 34px; padding: 0 12px; border-radius: 10px; background: transparent; font-weight: 400; font-size: 13px; }
+#folders button:hover { background: rgb(255 255 255 / .07); }
+#folders button:active { scale: 1; }
+#folders svg { color: var(--gold); width: 16px; height: 16px; }
+#folders span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#folders div { padding: 10px 12px; color: var(--muted); font-size: 13px; }
+#where-why { min-height: 20px; margin: 0 0 10px; font-size: 13px; }
+#where-why.wrong { color: #f08a7c; }
+#far { font: 300 64px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; margin-bottom: 14px; }
+#track { height: 2px; margin-top: 4px; border-radius: 1px; background: var(--line); overflow: hidden; }
+#track i { display: block; height: 100%; background: var(--gold); transform: scaleX(0); transform-origin: left; }
+[dir=rtl] #track i { transform-origin: right; }
+#version { position: absolute; bottom: 22px; inset-inline-start: 56px; color: var(--muted); font-size: 12px; }
+@media (prefers-reduced-motion: reduce) { section, #planet, button { transition: none; } }
+</style>
+</head>
+<body>
+<canvas id="dust" aria-hidden="true"></canvas>
+<div id="planet" aria-hidden="true"><!--LOGO--></div>
+<div id="drag"></div>
+<div id="captions"><button id="minimize" aria-label="Minimize">&#xE921;</button><button id="close" aria-label="Close">&#xE8BB;</button></div>
+<main>
+  <section id="welcome" hidden>
+    <h1 id="title"></h1>
+    <p id="about"></p>
+    <label id="for-desktop"><input type="checkbox" id="desktop"><span>Put Dust on the desktop</span></label>
+    <label id="for-data" class="risky"><input type="checkbox" id="data"><span>Delete my data too<small>Bookmarks, passwords, history and groups of all profiles. This can't be undone.</small></span></label>
+    <p id="older" hidden></p>
+    <button id="place" class="place" aria-describedby="place-path"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.900a2 2 0 0 1-1.690-.900L9.600 3.900A2 2 0 0 0 7.930 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2z"/></svg><bdi id="place-path" dir="ltr"></bdi><em>Change</em></button>
+    <div class="actions"><button id="start"></button><button id="keep">Keep Dust</button></div>
+  </section>
+  <section id="where" hidden>
+    <h1>Where should Dust live?</h1>
+    <div id="drives" role="group" aria-label="Drives"></div>
+    <div id="here"><button id="up" aria-label="Up one folder"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5 12l7-7 7 7"/></svg></button><bdi id="here-path" dir="ltr"></bdi></div>
+    <div id="folders" role="group" aria-label="Folders"></div>
+    <p id="where-why" role="alert"></p>
+    <div class="actions"><button id="use" class="primary">Put it here</button><button id="where-back">Back</button></div>
+  </section>
+  <section id="running" hidden>
+    <h1>Dust is open</h1>
+    <p>It has to close for a moment. Its windows are closed the usual way, so nothing is lost.</p>
+    <div class="actions"><button id="close-dust" class="primary">Close Dust and continue</button><button id="back">Back</button></div>
+  </section>
+  <section id="working" hidden>
+    <div id="far" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div>
+    <p id="doing"></p>
+    <div id="track"><i></i></div>
+  </section>
+  <section id="finished" hidden>
+    <h1 id="end-title"></h1>
+    <p id="end-about" role="status"></p>
+    <div class="actions"><button id="open" class="primary">Open Dust</button><button id="again" class="primary">Try again</button><button id="end">Close</button></div>
+  </section>
+</main>
+<div id="version"></div>
+<script>
+"use strict";
+const WORDS = /*WORDS*/{}, $ = id => document.getElementById(id), tr = (text, ...values) => (WORDS[text] ?? text).replace(/\{(\d)\}/g, (_, at) => values[at]);
+const RTL = document.documentElement.lang === "ar", tell = (what, more = {}) => chrome.webview.postMessage({ do: what, ...more });
+document.documentElement.dir = RTL ? "rtl" : "ltr";
+for (const node of document.querySelectorAll("main *:not(svg, svg *), #captions button")) {
+  for (const part of node.childNodes) if (part.nodeType === 3 && part.data.trim()) part.data = tr(part.data.trim());
+  if (node.ariaLabel) node.ariaLabel = tr(node.ariaLabel);
+}
+
+// The dust. It drifts about, gathers into the planet while Dust is being installed, and blows away when it is removed.
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+const canvas = $("dust"), pen = canvas.getContext("2d");
+let width = 0, height = 0, formed = 0, wanted = 0, wind = 0, solid = 0, blowing = false, last = 0;
+const resize = () => { const d = devicePixelRatio; width = innerWidth; height = innerHeight; canvas.width = width * d; canvas.height = height * d; pen.setTransform(d, 0, 0, d, 0, 0); };
+const TILT = -28 * Math.PI / 180, SCALE = 236 / 512;
+const center = () => [RTL ? 84 + 118 : width - 84 - 118, height / 2];
+const motes = Array.from({ length: 1500 }, (_, i) => {
+  // A third of them is the ring, the others are the planet.
+  const ring = i % 3 === 0, turn = Math.random() * Math.PI * 2;
+  const [x, y] = ring ? [196 * Math.cos(turn), 64 * Math.sin(turn)] : (r => [r * Math.cos(turn), r * Math.sin(turn)])(124 * Math.sqrt(Math.random()));
+  const light = ring ? .95 : .45 + .5 * (1 - (x + y + 175) / 350);
+  return { ring, turn, x, y, light, far: 90 + Math.random() ** .6 * 420, at: Math.random() * Math.PI * 2, speed: (.02 + Math.random() * .06) * (Math.random() < .5 ? -1 : 1), size: .5 + Math.random() * 1.1, late: Math.random(), up: Math.random() - .5, gold: Math.random() < .55 };
+});
+const ease = v => v < .5 ? 4 * v ** 3 : 1 - (-2 * v + 2) ** 3 / 2;
+function draw(now) {
+  const step = Math.min(50, now - last || 16) / 1000;
+  last = now;
+  formed += (wanted - formed) * (1 - Math.exp(-step * 3.2));
+  if (blowing) wind += step;
+  solid += ((document.body.classList.contains("whole") ? 1 : 0) - solid) * (calm ? 1 : 1 - Math.exp(-step * (blowing ? 14 : 3)));
+  pen.clearRect(0, 0, width, height);
+  const [cx, cy] = center(), cos = Math.cos(TILT), sin = Math.sin(TILT), time = now / 1000;
+  for (const m of motes) {
+    const near = ease(Math.max(0, Math.min(1, formed * 1.6 - m.late * .6)));
+    const turn = m.at + time * m.speed;
+    const looseX = Math.cos(turn) * m.far * 1.1, looseY = Math.sin(turn * .9) * m.far * .62 + m.up * 60;
+    let [x, y] = m.ring ? [196 * Math.cos(m.turn + time * .12), 64 * Math.sin(m.turn + time * .12)] : [m.x, m.y];
+    // The back of the ring is behind the planet.
+    const behind = m.ring && y < 0 && Math.hypot(x, y) < 124;
+    [x, y] = [(x * cos - y * sin) * SCALE, (x * sin + y * cos) * SCALE];
+    let px = cx + looseX + (x - looseX) * near, py = cy + looseY + (y - looseY) * near;
+    let alpha = (1 - near) * (.12 + .4 * m.late) + near * m.light * (behind ? .15 : 1);
+    if (wind) {
+      const gone = Math.max(0, wind - m.late * 1.3);
+      px += (RTL ? 1 : -1) * gone ** 1.8 * (90 + m.size * 130);
+      py -= gone ** 1.5 * (30 + m.up * 150) + Math.sin(gone * 4 + m.at) * 9 * Math.min(1, gone);
+      alpha *= Math.max(0, 1 - gone / 2.4);
+    }
+    // Quieter behind the words, and gone once the real planet stands there.
+    const side = RTL ? width - px : px;
+    alpha *= Math.max(.12, Math.min(1, (side - ($("where").hidden ? 300 : 480)) / 180)) * (1 - solid);
+    if (alpha < .01) continue;
+    pen.globalAlpha = alpha;
+    pen.fillStyle = m.gold && near < .7 ? "#d9a860" : "#e9e4dc";
+    pen.beginPath();
+    pen.arc(px, py, m.size * (1 + .5 * (1 - near)), 0, 7);
+    pen.fill();
+  }
+  pen.globalAlpha = 1;
+  if (!calm && !document.hidden) requestAnimationFrame(draw);
+}
+const redraw = () => { if (calm) { formed = wanted; wind = blowing ? 9 : 0; draw(performance.now()); } };
+addEventListener("resize", () => { resize(); redraw(); });
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { last = 0; requestAnimationFrame(draw); } });
+
+// The place. A folder is only ever shown as text.
+let folder = "";
+const size = bytes => new Intl.NumberFormat(document.documentElement.lang === "ar" ? "ar-EG-u-nu-latn" : document.documentElement.lang, { maximumFractionDigits: bytes < 1e10 ? 1 : 0 }).format(bytes / 1073741824);
+const make = (tag, props, ...inside) => { const node = Object.assign(document.createElement(tag), props); node.append(...inside); return node; };
+const within = name => folder.endsWith("\\") ? folder + name : `${folder}\\${name}`;
+function showFolder(data) {
+  folder = data.folder;
+  $("here-path").textContent = folder;
+  $("up").disabled = !data.parent;
+  $("up").onclick = () => tell("look", { folder: data.parent });
+  $("drives").replaceChildren(...data.drives.map(d => {
+    const face = make("i", { textContent: d.root[0] });
+    face.style.setProperty("--full", `${Math.round((1 - d.free / d.all) * 100)}%`);
+    const node = make("button", { onclick: () => tell("look", { folder: d.root }) }, face, make("span", {}, make("b", { textContent: tr("Drive {0}", d.root[0]) }), make("small", { textContent: tr("{0} GB free", size(d.free)) })));
+    node.ariaPressed = String(folder.toLowerCase().startsWith(d.root.toLowerCase()));
+    return node;
+  }));
+  $("folders").replaceChildren(...data.folders.map(name => make("button", { onclick: () => tell("look", { folder: within(name) }) }, $("place").firstChild.cloneNode(true), make("span", { textContent: name, dir: "auto" }))));
+  $("drives").classList.toggle("many", data.drives.length > 3);
+  if (!data.folders.length) $("folders").append(make("div", { textContent: tr("There are no folders in here.") }));
+  $("folders").scrollTop = 0;
+  explain("");
+  if ($("where").hidden) show("where");
+}
+const explain = why => { $("where-why").className = why ? "wrong" : ""; $("where-why").textContent = why || tr("Dust gets a folder of its own in here."); };
+$("place").onclick = () => tell("look");
+$("use").onclick = () => tell("place", { folder });
+$("where-back").onclick = () => show("welcome");
+
+const show = name => { for (const s of document.querySelectorAll("section")) s.hidden = s.id !== name; document.querySelector(`#${name} button:not([hidden])`)?.focus({ focusVisible: false }); };
+// Other copies that were found. Their files go, and what the person has in Dust stays.
+const older = others => {
+  $("older").hidden = !others?.length || about.remove;
+  if ($("older").hidden) return;
+  const [before, after] = (others.length === 1 ? tr("An older copy was found in {0}. It goes, and your data stays.", "\0") : tr("{0} older copies were found. They go, and your data stays.", "\0")).split("\0"), what = document.createElement("bdi");
+  what.dir = "ltr"; what.textContent = others.length === 1 ? others[0] : others.length;
+  $("older").replaceChildren(before, what, after);
+};
+let about = null, shown = 0, target = 0, result = null;
+const start = close => tell("start", { desktop: $("desktop").checked, data: $("data").checked, close });
+// The number runs at its own pace, so a quick computer still shows something to look at.
+function count(now, before = now) {
+  shown = Math.min(target, shown + (now - before) / (calm ? 1 : 2200));
+  $("far").textContent = `${Math.round(shown * 100)}%`;
+  $("far").ariaValueNow = Math.round(shown * 100);
+  $("track").firstChild.style.transform = `scaleX(${shown})`;
+  if (!about.remove) { wanted = .12 + shown * .88; redraw(); }
+  if (result && (!result.done || shown >= 1)) return finish();
+  requestAnimationFrame(next => count(next, now));
+}
+function work() {
+  if (!$("working").hidden) return;
+  [shown, target, result] = [0, 0, null];
+  $("doing").textContent = about.remove ? tr("Taking Dust off this computer…") : tr("Gathering the dust…");
+  if (about.remove) { document.body.classList.remove("whole"); blowing = true; redraw(); }
+  show("working");
+  requestAnimationFrame(count);
+}
+function finish() {
+  const good = result.done;
+  $("open").hidden = !good || about.remove;
+  $("again").hidden = good;
+  $("end-title").textContent = !good ? tr("That didn't work") : about.remove ? tr("Dust is gone") : tr("Dust is ready");
+  $("end-about").textContent = !good ? result.trouble : !about.remove ? tr("It is in the Start menu. Have a calm time on the web.") : $("data").checked ? tr("Everything you had in it is deleted too. Thank you for trying it.") : tr("Your bookmarks, passwords and history are still here, in case you come back.");
+  if (good && !about.remove) document.body.classList.add("whole");
+  if (!good && about.remove) { blowing = false; wind = 0; }
+  show("finished");
+  redraw();
+}
+chrome.webview.addEventListener("message", ({ data }) => {
+  if (data.version) {
+    about = data;
+    const newer = data.had !== null && data.had !== data.version;
+    $("title").textContent = data.remove ? tr("Remove Dust?") : data.had === null ? "Dust" : newer ? tr("A newer Dust") : tr("Dust is already here");
+    $("about").textContent = data.remove ? tr("The program and its shortcuts go. You decide about everything you kept in it.") : data.had === null ? tr("A calm browser for Windows. It installs in a moment, only for you.") : newer ? tr("Everything you have in it stays as it is.") : tr("You can install it again. Everything you have in it stays as it is.");
+    $("for-desktop").hidden = data.remove;
+    $("for-data").hidden = $("keep").hidden = !data.remove;
+    $("place").hidden = data.remove;
+    $("place-path").textContent = data.place;
+    older(data.others);
+    $("desktop").checked = data.desktop;
+    $("start").textContent = data.remove ? tr("Remove") : data.had === null ? tr("Install") : newer ? tr("Update") : tr("Install again");
+    $("start").className = data.remove ? "danger" : "primary";
+    $("version").textContent = `Dust ${data.version}`;
+    wanted = data.remove ? 1 : .12;
+    formed = solid = data.remove ? 1 : 0;
+    document.body.classList.toggle("whole", data.remove);
+    show("welcome");
+    redraw();
+  } else if (data.drives) showFolder(data);
+  else if (data.refused) explain(data.refused);
+  else if (data.place) { $("place-path").textContent = data.place; older(data.others); show("welcome"); }
+  else if (data.running) show("running");
+  else if (data.far) { target = Math.max(target, Math.min(data.far, .97)); }
+  else if ("done" in data) { result = data; if (data.done) target = 1; if ($("working").hidden) work(), result = data, target = 1; }
+});
+$("start").onclick = () => { start(false); };
+$("close-dust").onclick = () => start(true);
+$("again").onclick = () => start(false);
+$("back").onclick = () => show("welcome");
+$("open").onclick = () => tell("open");
+for (const id of ["keep", "end", "close"]) $(id).onclick = () => tell("close");
+$("minimize").onclick = () => tell("minimize");
+addEventListener("keydown", e => { if (e.key === "Escape" && !$("where").hidden) show("welcome"); else if (e.key === "Escape" && $("working").hidden) tell("close"); });
+// The first word about how far it is begins the scene.
+chrome.webview.addEventListener("message", ({ data }) => { if (data.far && !result && $("working").hidden) { work(); target = Math.min(data.far, .97); } });
+resize();
+requestAnimationFrame(draw);
+tell("ready");
+</script>
+</body>
+</html>

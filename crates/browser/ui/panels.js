@@ -17,16 +17,88 @@ const buttons = {
   copy_link: ["\uE71B", tr("Copy this page's link"), () => send("copy_link")],
   devtools: ["\uE943", tr("Developer tools (F12)"), () => send("shortcut", { name: "dev_tools" })],
   media: ["\uEC4F", tr("Music and video"), () => send("panel", { name: "media" })],
-  downloads: ["\uE896", tr("Downloads (Ctrl+J)"), () => send("show_downloads")],
+  downloads: ["\uE896", tr("Downloads (Ctrl+J)"), e => send("files_menu", { asked: true, ...below(e.currentTarget) })],
   find: ["\uE721", tr("Find in page (Ctrl+F)"), () => send("shortcut", { name: "find" })],
   print: ["\uE749", tr("Print (Ctrl+P)"), () => send("shortcut", { name: "print" })],
   focus: ["\uE7B3", tr("Focus on this tab (Ctrl+Shift+F)"), () => send("shortcut", { name: "focus_mode" })],
   customize: ["\uE790", tr("Customize Dust"), () => send("panel", { name: "customize" })],
   profile: ["", tr("Profile"), e => send("profile_menu", below(e.currentTarget))],
 };
+// Some buttons only mean something at times, and are only there then.
+const LINGER = 10 * 60 * 1000;
+let heardAt = -LINGER, knownFiles = null;
+const isNeeded = name => ({
+  // The row of profiles above has it already.
+  profile: () => $("people").hidden,
+  extensions: () => state.extensions.length > 0,
+  media: () => state.playing || state.panel === "media" || performance.now() - heardAt < LINGER,
+  downloads: () => state.view === "downloads" || state.downloads.some(f => f.active || performance.now() - (knownFiles?.get(f.id) ?? -LINGER) < LINGER),
+})[name]?.() ?? true;
+/** Opens the list of downloads when one begins, ends or asks something. */
+function followFiles() {
+  if (state.playing) heardAt = performance.now();
+  const before = knownFiles, now = performance.now();
+  // For each file since when it is over, or that it is not.
+  knownFiles = new Map(state.downloads.map(f => [f.id, f.active ? null : before ? before.get(f.id) ?? now : -LINGER]));
+  if (!before) return;
+  // One that waits for an answer has a question of its own below the toolbar.
+  const news = state.downloads.some(f => !f.review && !before.has(f.id) || !f.active && before.get(f.id) === null && f.status !== tr("Canceled"));
+  if (news && state.view !== "downloads" && !state.fullscreen) requestAnimationFrame(() => send("files_menu", { asked: false, ...below([$("buttons").querySelector('[data-button="downloads"]'), $("more")].find(b => b?.offsetWidth) ?? $("menu")) }));
+}
+setInterval(() => { if (state) fitButtons(); }, 30000);
+// Buttons there is no room for wait behind one more button, the least used first.
+const LEAST = ["print", "customize", "copy_link", "find", "devtools", "focus", "media", "private", "history", "bookmarks"];
+function fitButtons() {
+  if (!state || carried?.live) return;
+  const all = [...$("buttons").children], width = innerWidth, rank = b => { const at = LEAST.indexOf(b.dataset.button); return at >= 0 ? at : { downloads: 98, extensions: 97 }[b.dataset.button] ?? 50; };
+  const wanted = all.filter(b => isNeeded(b.dataset.button));
+  const address = Math.max(230, Math.min(width * .46, 760)), left = [...$("back").parentNode.children].reduce((n, b) => n + (b.offsetWidth ? b.offsetWidth + 2 : 0), 0);
+  const room = Math.floor((width - 40 - left - address - 34) / 34);
+  const fits = wanted.length <= room ? wanted : [...wanted].sort((a, b) => rank(b) - rank(a)).slice(0, Math.max(0, room - 1));
+  for (const b of all) b.hidden = !fits.includes(b);
+  $("more").hidden = fits.length === wanted.length;
+}
+$("more").onclick = e => {
+  const names = [...$("buttons").children].filter(b => b.hidden && isNeeded(b.dataset.button));
+  send("more_menu", { names: names.map(b => b.dataset.button), labels: names.map(b => b.ariaLabel.replace(/ \([^()]*\)$/, "")), ...below(e.currentTarget) });
+};
+/** One of them was chosen in that list. */
+function pressButton(name) {
+  if (name.startsWith("ext:")) return $("buttons").querySelector(`[data-button="${CSS.escape(name)}"]`)?.click();
+  buttons[name]?.[2]({ currentTarget: $("more") });
+}
+
+// Every profile, before the tabs. Another one takes the place of this window.
+let shownPeople = "";
+function showPeople() {
+  const { profiles, profile } = state;
+  $("people").hidden = profiles.length < 2 || state.private || !!state.focus;
+  const key = JSON.stringify([profiles, profile]);
+  if (key === shownPeople) return;
+  shownPeople = key;
+  $("people").classList.toggle("many", profiles.length > 3);
+  $("people").replaceChildren(...profiles.map((p, i) => {
+    const mine = p.id === profile.id, node = button("", e => {
+      if (mine) return send("profile_menu", startOfNode(e.currentTarget));
+      node.ariaBusy = "true";
+      setTimeout(() => { node.ariaBusy = null; }, 12000);
+      send("profile_switch", { id: p.id });
+    });
+    node.append(person(p), el("span", { className: "name", dir: "auto", textContent: p.name }));
+    node.dataset.color = p.color;
+    node.dataset.person = p.id;
+    node.ariaPressed = String(mine);
+    node.title = mine ? tr("Profile: {0}", p.name) : i < 9 ? `${p.name} (Alt+${i + 1})` : p.name;
+    node.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); send("person_menu", { id: p.id, ...at(e) }); };
+    return node;
+  }));
+}
+addEventListener("visibilitychange", () => { for (const node of $("people").children) node.ariaBusy = null; });
+
 let shownButtons = "";
 function showButtons() {
   const { look, profile } = state;
+  followFiles();
   const key = JSON.stringify([look.buttons, profile, state.extensions]);
   if (key !== shownButtons && !carried) {
     shownButtons = key;
@@ -43,7 +115,9 @@ function showButtons() {
   for (const name of ["history", "bookmarks", "media", "customize"]) at(name)?.classList.toggle("on", state.panel === name || name === "media" && state.playing);
   const active = state.downloads.filter(d => d.active), known = active.filter(d => d.total > 0), sum = what => known.reduce((n, d) => n + d[what], 0);
   at("downloads")?.classList.toggle("busy", !!active.length);
+  at("downloads")?.classList.toggle("asks", active.some(f => f.review));
   at("downloads")?.style.setProperty("--done", known.length ? `${Math.round(sum("received") / sum("total") * 100)}%` : "100%");
+  fitButtons();
 }
 
 /** An extension's own button. One that is switched off has none. */
@@ -83,6 +157,7 @@ const drop = e => {
   if (!live) return;
   node.classList.remove("carried");
   if (e.type === "pointercancel") { shownButtons = ""; return showButtons(); }
+  fitButtons();
   addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
   // Buttons that are not showing keep their place in the list.
   const shown = [...$("buttons").children].map(b => b.dataset.button), rest = state.look.buttons.filter(b => b !== node.dataset.button);
@@ -130,9 +205,48 @@ $("store-add").onclick = () => send("store_add");
 
 // Bookmarks bar
 
+// Groups come first: a click opens one, goes to it, or puts it away when it is showing.
+let shownKept = "", peekTimer = 0, peekEnd = 0;
+const startOfNode = node => { const r = node.getBoundingClientRect(); return { x: Math.round((RTL ? r.right : r.left) * devicePixelRatio), y: Math.round((r.bottom + 4) * devicePixelRatio) }; };
+function showKept() {
+  const key = JSON.stringify(state.saved);
+  if (key === shownKept) return;
+  shownKept = key;
+  // Kept between updates, so a click is never lost to a redraw.
+  const old = new Map([...$("kept").children].map(n => [Number(n.dataset.group), n]));
+  $("kept").replaceChildren(...state.saved.map(g => {
+    const node = old.get(g.id) ?? keptGroup(g.id), name = g.name || tr("Unnamed group");
+    node.dataset.color = g.color;
+    node.lastChild.textContent = name;
+    node.classList.toggle("open", g.open);
+    node.classList.toggle("showing", g.showing);
+    node.ariaExpanded = String(g.open);
+    node.ariaLabel = tr("Group {0}, tabs: {1}", name, g.count);
+    return node;
+  }));
+  $("all-groups").hidden = !state.saved.length;
+}
+function keptGroup(id) {
+  const node = button("", () => send("kept_press", { group: id }));
+  node.append(el("i"), el("span", { className: "name", dir: "auto" }));
+  node.dataset.group = id;
+  node.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); clearTimeout(peekTimer); send("kept_menu", { group: id, ...at(e) }); };
+  node.onpointerenter = e => {
+    if (e.pointerType === "touch" || e.buttons) return;
+    clearTimeout(peekEnd);
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(() => send("kept_peek", { group: id, ...startOfNode(node) }), 380);
+  };
+  node.onpointerleave = () => { clearTimeout(peekTimer); peekEnd = setTimeout(send, 220, "kept_peek_end"); };
+  node.onpointerdown = () => clearTimeout(peekTimer);
+  return node;
+}
+$("all-groups").onclick = e => send("kept_list", startOfNode(e.currentTarget));
+
 let shownBookmarks = null;
 function showBookmarks() {
-  $("bookmarks").hidden = !state.look.bookmarks_bar || !bookmarks.length;
+  $("bookmarks").hidden = !state.look.bookmarks_bar || !bookmarks.length && !state.saved.length;
+  showKept();
   if (shownBookmarks === bookmarks) return;
   shownBookmarks = bookmarks;
   $("bookmark-row").replaceChildren(...bookmarks.map(({ entry, icon: image }) => {
@@ -413,7 +527,7 @@ function customize() {
       heading(tr("My themes")), saved, el("div", { className: "keep" }, name, save), button(tr("Back to Dust's own look"), () => setLook(l => { l.style = structuredClone(PLAIN); }), "soft wide")]],
     background: [tr("Background"), [scenes, button(tr("Choose your own picture"), () => file.click(), "soft wide"), file, problem, noPicture, dim, motes]],
     toolbar: [tr("Toolbar"), [segments(tr("Space"), [["compact", tr("Compact")], ["normal", tr("Normal")], ["roomy", tr("Roomy")]], () => state.look.density, d => setLook(l => { l.density = d; })),
-      lookFlip(tr("Bookmarks bar"), "bookmarks_bar"), lookFlip(tr("Address on the left"), "address_left"), heading(tr("Buttons")), list]],
+      lookFlip(tr("Bookmarks bar"), "bookmarks_bar"), lookFlip(tr("Address on the left"), "address_left"), lookFlip(tr("Full address"), "full_address"), heading(tr("Buttons")), list]],
     home: [tr("Homepage"), [lookFlip(tr("Clock and date"), "clock"), lookFlip(tr("Bookmarks"), "home_bookmarks"), flip(tr("Frequently visited sites"), () => state.settings.frequent, on => send("set_frequent", { on }))]],
   };
   const sheets = Object.entries(tabs).map(([id, [title, nodes]]) => { const node = el("div", { className: "sheet-part", role: "tabpanel", ariaLabel: title }, ...nodes); node.dataset.sheet = id; return node; });
@@ -446,11 +560,6 @@ async function shrink(file) {
 
 // Downloads
 
-const FILE_KINDS = [
-  ["\uE8B9", "pink", /\.(jpe?g|png|gif|webp|avif|heic|bmp|svg|ico|tiff?|psd)$/i], ["\uE714", "purple", /\.(mp4|mkv|webm|mov|avi|m4v|wmv)$/i], ["\uEC4F", "teal", /\.(mp3|wav|flac|m4a|ogg|opus|aac)$/i],
-  ["\uE8B7", "yellow", /\.(zip|rar|7z|tar|gz|xz|iso|cab)$/i], ["\uE8A5", "red", /\.pdf$/i], ["\uE9F9", "green", /\.(xlsx?|csv|ods)$/i], ["\uE8A5", "blue", /\.(docx?|odt|txt|rtf|md|pptx?|epub)$/i],
-  ["\uECAA", "grey", /\.(exe|msi|msix|bat|cmd|ps1|jar)$/i], ["\uE943", "grey", /\.(js|ts|json|html?|css|py|rs|c|cpp|java|xml)$/i],
-];
 const fileNodes = new Map();
 let fileQuery = "", shownFiles = "";
 views.downloads = () => {
@@ -489,13 +598,10 @@ function makeFile(id) {
   const node = el("section", { className: "file" }, type, el("div", {}, name, about, bar), does);
   let shown = "";
   return { node, show(f) {
-    const [glyph, color] = FILE_KINDS.find(([, , names]) => names.test(f.name)) ?? ["\uE7C3", "grey"];
+    const [glyph, color] = fileKind(f.name);
     type.textContent = glyph; node.dataset.color = color;
     name.textContent = f.name; name.title = f.name;
-    const left = f.speed > 0 && f.total > 0 ? (f.total - f.received) / f.speed : 0;
-    const time = new Date(f.at * 1000).toLocaleTimeString(LOCALE, { timeStyle: "short" });
-    about.textContent = f.missing ? tr("Moved or deleted") : [f.status, f.active && !f.paused && f.speed > 0 ? tr("{0} MB/s", (f.speed / 1e6).toFixed(1)) : "",
-      f.active && !f.paused && left ? left < 60 ? tr("{0} seconds left", Math.ceil(left)) : left < 3600 ? tr("{0} minutes left", Math.ceil(left / 60)) : tr("{0} hours left", (left / 3600).toFixed(1)) : "", f.active ? "" : time].filter(Boolean).join(" · ");
+    about.textContent = fileAbout(f);
     bar.hidden = !f.active;
     if (f.total > 0) { bar.max = f.total; bar.value = f.received; } else bar.removeAttribute("value");
     node.classList.toggle("gone", f.missing);
@@ -546,9 +652,9 @@ views.profiles = () => {
   const cards = state.profiles.map(p => {
     const mine = p.id === state.profile.id, starts = p.id === state.start;
     if (editingPerson !== p.id) {
-      const open = button("", () => { if (!mine) send("profile_open", { id: p.id }); }, "open");
+      const open = button("", () => { if (!mine) send("profile_switch", { id: p.id }); }, "open");
       open.append(person(p), el("b", { textContent: p.name }), el("small", { textContent: [mine && tr("You are here"), starts && tr("Opens with Dust")].filter(Boolean).join(" \u00b7 ") || tr("Open") }));
-      open.title = mine ? "" : tr("Open {0} in its own window", p.name);
+      open.title = mine ? "" : p.name;
       const pencil = icon("\uE70F", tr("Edit {0}", p.name), () => editPerson(p.id));
       pencil.classList.add("pencil");
       const node = el("section", { className: `card who${mine ? " mine" : ""}` }, open, pencil);

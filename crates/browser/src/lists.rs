@@ -5,19 +5,22 @@ use crate::{events::{Distant, tell_from_afar}, store::test_store, web::{Place, W
 use browser_core::{Url, shield::Shield};
 use std::{fs, path::{Path, PathBuf}, sync::Arc, time::Duration};
 
-const LISTS: [&str; 6] = [
+const LISTS: [&str; 8] = [
     "https://easylist.to/easylist/easylist.txt",
     "https://easylist.to/easylist/easyprivacy.txt",
     "https://easylist-downloads.adblockplus.org/liste_ar.txt",
     "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
+    "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
+    "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
     "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
     "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
 ];
 const BETTING: &str = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling-only/hosts";
 const LARGEST: usize = 12_000_000;
-const FRESH: Duration = Duration::from_secs(3 * 24 * 3600);
+/// YouTube changes often, and the lists follow within a day.
+const FRESH: Duration = Duration::from_secs(24 * 3600);
 /// Goes up when Dust reads the lists in another way, so that an older file is made anew.
-const FORM: &str = "shield-1.bin";
+const FORM: &str = "shield-2.bin";
 
 fn age(file: &Path) -> Option<Duration> {
     fs::metadata(file).ok()?.modified().ok()?.elapsed().ok()

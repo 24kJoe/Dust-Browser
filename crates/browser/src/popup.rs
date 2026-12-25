@@ -35,8 +35,19 @@ pub enum Kind {
     Question,
     /// The name, colour and tabs of a group.
     Group(usize),
+    /// The name and colour of a group in the bookmarks bar, open or not.
+    Kept(usize),
+    /// The tabs of a group the mouse rests on, and all groups. Each line is a group, or one tab of it.
+    Peek(Vec<(usize, Option<usize>)>),
+    Groups(Vec<(usize, Option<usize>)>),
     Bookmark(String),
     Person,
+    /// What is being downloaded. One that opened by itself leaves the keyboard where it is.
+    Files { asked: bool },
+    /// Buttons of the toolbar that there is no room for.
+    More(Vec<String>),
+    /// Another profile in the row of profiles.
+    Other(String),
     /// What is behind the lock of this tab, for this site.
     Site(TabId, String),
     /// How a focus session starts, or how it goes.
@@ -190,8 +201,8 @@ impl Popup {
         self.send(&content);
         let before = self.open.take().filter(|_| same);
         let shown = before.as_ref().is_some_and(|o| o.shown);
-        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Bookmark(_) | Kind::Tabs | Kind::Site(..) | Kind::Focus)), |o| o.watch);
-        let keyed = !matches!(kind, Kind::Suggestions(..) | Kind::Accounts { .. });
+        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Kept(_) | Kind::Groups(_) | Kind::Bookmark(_) | Kind::Tabs | Kind::Site(..) | Kind::Focus | Kind::Files { .. })), |o| o.watch);
+        let keyed = !matches!(kind, Kind::Suggestions(..) | Kind::Accounts { .. } | Kind::Peek(_) | Kind::Files { asked: false });
         self.open = Some(Open { window, anchor, kind, owner, shown, keyed, watch });
         true
     }
@@ -258,13 +269,28 @@ impl Popup {
 
     /// Looks where the mouse is, many times a second. Windows only tells a menu about leaving if it ever had the keyboard.
     pub fn look(&mut self) {
-        if !self.takes_keyboard() {
+        if !self.takes_keyboard() && !self.peeks() && !self.shows_files() {
             return;
         }
         let Some(open) = self.open.as_mut().filter(|o| o.shown) else { return };
         let Some((distance, pressed, ours)) = window::mouse_around(self.hwnd, &self.shape) else { return };
         if open.watch.step(self.started.elapsed().as_millis() as u64, distance * 1000 / window::scaled(self.hwnd, 1000).max(1), pressed, ours) {
             self.left = Some(Instant::now());
+            self.close();
+        }
+    }
+
+    pub fn peeks(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| matches!(o.kind, Kind::Peek(_)))
+    }
+
+    pub fn shows_files(&self) -> bool {
+        self.open.as_ref().is_some_and(|o| matches!(o.kind, Kind::Files { .. }))
+    }
+
+    /// The mouse has left the group. What it shows stays only if the mouse went there.
+    pub fn peek_over(&mut self) {
+        if self.peeks() && window::mouse_around(self.hwnd, &self.shape).is_none_or(|(distance, ..)| distance > 0) {
             self.close();
         }
     }

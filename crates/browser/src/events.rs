@@ -12,8 +12,28 @@ pub type TabId = usize;
 pub type WindowId = usize;
 pub const WM_DRAIN: u32 = WM_APP + 1;
 pub const WM_ACTIVATE_EXISTING: u32 = WM_APP + 2;
+/// Between the Dusts of several profiles. The first and the last go to a window, the other to a dispatcher.
+pub const WM_TAKEN: u32 = WM_APP + 3;
+pub const WM_OTHERS_GONE: u32 = WM_APP + 4;
+pub const WM_COME_BACK: u32 = WM_APP + 5;
+
+/// A profile is wanted in the place of this window of another one, perhaps with a page from there.
+#[derive(Debug, Clone, Deserialize, serde::Serialize)]
+pub struct Arrival {
+    pub from: isize,
+    pub url: Option<String>,
+}
 
 pub enum Event {
+    Arrival(Arrival),
+    /// The other profile shows what was wanted, in the place of this window or in one of its own.
+    Taken { window: WindowId, stays: bool },
+    /// A window of some profile was closed.
+    OthersGone,
+    /// The clipboard has something new in it.
+    Copied,
+    /// The only window that was left is this one.
+    ComeBack(WindowId),
     SecondLaunch { private: bool },
     ThemeChanged,
     Resized(WindowId),
@@ -67,6 +87,11 @@ pub enum Event {
     Picture { tab: TabId, png: Vec<u8> },
     PopupReady(Result<ICoreWebView2Controller>),
     Popup(PopupCommand),
+    /// A site has something to tell.
+    Notified { tab: TabId, id: usize, text: crate::engine::NoticeText },
+    NoticeGone(usize),
+    NoticesReady(Result<ICoreWebView2Controller>),
+    Notice(NoticeCommand),
     /// A page was right-clicked, at this point inside its view.
     PageMenu { tab: TabId, request: MenuRequest, items: Vec<MenuItem>, under: Under, x: i32, y: i32 },
     /// The readable part of a page, to show or only to know that there is one.
@@ -211,6 +236,21 @@ impl Drop for MenuRequest {
     }
 }
 
+/// What the cards in the corner of the screen say.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "cmd", rename_all = "snake_case")]
+pub enum NoticeCommand {
+    Ready,
+    Size { width: i32, height: i32 },
+    Open { id: usize },
+    Close { id: usize },
+    CloseAll,
+    /// Nothing more from the site this one came from.
+    Off { id: usize },
+    #[serde(skip)]
+    Crashed,
+}
+
 /// Requests from the popup. `turn` says which content it was showing.
 #[derive(Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
@@ -229,6 +269,8 @@ pub enum PopupCommand {
     Edit { turn: usize, name: String, color: String },
     /// A focus session starts.
     Focus { turn: usize, goal: String, minutes: u32, stay: bool, hush: bool },
+    /// Something is done with a download, or with all of them.
+    File { turn: usize, id: usize, act: String },
     Close,
     /// The keyboard went to another window.
     #[serde(skip)]
@@ -300,6 +342,16 @@ pub enum Command {
     OpenBehind { url: String },
     RenameFavorite { url: String, title: String },
     FavoriteMenu { url: String, x: i32, y: i32 },
+    /// A kept group in the bookmarks bar: opens it, goes to it, or puts it away.
+    KeptPress { group: usize },
+    /// The mouse rests on one, or has left it.
+    KeptPeek { group: usize, x: i32, y: i32 },
+    KeptPeekEnd,
+    /// All of them, with a search.
+    KeptList { x: i32, y: i32 },
+    KeptMenu { group: usize, x: i32, y: i32 },
+    /// A tab was dropped on one.
+    KeptTake { group: usize, id: TabId },
     FoldGroup { group: usize },
     GroupMenu { group: usize, x: i32, y: i32 },
     Media,
@@ -363,7 +415,17 @@ pub enum Command {
     ProfileMenu { x: i32, y: i32 },
     ProfileAdd { name: String, color: String, open: bool },
     ProfileEdit { id: String, name: String, color: String },
+    /// In a window of its own.
     ProfileOpen { id: String },
+    /// In the place of this window.
+    ProfileSwitch { id: String },
+    /// The toolbar's buttons that there is no room for.
+    /// Shows how notifications look.
+    NoticeTry,
+    /// The list of downloads below its button. `asked` when the button was pressed, and not when a download began or ended.
+    FilesMenu { x: i32, y: i32, asked: bool },
+    MoreMenu { names: Vec<String>, labels: Vec<String>, x: i32, y: i32 },
+    PersonMenu { id: String, x: i32, y: i32 },
     ProfileStart { id: String },
     ProfileDelete { id: String },
     ProfileShortcut { id: String },
@@ -394,6 +456,11 @@ pub enum Command {
     SetPrivateSearch { name: Option<String> },
     /// The engine that is showing wants proof that no robot is searching, so another one is asked.
     SearchElsewhere { name: String },
+    /// What to do with a command that a page put into the clipboard.
+    Trap { keep: bool },
+    /// Tests never touch the real clipboard.
+    #[cfg(debug_assertions)]
+    TestCopied { text: String },
     /// Adds a site to the homepage, or changes the one that had the address `old`.
     SitePut { old: Option<String>, name: String, url: String },
     SiteRemove { url: String },

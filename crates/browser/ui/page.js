@@ -41,6 +41,15 @@
   };
   tell("hello", { page });
 
+  // Whether the page tells people to open the Run box of Windows and paste something there.
+  let lures = false, asked = 0;
+  const luring = () => {
+    if (lures || Date.now() - asked < 1500) return lures;
+    asked = Date.now();
+    const text = (document.body?.textContent ?? "").slice(0, 200000);
+    return lures = /(?:\bwin(?:dows)?(?:\s+(?:key|button|logo))?(?:\s+key)?|⊞|❖|🪟)["'”)\]\s]*(?:\+|&|and|و)?["'“(\[\s]*[RX]\b/i.test(text) && /\b(?:ctrl|control)["'”)\]\s]*\+?["'“(\[\s]*V\b/i.test(text);
+  };
+
   // What was pressed. Something large and empty that lies over a page or a player is not a link that anybody meant.
   const press = e => {
     if (!e.isTrusted) return;
@@ -52,9 +61,9 @@
     };
     const player = path.some(n => n instanceof HTMLVideoElement) || (e.clientX !== undefined && document.elementsFromPoint(e.clientX, e.clientY).some(n => n instanceof HTMLVideoElement))
       || path.slice(0, 4).some(n => /\b(play|player|jw-|vjs-|plyr)/i.test(`${n.className?.baseVal ?? n.className} ${n.id}`));
-    if (link && /^https?:/.test(link.href) && !link.getAttribute("href").startsWith("#") && !cover(link)) return tell("press", { link: link.href, on: "link" });
+    if (link && /^https?:/.test(link.href) && !link.getAttribute("href").startsWith("#") && !cover(link)) return tell("press", { link: link.href, on: "link", lures: luring() });
     const button = !player && path.find(n => n.matches("a, button, input, select, label, summary, [role=button], [role=link], [role=menuitem], [role=tab], [onclick]"));
-    tell("press", { link: null, on: button && !cover(button) ? "button" : "elsewhere" });
+    tell("press", { link: null, on: button && !cover(button) ? "button" : "elsewhere", lures: luring() });
   };
   addEventListener("pointerdown", press, true);
   addEventListener("keydown", e => { if (e.key === "Enter" || e.key === " ") press(e); }, true);

@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/browser-core", "crates/browser"]
+members = ["crates/browser-core", "crates/browser", "crates/loader", "crates/setup"]
 
 [profile.release]
 lto = "thin"

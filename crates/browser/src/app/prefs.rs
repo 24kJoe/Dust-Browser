@@ -27,7 +27,7 @@ impl App {
             Choice::FocusHush(_) => self.settle_sounds(),
             Choice::BlockAds(_) => self.guard_changed(),
             Choice::Language(_) => self.speak(),
-            Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
+            Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
         }
     }
 

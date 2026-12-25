@@ -130,7 +130,11 @@ function submitKeys(e, box) {
 }
 
 function showAddress() {
-  if (!(document.hasFocus() && document.activeElement === $("address"))) $("address").value = state.search ? `${state.search.words} \u2013 ${state.search.engine}` : state.host;
+  if (!(document.hasFocus() && document.activeElement === $("address"))) {
+    $("address").value = state.search ? `${state.search.words} \u2013 ${state.search.engine}` : state.look.full_address ? state.address : state.host;
+    $("address").scrollLeft = 0; // the site first, whatever was read of it before
+  }
+  $("address").title = state.address;
   const security = $("security");
   const [icon, label] = {
     secure: ["\uE72E", tr("Secure connection")], insecure: [tr("Not secure"), tr("Not secure")],
@@ -175,12 +179,15 @@ function makeTab(id) {
   return { node, icon, name, sound, close, chip, group: null, shownIcon: null };
 }
 const groupOf = tab => state.groups.find(g => g.id === tab.group);
-const orderOf = tabs => tabs.map(t => `${t.id}${t.pinned ? "p" : ""}${t.group ?? ""}${groupOf(t)?.folded ? "f" : ""}`).join();
+const orderOf = tabs => tabs.map(t => `${t.id}${t.pinned ? "p" : ""}${t.group ?? ""}${groupOf(t)?.folded ? "f" : ""}${groupOf(t)?.away ? "a" : ""}`).join();
+/** The tabs that are in the row. The ones of groups that were put away come after them. */
+const inRow = () => state.tabs.filter(t => !groupOf(t)?.away);
 /** Where every tab is in the row, counted from where the row starts. */
 const boxesOf = () => state.tabs.map(t => { const { offsetLeft, offsetWidth: width } = tabNodes.get(t.id).node; return { left: RTL ? $("tabs").clientWidth - offsetLeft - width : offsetLeft, width }; });
 const scrolled = () => Math.abs($("tabs").scrollLeft);
 
-/** The tab fades where it was, outside the row, while the others close the gap. */function removeTab(id, box) {
+/** The tab fades where it was, outside the row, while the others close the gap. */
+function removeTab(id, box) {
   const { node } = tabNodes.get(id);
   tabNodes.delete(id);
   tabIcons.delete(id);
@@ -220,14 +227,14 @@ function showTabs() {
     const group = groupOf(tab), first = group && group.id !== lastGroup;
     lastGroup = group?.id ?? null;
     t.group = tab.group;
-    t.chip.hidden = !first;
+    t.chip.hidden = !first || group.away;
     if (first) {
       t.chip.textContent = group.name;
       t.chip.title = t.chip.ariaLabel = tr(group.folded ? "{0}: show its tabs" : "{0}: fold its tabs", group.name || tr("Group"));
       t.chip.ariaExpanded = String(!group.folded);
     }
     if (group) t.node.dataset.color = group.color; else delete t.node.dataset.color;
-    t.node.className = `tab${group ? " grouped" : ""}${group?.folded ? first ? " name-only" : " folded" : ""}${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${tab.asleep ? " asleep" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
+    t.node.className = `tab${group ? " grouped" : ""}${group?.folded ? first && !group.away ? " name-only" : " folded" : ""}${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${tab.asleep ? " asleep" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
     t.node.ariaLabel = tab.title;
     t.node.title = tab.asleep ? `${tab.title}\n${tr("Sleeping to save memory")}` : tab.title;
     t.node.ariaSelected = String(tab.id === state.active);
@@ -263,7 +270,7 @@ function startDrag() {
   const boxes = boxesOf();
   // Pinned tabs stay among the pinned ones, and the others after them.
   const pinned = state.tabs.filter(t => t.pinned).length;
-  const [first, last] = state.tabs[from].pinned ? [0, pinned - 1] : [pinned, state.tabs.length - 1];
+  const [first, last] = state.tabs[from].pinned ? [0, pinned - 1] : [pinned, inRow().length - 1];
   Object.assign(drag, { live: true, from, to: from, boxes, first, last });
   for (const t of tabNodes.values()) t.slide?.cancel(); // a tab can be caught while it still slides
   bar.classList.add("sorting");
@@ -285,7 +292,7 @@ function moveDrag() {
   while (to > first && left < middle(to - 1, -1)) to--;
   drag.to = to;
   // Between two tabs of one group it belongs there. Next to a group, leaning on it joins and leaning away leaves.
-  const others = state.tabs.filter((_, i) => i !== from), own = state.tabs[from].group ?? null;
+  const others = inRow().filter(t => t.id !== drag.id), own = state.tabs[from].group ?? null;
   const before = others[to - 1]?.group ?? null, after = others[to]?.group ?? null;
   const place = to > from ? boxes[to].left + boxes[to].width - box.width : boxes[to].left;
   const lean = drag.x - drag.grab - startOf($("tabs")) + scrolled() - place;
@@ -308,8 +315,15 @@ function scrollAtEdges() {
 }
 function endDrag() {
   if (!drag) return;
-  const { live, id, from, to, group } = drag;
+  const { live, id, from, to, group, onto } = drag;
   if (!live) { drag = null; return; }
+  if (onto) {
+    onto.classList.remove("aimed");
+    drag = { done: true };
+    showTabs();
+    drag = null;
+    return send("kept_take", { group: Number(onto.dataset.group), id });
+  }
   if (group !== undefined && (to !== from || group !== (state.tabs[from].group ?? null))) {
     state.tabs[from].group = group;
     state.tabs.splice(to, 0, ...state.tabs.splice(from, 1));
@@ -324,10 +338,15 @@ addEventListener("pointermove", e => {
   if (!(e.buttons & 1)) return endDrag();
   drag.x = along(e.clientX);
   const row = $("strip").getBoundingClientRect();
-  const alone = state.tabs.length === 1;
+  const alone = inRow().length === 1;
   if (!drag.live && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
-  if (alone || e.clientY < row.top - 30 || e.clientY > row.bottom + 30 || e.clientX < -30 || e.clientX > innerWidth + 30) {
+  // Groups in the bookmarks bar take a tab too, so on its way there it stays in the window.
+  const groups = !alone && !$("bookmarks").hidden && $("kept").children.length ? $("bookmarks").getBoundingClientRect() : null;
+  const onto = groups && e.clientY >= groups.top ? document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest("#kept button")).find(Boolean) : null;
+  if (onto !== drag.onto) { drag.onto?.classList.remove("aimed"); onto?.classList.add("aimed"); drag.onto = onto; }
+  if (alone || e.clientY < row.top - 30 || e.clientY > (groups ? groups.bottom + 8 : row.bottom + 30) || e.clientX < -30 || e.clientX > innerWidth + 30) {
     const { id, grab, startY } = drag;
+    drag.onto = null;
     if (drag.live) { drag.to = drag.from; drag.group = undefined; endDrag(); }
     drag = null;
     // Where the mouse will hold the new window: on its first tab.
@@ -337,7 +356,8 @@ addEventListener("pointermove", e => {
   if (!drag.live) startDrag();
   moveDrag();
 });
-for (const name of ["pointerup", "pointercancel", "blur"]) addEventListener(name, endDrag);
+addEventListener("pointerup", endDrag);
+for (const name of ["pointercancel", "blur"]) addEventListener(name, () => { drag?.onto?.classList.remove("aimed"); if (drag) drag.onto = null; endDrag(); });
 
 /** Shows where a tab from another window would go while it is held over this row. */
 function showIncoming({ x, title, icon, web }) {
@@ -356,7 +376,7 @@ function showIncoming({ x, title, icon, web }) {
     bar.append(ghost);
     bar.classList.add("sorting");
   }
-  const boxes = boxesOf();
+  const boxes = boxesOf().slice(0, inRow().length);
   const width = Math.min(200, boxes.at(-1).width), at = along(x / devicePixelRatio) - startOf(bar) + scrolled();
   const pinned = state.tabs.filter(t => t.pinned).length;
   const to = Math.max(pinned, boxes.filter(b => b.left + b.width / 2 < at).length);
@@ -368,7 +388,7 @@ function showIncoming({ x, title, icon, web }) {
 
 /** A tab dropped here from another window goes where the mouse was. */
 function placeTab(id, x) {
-  const others = state.tabs.filter(t => t.id !== id);
+  const others = inRow().filter(t => t.id !== id);
   const to = others.filter(t => { const r = tabNodes.get(t.id).node.getBoundingClientRect(); return (r.left + r.width / 2 - x) * WAY < 0; }).length;
   const over = others.find(t => { const r = tabNodes.get(t.id).node.getBoundingClientRect(); return x >= r.left && x < r.right; });
   send("move_tab", { id, to, ...(over?.group != null ? { group: over.group } : {}) });
@@ -405,6 +425,8 @@ function showBars() {
     $("always").textContent = state.prompt.always ?? "";
   }
   showBlocked();
+  $("trap").hidden = !state.trap;
+  $("trap-command").textContent = state.trap ?? "";
   $("find").hidden = !state.find;
   if (state.find) $("find-count").textContent = !state.find.text ? "" : state.find.count ? tr("{0} of {1}", state.find.index, state.find.count) : tr("No matches");
   else $("find-text").value = "";
@@ -417,6 +439,9 @@ function showBars() {
 }
 
 /** The engine wants proof that no robot is searching. The other engines rarely do, so the same words can go there. */
+$("trap-leave").onclick = () => { send("trap", { keep: false }); if (state.can_back) send("back"); else send("close_tab", { id: state.active }); };
+$("trap-stay").onclick = () => send("trap", { keep: false });
+$("trap-keep").onclick = () => send("trap", { keep: true });
 let shownBlocked = "";
 function showBlocked() {
   const { blocked, settings, private: hidden } = state, key = JSON.stringify([blocked, hidden, settings.private_engine]);
@@ -642,11 +667,12 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "extension_pictures") { extensionPictures = data.pictures; shownButtons = ""; return state && showButtons(); }
   if (data.type === "background") { ownPicture = data.picture; const shown = document.querySelector(".backdrop"); syncPanel?.(); if (shown && ownPicture && !state?.look.scene) shown.src = ownPicture; return; }
   if (data.type === "suggestions") { if (offered?.typed === data.typed && !offered.at) offered.fills = data.fills; return; }
+  if (data.type === "press") return pressButton(data.name);
   if (data.type === "open_menu") return $("menu").click();
   if (data.type === "article") return showArticle(data.article);
   if (data.type === "tab_icon") { tabIcons.set(data.id, data.icon); if (state) showTabs(); return; }
   if (data.type === "refused") return showRefused(data.kept ? tr("Saved for later") : data.kept === false ? tr("This link can't be saved") : tr("Nothing else opens in focus mode"));
-  if (data.type === "rules") return showRules(data);
+  if (data.type === "rules") { showNotices(data); return showRules(data); }
   if (data.type === "keys") return setKeys(data);
   if (data.type === "key_refused") return keyRefused(data);
   if (data.type === "passwords") return showLogins(data);
@@ -659,6 +685,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   paint({ ...state.look.style, ...state });
   document.documentElement.dataset.density = state.look.density;
   document.documentElement.classList.toggle("address-left", state.look.address_left);
+  document.documentElement.classList.toggle("full-address", state.look.full_address);
   $("chrome").hidden = state.fullscreen;
   $("reader").hidden = !state.readable;
   $("reader").classList.toggle("on", state.view === "reader");
@@ -679,6 +706,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   $("reload").ariaLabel = $("reload").title = state.loading ? tr("Stop") : tr("Reload");
   $("maximize").textContent = state.maximized ? "\uE923" : "\uE922";
   $("maximize").ariaLabel = state.maximized ? tr("Restore") : tr("Maximize");
+  showPeople();
   showButtons();
   showBookmarks();
   showPanel();
@@ -693,6 +721,7 @@ const sendHeight = () => send("chrome_height", { height: Math.round($("chrome").
 const sizes = new ResizeObserver(sendHeight);
 sizes.observe($("chrome"));
 sizes.observe($("panel"));
+addEventListener("resize", () => fitButtons());
 addEventListener("resize", sendHeight); // also when moving to a screen with different scaling
 addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#toolbar") && !e.target.matches("input")) send("toolbar_menu", { name: e.target.closest("[data-button]")?.dataset.button ?? null, ...at(e) }); });
 addEventListener("dragover", e => e.preventDefault());

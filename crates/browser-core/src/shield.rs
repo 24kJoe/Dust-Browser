@@ -1,6 +1,6 @@
 //! Decides what a page may load, which windows it may open and where it may send someone. The lists come from the web, see `Lists`.
 
-use crate::Url;
+use crate::{Url, film::Film};
 use adblock::{Engine, lists::{FilterSet, ParseOptions}, request::Request};
 use std::collections::HashSet;
 
@@ -8,6 +8,7 @@ use std::collections::HashSet;
 pub struct Shield {
     loads: Engine,
     leads: Engine,
+    film: Film,
 }
 
 /// Names that betting sites keep while their addresses change every few days. They only count for pages nobody asked for.
@@ -60,24 +61,34 @@ impl Shield {
         for host in betting.lines().filter_map(|l| l.strip_prefix("0.0.0.0 ")).map(str::trim).filter(|h| h.contains('.') && *h != "0.0.0.0") {
             let _ = leads.add_filter(&format!("||{host}^$document"), ParseOptions::default());
         }
-        Self { loads: Engine::from_filter_set(loads, true), leads: Engine::from_filter_set(leads, true) }
+        Self { loads: Engine::from_filter_set(loads, true), leads: Engine::from_filter_set(leads, true), film: Film::read(lists) }
     }
 
     /// Ready to use again without reading the lists, which takes much longer.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let (loads, leads) = (self.loads.serialize(), self.leads.serialize());
-        [&(loads.len() as u64).to_le_bytes()[..], &loads, &leads].concat()
+        let (film, loads, leads) = (serde_json::to_vec(&self.film).unwrap_or_default(), self.loads.serialize(), self.leads.serialize());
+        [&(film.len() as u64).to_le_bytes()[..], &film, &(loads.len() as u64).to_le_bytes(), &loads, &leads].concat()
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
-        let (size, rest) = bytes.split_first_chunk::<8>()?;
-        let (first, second) = rest.split_at_checked(usize::try_from(u64::from_le_bytes(*size)).ok()?)?;
+        let part = |bytes: &'_ [u8]| -> Option<(Vec<u8>, usize)> {
+            let (size, rest) = bytes.split_first_chunk::<8>()?;
+            let size = usize::try_from(u64::from_le_bytes(*size)).ok()?;
+            Some((rest.get(..size)?.to_vec(), size + 8))
+        };
+        let (film, used) = part(bytes)?;
+        let (first, more) = part(&bytes[used..])?;
+        let second = &bytes[used + more..];
         let read = |bytes: &[u8]| {
             let mut engine = Engine::default();
             engine.deserialize(bytes).ok()?;
             Some(engine)
         };
-        Some(Self { loads: read(first)?, leads: read(second)? })
+        Some(Self { loads: read(&first)?, leads: read(second)?, film: serde_json::from_slice(&film).ok()? })
+    }
+
+    pub fn film(&self) -> &Film {
+        &self.film
     }
 
     /// Whether this part of a page is an advertisement or follows people around. `kind` is the word that filter lists use for it.

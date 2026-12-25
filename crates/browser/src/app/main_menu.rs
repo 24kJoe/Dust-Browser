@@ -177,7 +177,16 @@ impl App {
     }
 
     fn groups_line(&mut self, window: WindowId) -> Value {
-        let Some(w) = self.window(window) else { return Value::Null };
+        let Some(w) = self.windows.iter().find(|w| w.id == window) else { return Value::Null };
+        if !w.private {
+            // All that are kept, open or not.
+            let groups = self.saved_groups.all().iter().take(EXTENSIONS - GROUPS).enumerate().map(|(i, g)| {
+                let mut row = named(GROUPS + i, "group", &if g.name.is_empty() { tr("Unnamed group") } else { g.name.clone() });
+                (row["color"], row["chip"]) = (g.color.as_str().into(), g.tabs.len().to_string().into());
+                row
+            }).collect();
+            return more("group", "Tab groups", vec![vec![line(39, "add", "New group with this tab")], groups]);
+        }
         let groups = w.groups.iter().enumerate().map(|(i, (id, g))| {
             let mut row = named(GROUPS + i, "group", &if g.name.is_empty() { tr("Unnamed group") } else { g.name.clone() });
             row["color"] = g.color.as_str().into();
@@ -275,7 +284,12 @@ impl App {
                     self.new_group(id, tab, anchor);
                 }
             }
-            41 | 62 => self.exit(),
+            41 => self.exit(),
+            62 => {
+                // The other profiles stay, also those that are not showing now.
+                window::call_back();
+                self.exit();
+            }
             43 => self.ask_picture(id),
             44 => self.translate(id),
             45 => self.edit(id, Edit::Cut),
@@ -317,11 +331,17 @@ impl App {
             },
             PEOPLE..GROUPS => {
                 if let Some(person) = self.profiles.list.get(choice - PEOPLE).map(|p| p.id.clone()) {
-                    self.open_profile(id, &person);
+                    self.switch_profile(id, &person, None);
                 }
             }
             GROUPS..EXTENSIONS => {
                 let Some(w) = self.window(id) else { return };
+                if !w.private {
+                    if let Some(group) = self.saved_groups.all().get(choice - GROUPS).map(|g| g.id) {
+                        self.show_group(id, group);
+                    }
+                    return;
+                }
                 let Some((group, g)) = w.groups.get_mut(choice - GROUPS) else { return };
                 g.folded = false;
                 let group = *group;

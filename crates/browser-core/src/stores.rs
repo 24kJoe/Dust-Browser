@@ -199,6 +199,11 @@ struct Settings {
     ask_download: bool,
     /// How many minutes a tab is out of sight before it sleeps.
     sleep_after: u32,
+    notice_sound: bool,
+    /// In the upper corner of the screen, and not the lower one.
+    notice_top: bool,
+    /// Whether what they say is shown, or only from whom they are.
+    notice_text: bool,
     /// How large pages are at first, in percent.
     zoom: u32,
     focus_minutes: u32,
@@ -230,6 +235,9 @@ pub enum Choice {
     Tracking(Tracking),
     AskDownload(bool),
     SleepAfter(u32),
+    NoticeSound(bool),
+    NoticeTop(bool),
+    NoticeText(bool),
     Zoom(u32),
     FocusMinutes(u32),
     FocusStay(bool),
@@ -242,7 +250,7 @@ pub enum Choice {
 impl Default for Settings {
     fn default() -> Self {
         Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true, sleep_tabs: true, save_passwords: true, live_search: true, private_prefix: String::new(),
-            tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
+            tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_top: false, notice_text: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
             block_ads: true, ads_on: Vec::new(), form_fill: false, language: None }
     }
 }
@@ -264,6 +272,9 @@ impl SettingsStore {
             Choice::Tracking(v) => d.tracking = v,
             Choice::AskDownload(v) => d.ask_download = v,
             Choice::SleepAfter(v) => d.sleep_after = v,
+            Choice::NoticeSound(v) => d.notice_sound = v,
+            Choice::NoticeTop(v) => d.notice_top = v,
+            Choice::NoticeText(v) => d.notice_text = v,
             Choice::Zoom(v) => d.zoom = v,
             Choice::FocusMinutes(v) => d.focus_minutes = v,
             Choice::FocusStay(v) => d.focus_stay = v,
@@ -280,6 +291,18 @@ impl SettingsStore {
 
     pub fn ask_download(&self) -> bool {
         self.data.ask_download
+    }
+
+    pub fn notice_sound(&self) -> bool {
+        self.data.notice_sound
+    }
+
+    pub fn notice_top(&self) -> bool {
+        self.data.notice_top
+    }
+
+    pub fn notice_text(&self) -> bool {
+        self.data.notice_text
     }
 
     pub fn sleep_after(&self) -> u32 {

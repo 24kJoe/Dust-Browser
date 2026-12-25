@@ -6,6 +6,7 @@ const FONTS = {
 };
 function paint({ dark, private: secret, colors, corners, font }) {
   const root = document.documentElement;
+  root.classList.add("painted");
   root.classList.toggle("dark", dark);
   root.classList.toggle("private-window", secret);
   for (const [name, color] of Object.entries(colors)) root.style.setProperty(`--${name}`, color);
@@ -26,3 +27,19 @@ const ago = seconds => {
   const past = Math.max(0, Date.now() / 1000 - seconds), words = new Intl.RelativeTimeFormat(LOCALE ?? "en", { numeric: "auto" });
   return past < 60 ? tr("just now") : past < 3600 ? words.format(-Math.floor(past / 60), "minute") : past < 86400 ? words.format(-Math.floor(past / 3600), "hour") : words.format(-Math.floor(past / 86400), "day");
 };
+
+// Files, in the list of downloads and on its page.
+const FILE_KINDS = [
+  ["\uE8B9", "pink", /\.(jpe?g|png|gif|webp|avif|heic|bmp|svg|ico|tiff?|psd)$/i], ["\uE714", "purple", /\.(mp4|mkv|webm|mov|avi|m4v|wmv)$/i], ["\uEC4F", "teal", /\.(mp3|wav|flac|m4a|ogg|opus|aac)$/i],
+  ["\uE8B7", "yellow", /\.(zip|rar|7z|tar|gz|xz|iso|cab)$/i], ["\uE8A5", "red", /\.pdf$/i], ["\uE9F9", "green", /\.(xlsx?|csv|ods)$/i], ["\uE8A5", "blue", /\.(docx?|odt|txt|rtf|md|pptx?|epub)$/i],
+  ["\uECAA", "grey", /\.(exe|msi|msix|bat|cmd|ps1|jar)$/i], ["\uE943", "grey", /\.(js|ts|json|html?|css|py|rs|c|cpp|java|xml)$/i],
+];
+const fileKind = name => FILE_KINDS.find(([, , names]) => names.test(name)) ?? ["\uE7C3", "grey"];
+/** How far a file is, or how it ended. */
+function fileAbout(f) {
+  if (f.missing) return tr("Moved or deleted");
+  const goes = f.active && !f.paused && f.speed > 0, left = goes && f.total > 0 ? (f.total - f.received) / f.speed : 0;
+  return [f.status, goes ? tr("{0} MB/s", (f.speed / 1e6).toFixed(1)) : "",
+    left ? left < 60 ? tr("{0} seconds left", Math.ceil(left)) : left < 3600 ? tr("{0} minutes left", Math.ceil(left / 60)) : tr("{0} hours left", (left / 3600).toFixed(1)) : "",
+    f.active ? "" : new Date(f.at * 1000).toLocaleTimeString(LOCALE, { timeStyle: "short" })].filter(Boolean).join(" · ");
+}

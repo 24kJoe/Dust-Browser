@@ -27,6 +27,7 @@ use std::{cell::RefCell, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathB
 use windows::Win32::{
     Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM},
     System::{
+        DataExchange::{AddClipboardFormatListener, COPYDATASTRUCT},
         Com::{COINIT_APARTMENTTHREADED, CoInitializeEx},
         LibraryLoader::{LOAD_LIBRARY_SEARCH_SYSTEM32, SetDefaultDllDirectories},
         Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE},
@@ -38,6 +39,8 @@ use windows::Win32::{
 };
 use windows::core::{HSTRING, Result, w};
 
+/// Marks a message from another copy of Dust that has an `Arrival` in it.
+const ARRIVAL: usize = 0x4475_7374;
 /// Every other timer has the number of a tab.
 const NAP_TIMER: usize = usize::MAX;
 
@@ -61,6 +64,7 @@ fn run() -> std::result::Result<(), String> {
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let (mut data_dir, mut person) = (None, None);
     let (mut restarted, mut private) = (false, false);
+    let (mut from, mut url) = (None, None);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--data-dir" {
@@ -69,6 +73,10 @@ fn run() -> std::result::Result<(), String> {
             person = args.next().and_then(|a| a.into_string().ok());
         } else if arg == "--restart" {
             restarted = true;
+        } else if arg == "--instead-of" {
+            from = args.next().and_then(|a| a.to_str()?.parse::<isize>().ok());
+        } else if arg == "--open" {
+            url = args.next().and_then(|a| a.into_string().ok());
         } else if arg == "--private" {
             private = true;
         }
@@ -96,7 +104,12 @@ fn run() -> std::result::Result<(), String> {
 
     let name = instance_name(&data_dir);
     let Some(_only_copy) = claim(&name, if restarted { 100 } else { 1 }) else {
-        wake_existing(&name, private);
+        match from {
+            Some(from) => {
+                call(&data_dir, &Arrival { from, url });
+            }
+            None => wake_existing(&name, private),
+        }
         return Ok(());
     };
     if guest {
@@ -110,10 +123,11 @@ fn run() -> std::result::Result<(), String> {
     tools::prepare(&data_dir);
     let data = Data::open(&data_dir, root.clone(), person)
         .map_err(|e| failed("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.", &e))?;
-    let ended = start(&name, data, private).map_err(|e| {
+    let ended = start(&name, data, private, from.map(|from| Arrival { from, url })).map_err(|e| {
         failed("Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.", &e)
     });
     if guest {
+        loader::let_go();
         let _ = profiles::forget_guest(&root, 100);
     }
     ended
@@ -126,9 +140,47 @@ fn failed(text: &str, details: &dyn std::fmt::Display) -> String {
 
 /// The same for every copy of Dust that uses this folder.
 fn instance_name(data_dir: &Path) -> HSTRING {
+    HSTRING::from(format!("Dust-{:016x}", number_of(data_dir)))
+}
+
+fn number_of(folder: &Path) -> u64 {
     let mut hasher = DefaultHasher::new();
-    data_dir.to_string_lossy().to_lowercase().hash(&mut hasher);
-    HSTRING::from(format!("Dust-{:016x}", hasher.finish()))
+    folder.to_string_lossy().to_lowercase().hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Where the copy of Dust that uses this folder gets its messages.
+fn dispatcher_of(data_dir: &Path) -> Option<HWND> {
+    unsafe { FindWindowExW(Some(HWND_MESSAGE), None, w!("BrowserDispatcher"), &instance_name(data_dir)).ok() }
+}
+
+/// Asks the profile in this folder to take the place of a window. Says whether it is there to do that.
+fn call(data_dir: &Path, arrival: &Arrival) -> bool {
+    let Some(other) = dispatcher_of(data_dir) else { return false };
+    let Ok(text) = serde_json::to_vec(arrival) else { return false };
+    let data = COPYDATASTRUCT { dwData: ARRIVAL, cbData: text.len() as u32, lpData: text.as_ptr() as *mut _ };
+    let mut heard = 0;
+    unsafe {
+        let _ = AllowSetForegroundWindow(ASFW_ANY);
+        SendMessageTimeoutW(other, WM_COPYDATA, WPARAM(0), LPARAM(&raw const data as isize), SMTO_ABORTIFHUNG, 2000, Some(&mut heard)).0 != 0 && heard == 1
+    }
+}
+
+/// Closes a profile none of whose windows can be seen. Says whether it is closed now.
+fn close_hidden(data_dir: &Path) -> bool {
+    if !is_open(data_dir) {
+        return true;
+    }
+    if !dispatcher_of(data_dir).is_some_and(window::close_unseen) {
+        return false;
+    }
+    for _ in 0..50 {
+        if !is_open(data_dir) {
+            return true;
+        }
+        sleep(Duration::from_millis(100));
+    }
+    false
 }
 
 /// Whether some copy of Dust is using this folder now.
@@ -162,7 +214,7 @@ fn wake_existing(name: &HSTRING, private: bool) {
     }
 }
 
-fn start(name: &HSTRING, data: Data, private: bool) -> webview2_com::Result<()> {
+fn start(name: &HSTRING, data: Data, private: bool, arriving: Option<Arrival>) -> webview2_com::Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let instance = window::register_classes()?;
@@ -170,7 +222,7 @@ fn start(name: &HSTRING, data: Data, private: bool) -> webview2_com::Result<()> 
         let dispatcher = create_dispatcher(instance, name)?;
         set_dispatcher(dispatcher);
         SetTimer(Some(dispatcher), NAP_TIMER, if window::test_setting("BROWSER_TEST_SLEEP_MS").is_some() { 300 } else { 60_000 }, None);
-        let mut app = App::new(data)?;
+        let mut app = App::new(data, arriving)?;
         app.open_window(private)?;
         APP.set(Some(app));
         drain();
@@ -192,10 +244,14 @@ fn create_dispatcher(instance: windows::Win32::Foundation::HINSTANCE, name: &HST
             lpszClassName: w!("BrowserDispatcher"),
             ..Default::default()
         });
-        CreateWindowExW(
+        let hwnd = CreateWindowExW(
             Default::default(), w!("BrowserDispatcher"), name, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None,
             Some(instance), None,
-        )
+        )?;
+        if !window::in_background() {
+            let _ = AddClipboardFormatListener(hwnd);
+        }
+        Ok(hwnd)
     }
 }
 
@@ -216,6 +272,16 @@ unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPAR
     match message {
         WM_DRAIN => drain(),
         WM_ACTIVATE_EXISTING => post(Event::SecondLaunch { private: wparam.0 == 1 }),
+        WM_CLIPBOARDUPDATE => post(Event::Copied),
+        WM_OTHERS_GONE => post(Event::OthersGone),
+        WM_COPYDATA => {
+            // Other programs can send this too, so nothing in it is taken for granted.
+            let data = unsafe { (lparam.0 as *const COPYDATASTRUCT).as_ref() }.filter(|d| d.dwData == ARRIVAL && !d.lpData.is_null() && d.cbData < 100_000);
+            let text = data.map(|d| unsafe { std::slice::from_raw_parts(d.lpData as *const u8, d.cbData as usize) });
+            let Some(arrival) = text.and_then(|t| serde_json::from_slice::<Arrival>(t).ok()) else { return LRESULT(0) };
+            post(Event::Arrival(arrival));
+            return LRESULT(1);
+        }
         WM_TIMER if wparam.0 == NAP_TIMER => post(Event::Nap),
         WM_TIMER if wparam.0 == MENU_TIMER => post(Event::MenuTick),
         WM_TIMER if wparam.0 == FOCUS_TIMER => {

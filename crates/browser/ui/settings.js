@@ -37,6 +37,7 @@ const sections = {
     option(tr("Theme"), tr("Private windows are always dark."), segments(tr("Theme"), [["System", tr("Windows")], ["Light", tr("Light")], ["Dark", tr("Dark")]], s => s.theme, theme => send("set_theme", { theme })), "dark mode night light color"),
     option(tr("Size of pages"), tr("Every page starts at this size. The menu still changes one page."), list([50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300].map(n => [n, `${n}%`]), s => s.zoom, v => choose("zoom", Number(v)), "zoom"), "zoom text larger smaller font"),
     option(tr("Bookmarks bar"), tr("A row with your bookmarks below the toolbar."), onOff(tr("Bookmarks bar"), () => state.look.bookmarks_bar, on => setLook(l => { l.bookmarks_bar = on; })), "favorites"),
+    option(tr("Full address"), tr("Shows the whole address of a page. Otherwise only the name of its site."), onOff(tr("Full address"), () => state.look.full_address, on => setLook(l => { l.full_address = on; })), "url link path address bar العنوان الرابط dirección"),
     option(tr("Colors, letters and toolbar"), tr("Choose colors, corners, a picture, and which buttons you see."), button(tr("Customize"), () => openPanel("customize")), "theme font background wallpaper buttons customize"),
   ]],
   home: [tr("Homepage and startup"), "\uE80F", () => [
@@ -111,6 +112,18 @@ const sections = {
         return node;
       }), own];
   }],
+  notices: [tr("Notifications"), "\uEA8F", () => {
+    noticeRows = el("div", { id: "notice-sites" });
+    change("look");
+    noticeAsk = toggle(tr("Sites may ask"), true, e => change("everywhere", { kind: "Notifications", block: !e.target.checked }));
+    return [
+      option(tr("Sites may ask"), tr("Otherwise no new site can. Those you allowed go on."), noticeAsk, "notifications block all"),
+      option(tr("Where they appear"), tr("In a corner of the screen, also while you use another program. A full screen is never disturbed: they come afterwards."), segments(tr("Where they appear"), [[false, tr("At the bottom")], [true, tr("At the top")]], s => s.notice_top, v => choose("notice_top", v)), "notifications corner position"),
+      option(tr("Sound"), tr("The one you chose in Windows for notifications."), onOff(tr("Notification sound"), s => s.notice_sound, on => choose("notice_sound", on)), "notifications sound quiet"),
+      option(tr("Show what they say"), tr("Otherwise only which site has something new."), onOff(tr("Show what they say"), s => s.notice_text, on => choose("notice_text", on)), "notifications privacy text"),
+      option(tr("See how they look"), "", button(tr("Show one"), () => send("notice_try")), "notifications test try"),
+      noticeRows];
+  }],
   passwords: [tr("Passwords and forms"), "\uE72E", () => [
     option(tr("Offer to save passwords"), tr("Dust asks after you have signed in. Click the box on a site to choose a saved account."), onOff(tr("Offer to save passwords"), s => s.passwords, on => send("set_passwords", { on })), "login autofill sign in"),
     option(tr("Remember names, addresses and other form entries"), tr("The list that then opens below a box is drawn by the engine, not by Dust."), onOff(tr("Remember form entries"), s => s.autofill, on => send("set_autofill", { on })), "autofill"),
@@ -137,6 +150,23 @@ const sections = {
     option(tr("Reset settings"), tr("Your bookmarks, history, passwords, site permissions, colors and extensions stay."), button(tr("Reset"), () => send("reset_settings")), "default restore"),
   ]],
 };
+/** The sites that were allowed to send notifications, or not. */
+let noticeRows = null, noticeAsk = null;
+function showNotices({ blocked, sites }) {
+  if (!noticeRows?.isConnected) return;
+  noticeAsk.checked = !blocked.includes("Notifications");
+  const decided = sites.filter(s => s.rules.Notifications).sort((a, b) => a.host.localeCompare(b.host));
+  noticeRows.replaceChildren(el("h2", { textContent: tr("Sites") }), ...(decided.length ? decided.map(({ site, host, icon, rules }) => {
+    const on = toggle(tr("Notifications from {0}", host), rules.Notifications.allow, e => change("site", { site, kind: "Notifications", allow: e.target.checked }));
+    const drop = button("\uE711", () => change("site", { site, kind: "Notifications", allow: null }), "icon");
+    drop.title = drop.ariaLabel = tr("Ask me again about {0}", host);
+    const used = rules.Notifications.allow ? rules.Notifications.used ? tr("Last one {0}", ago(rules.Notifications.used)) : tr("Allowed") : tr("Blocked");
+    const node = option(host, used, [on, drop], "notifications");
+    node.classList.add("notice-site");
+    node.prepend(pictureOf(icon));
+    return node;
+  }) : [el("p", { textContent: tr("No site has asked yet. When one does, you decide, and it is listed here.") })]));
+}
 /** The saved passwords. They come when asked for, and one is shown only after Windows has made sure who is there. */
 let loginRows = null;
 function loginList() {
@@ -167,7 +197,7 @@ function showSecret({ id, text }) {
   const show = node.querySelector(".show");
   if (show) show.title = show.ariaLabel = tr("Hide");
 }
-const parts = [["look", "home", "search", "tabs", "focus", "downloads", "keys"], ["shield", "privacy", "sites", "passwords", "clear"], ["about"]];
+const parts = [["look", "home", "search", "tabs", "focus", "downloads", "keys"], ["shield", "privacy", "sites", "notices", "passwords", "clear"], ["about"]];
 
 function settingsPage() {
   const find = el("input", { id: "settings-find", className: "box", type: "search", placeholder: tr("Search settings"), ariaLabel: tr("Search settings"), value: settingsWords, autocomplete: "off", spellcheck: false });

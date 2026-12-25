@@ -82,7 +82,7 @@ mod look {
         let dir = tempfile::tempdir().unwrap();
         let mut look = Look::load(dir.path()).unwrap();
         assert_eq!(look, Look::default());
-        assert!(look.buttons.iter().any(|b| b == "private"));
+        assert!(look.buttons.iter().any(|b| b == "downloads"));
         look.style.color = Some("#3b6fd4".into());
         look.saved.push(Saved { name: "Mine".into(), style: look.style.clone() });
         look.save(dir.path()).unwrap();
@@ -137,7 +137,7 @@ mod groups {
         fs::write(dir.path().join("session.json"), r#"{"urls":["https://a.test/"],"active":0}"#).unwrap();
         assert!(store.load().unwrap().groups.is_empty());
         let session = Session { urls: vec!["https://a.test/".into(), "https://b.test/".into()], active: 1, pinned: 0,
-            groups: vec![Group { name: "Work".into(), color: "blue".into(), folded: true }], grouped: vec![None, Some(0)] };
+            groups: vec![Group { name: "Work".into(), color: "blue".into(), folded: true, ..Group::default() }], grouped: vec![None, Some(0)] };
         store.save(&session).unwrap();
         assert_eq!(store.load().unwrap(), session);
         // A damaged number must not point at a group that is not there.
@@ -148,7 +148,7 @@ mod groups {
     fn a_group_has_a_short_name_and_a_known_colour() {
         let g = Group::new(&format!("  {}  ", "x".repeat(200)), "javascript");
         assert!(g.name.len() <= 40 && g.color == GROUP_COLORS[0]);
-        assert_eq!(Group::new(" Work ", "green"), Group { name: "Work".into(), color: "green".into(), folded: false });
+        assert_eq!(Group::new(" Work ", "green"), Group { name: "Work".into(), color: "green".into(), ..Group::default() });
     }
 }
 

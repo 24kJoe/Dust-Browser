@@ -49,8 +49,41 @@ impl App {
         self.set_guard();
         let on = self.settings.block_ads();
         self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.core.as_ref()).for_each(|core| guard::watch_requests(core, on));
+        self.films_changed();
         if on && self.shield_at.is_none() && !self.shield_busy {
             self.prepare_shield(false);
+        }
+    }
+
+    pub(super) fn films_changed(&self) {
+        self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.core.as_ref().map(|c| (c, t.id))).for_each(|(core, id)| guard::watch_films(core, id));
+    }
+
+    /// Something was copied somewhere. When a page of ours did it, a command that would harm the computer goes no further.
+    pub(super) fn copied(&mut self) {
+        let Some((owner, text)) = window::copied_text() else { return };
+        let front = self.windows.iter().filter(|w| window::is_in_front(w.hwnd)).chain(&self.windows).find_map(|w| {
+            let t = w.tabs.iter().find(|t| t.id == w.active && t.is_web())?;
+            t.core.as_ref().filter(|c| engine::process(c) == owner).map(|_| t.id)
+        });
+        if let Some(tab) = front && self.catch_trap(tab, &text) {
+            window::empty_clipboard(&text);
+        }
+    }
+
+    pub(super) fn catch_trap(&mut self, tab: TabId, text: &str) -> bool {
+        let page = self.find_tab(tab).and_then(|t| t.page().cloned());
+        page.is_some_and(|page| guard::copied(tab, &page, text))
+    }
+
+    /// The person answered the warning about a command.
+    pub(super) fn trap_answered(&mut self, window: WindowId, keep: bool) {
+        let Some((hwnd, tab)) = self.window(window).map(|w| (w.hwnd, w.active)) else { return };
+        let Some(text) = guard::trap(tab) else { return };
+        guard::forget_trap(tab);
+        if keep {
+            let copied = window::copy_text(hwnd, &text);
+            self.notice(window, if copied { "The command was copied. Only paste it if you know what it does." } else { "The clipboard is in use. Try again in a moment." });
         }
     }
 
@@ -160,7 +193,7 @@ impl App {
 
     /// Tabs that only held a download go once nothing in them waits for an answer.
     pub(super) fn close_answered(&mut self) {
-        let answered: Vec<TabId> = self.windows.iter().filter(|w| w.tabs.len() > 1).flat_map(|w| &w.tabs)
+        let answered: Vec<TabId> = self.windows.iter().filter(|w| w.in_row() > 1).flat_map(|w| &w.tabs)
             .filter(|t| t.closes_when_answered && !self.held.iter().any(|h| h.tab == t.id)).map(|t| t.id).collect();
         answered.into_iter().for_each(|tab| self.close_tab(tab));
     }
