@@ -1,60 +1,19 @@
 //! Fetches extensions from Chrome's store, and checks that each file is the one its maker signed.
 
-use browser_core::extension::{Crx, is_id, letters};
-use std::ffi::c_void;
-use windows::Win32::{Networking::WinHttp::*, Security::Cryptography::*};
-use windows::core::{HSTRING, Owned, PCSTR, PCWSTR, w};
+use crate::web::{Place, Problem, Web};
+use browser_core::{extension::{Crx, is_id, letters}, say};
+use windows::Win32::Security::Cryptography::*;
+use windows::core::{Owned, PCSTR};
 
 const LARGEST: usize = 300_000_000;
 
-struct Handle(*mut c_void);
-
-impl Handle {
-    fn new(handle: *mut c_void) -> Result<Self, String> {
-        if handle.is_null() { Err(offline(windows::core::Error::from_thread())) } else { Ok(Self(handle)) }
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = WinHttpCloseHandle(self.0);
-        }
-    }
-}
-
-fn offline(e: windows::core::Error) -> String {
-    format!("Chrome's store couldn't be reached. Check your connection, then try again. ({})", e.message().trim())
-}
-
-/// Windows' own way of loading a file. It follows redirects, but never from https to http, and refuses bad certificates.
-fn get(host: &str, port: u16, secure: bool, path: &str) -> Result<Vec<u8>, String> {
-    unsafe {
-        let session = Handle::new(WinHttpOpen(w!("Dust"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
-        WinHttpSetTimeouts(session.0, 15_000, 15_000, 30_000, 30_000).map_err(offline)?;
-        let connection = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))?;
-        let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-        let request = Handle::new(WinHttpOpenRequest(connection.0, w!("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
-        WinHttpSendRequest(request.0, None, None, 0, 0, 0).map_err(offline)?;
-        WinHttpReceiveResponse(request.0, std::ptr::null_mut()).map_err(offline)?;
-        let (mut status, mut size) = (0u32, 4u32);
-        WinHttpQueryHeaders(request.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some((&raw mut status).cast()), &mut size, std::ptr::null_mut()).map_err(offline)?;
-        if status != 200 {
-            return Err("Chrome's store has no file for this one. It may be a theme or an app, or need a newer engine.".into());
-        }
-        let (mut file, mut part) = (Vec::new(), vec![0u8; 256 * 1024]);
-        loop {
-            let mut read = 0;
-            WinHttpReadData(request.0, part.as_mut_ptr().cast(), part.len() as u32, &mut read).map_err(offline)?;
-            if read == 0 {
-                return Ok(file);
-            }
-            file.extend_from_slice(&part[..read as usize]);
-            if file.len() > LARGEST {
-                return Err("This extension is too large.".into());
-            }
-        }
-    }
+fn load(place: &Place, path: &str) -> Result<Vec<u8>, String> {
+    let file = Web::new(30_000).map_err(Problem::from).and_then(|web| web.get(place, path, LARGEST));
+    file.map_err(|problem| match problem {
+        Problem::Offline(e) => say!("Chrome's store couldn't be reached. Check your connection, then try again. ({0})", e.message().trim()),
+        Problem::Refused => "Chrome's store has no file for this one. It may be a theme or an app, or need a newer engine.".into(),
+        Problem::TooLarge => "This extension is too large.".into(),
+    })
 }
 
 pub fn is_store(page: &browser_core::Url) -> bool {
@@ -73,8 +32,8 @@ pub fn fetch(id: &str, engine_version: &str) -> Result<Vec<u8>, String> {
     let version: String = engine_version.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
     let path = format!("/service/update2/crx?response=redirect&prodversion={version}&acceptformat=crx3&x=id%3D{id}%26installsource%3Dondemand%26uc");
     match test_store() {
-        Some(own) => get("127.0.0.1", own.port().unwrap_or(80), false, &path),
-        None => get("clients2.google.com", 443, true, &path),
+        Some(own) => load(&Place { host: "127.0.0.1", port: own.port().unwrap_or(80), secure: false }, &path),
+        None => load(&Place { host: "clients2.google.com", port: 443, secure: true }, &path),
     }
 }
 

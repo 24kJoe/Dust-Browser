@@ -71,7 +71,11 @@ impl DownloadLog {
     }
 
     pub fn clear(&mut self) -> io::Result<()> {
-        self.items.clear();
+        self.clear_since(0)
+    }
+
+    pub fn clear_since(&mut self, since: u64) -> io::Result<()> {
+        self.items.retain(|i| i.at < since);
         json_file::save(&self.path, &self.items)
     }
 }

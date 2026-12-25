@@ -10,34 +10,56 @@ const glyphs = {
   history: "\uE81C", downloads: "\uE896", reader: "\uE736", find: "\uE773", print: "\uE749", save: "\uE74E", settings: "\uE713", keyboard: "\uE765",
   fullscreen: "\uE740", zoom: "\uE71E", reload: "\uE72C", duplicate: "\uE7C4", pin: "\uE718", unpin: "\uE77A", mute: "\uE74F", unmute: "\uE767",
   code: "\uE943", inspectElement: "\uE943", dockRight: "\uE90D", dockBottom: "\uE90E", media: "\uEC4F", extension: "\uEA86", paint: "\uE790", person: "\uE77B", key: "\uE8D7", group: "\uE8EC", ungroup: "\uE8A7", fold: "\uE70E", unfold: "\uE70D", remove: "\uE74D",
+  edit: "\uE70F", exit: "\uF3B1", account: "\uE910", behind: "\uE8A7", spell: "\uE8D2", code2: "\uED14", source: "\uE943", translate: "\uF2B7", findEdit: "\uE721", share: "\uE72D", cast: "\uEC15", toolbox: "\uEC7A", tasks: "\uE9D9",
+  help: "\uE897", info: "\uE946", bar: "\uE8A4", panel: "\uE90D", addPerson: "\uE8FA", guest: "\uE8D4", people: "\uE716", more: ONWARD,
   close: "\uE711", undo: "\uE7A7", tab: "\uE737", globe: "\uE774",
-  back: "\uE72B", forward: "\uE72A", saveAs: "\uE74E", copy: "\uE8C8", cut: "\uE8C6", paste: "\uE77F", pasteAndMatchStyle: "\uE77F", redo: "\uE7A6",
+  back: RTL ? "\uE72A" : "\uE72B", forward: RTL ? "\uE72B" : "\uE72A", saveAs: "\uE74E", copy: "\uE8C8", cut: "\uE8C6", paste: "\uE77F", pasteAndMatchStyle: "\uE77F", redo: "\uE7A6",
   selectAll: "\uE8B3", openLinkInNewWindow: "\uE8A7", copyLinkLocation: "\uE71B", saveLinkAs: "\uE74E", saveImageAs: "\uE74E", copyImage: "\uE8B9",
   copyImageLocation: "\uE71B", saveMediaAs: "\uE74E", copyVideoFrame: "\uE8B9", loop: "\uE8EE",
 };
 const icon = name => el("span", { className: "icon", ariaHidden: "true", textContent: glyphs[name] ?? "" });
 
+// Which page of the site's menu is open. It stays while its switches are used.
+let sitePage = "";
 let shownType = "", turn = 0, space = [1600, 900], openedAt = 0;
 const choose = id => send("choose", { turn, id });
 
 const person = ([name, color]) => { const node = el("span", { className: "person", textContent: [...name][0]?.toUpperCase() ?? "?" }); node.dataset.color = color; return node; };
 const pinButton = (pin, label) => {
-  const node = el("button", { className: "icon pin", title: pin.on ? "Unpin from toolbar" : "Pin to toolbar", onclick: () => choose(pin.id), textContent: pin.on ? "\uE841" : "\uE718" });
-  node.ariaLabel = `${node.title}: ${label}`;
+  const node = el("button", { className: "icon pin", title: pin.on ? tr("Unpin from toolbar") : tr("Pin to toolbar"), onclick: () => choose(pin.id), textContent: pin.on ? "\uE841" : "\uE718" });
+  node.ariaLabel = tr(pin.on ? "Unpin from toolbar: {0}" : "Pin to toolbar: {0}", label);
   node.ariaPressed = String(pin.on);
   return node;
 };
-const line = ({ id, icon: name, label, keys, disabled, checked, face, image, pin }) => {
+const line = row => {
+  const { id, icon: name, label, keys, disabled, checked, face, image, pin, sub, chip, color, tall, hint } = row;
   if (pin && pin.id !== id) {
     // Two buttons in one row: the thing itself, and its pin.
-    return el("div", { className: "pair" }, line({ id, icon: name, label, keys, disabled, image }), pinButton(pin, label));
+    return el("div", { className: "pair" }, line({ ...row, pin: null }), pinButton(pin, label));
   }
-  const node = el("button", { className: "item", disabled: !!disabled, onclick: () => choose(id) }, face ? person(face) : image ? el("span", { className: "icon" }, el("img", { src: image, alt: "" })) : icon(checked ? "" : name), el("span", { textContent: label }), el("kbd", { textContent: keys ?? "" }));
+  const node = el("button", { className: "item", disabled: !!disabled, onclick: () => choose(id) }, face ? person(face) : image ? el("span", { className: "icon" }, el("img", { src: image, alt: "" })) : icon(checked ? "" : name), el("span", { textContent: label, dir: hint || image || face ? "auto" : "" }), el("kbd", { textContent: keys ?? "" }));
   node.role = "menuitem";
   if (checked) node.firstChild.textContent = "\uE73E";
+  if (checked !== undefined && !sub) { node.role = "menuitemcheckbox"; node.ariaChecked = String(!!checked); }
+  if (color) node.firstChild.dataset.color = color;
+  if (tall) node.classList.add("tall");
+  if (hint) node.title = hint;
+  if (chip) node.lastChild.before(el("span", { className: "chip", textContent: chip }));
+  if (sub) {
+    node.lastChild.replaceWith(icon("more"));
+    node.ariaHasPopup = "menu";
+    node.ariaExpanded = "false";
+    node.onclick = () => openFly(node, sub, true);
+    node.onpointerenter = () => soon(() => openFly(node, sub), 110);
+  }
   if (pin) { node.lastChild.className = "icon"; node.lastChild.textContent = pin.on ? "\uE841" : "\uE718"; node.ariaLabel = label; node.role = "menuitemcheckbox"; node.ariaChecked = String(pin.on); }
   return node;
 };
+// Keys the person changed show as they are now.
+let hints = {};
+const keyed = text => text.replace(/ \(([^()]+)\)$/, (all, keys) => !(keys in hints) ? all : hints[keys] ? ` (${hints[keys]})` : "");
+// A row of round buttons for what is used most.
+const round = ({ id, icon: name, label, keys, disabled }) => { const node = el("button", { className: "round", disabled: !!disabled, title: keys ? `${label} (${keys})` : label, onclick: () => choose(id), textContent: glyphs[name] ?? "" }); node.ariaLabel = label; node.role = "menuitem"; return node; };
 const big = ({ id, icon: name, label, keys }) => {
   const node = el("button", { title: keys ? `${label} (${keys})` : label, onclick: () => choose(id) }, icon(name), el("span", { textContent: label }));
   node.role = "menuitem";
@@ -45,17 +67,82 @@ const big = ({ id, icon: name, label, keys }) => {
 };
 const picture = ({ image, icon: name }) => el("span", { className: "pic" }, image ? el("img", { src: image, alt: "" }) : icon(name));
 
+// The main menu: a column on the right that never moves, and room on its left where the list of one line opens.
+let fly = null, flyFrom = null, flyLabel = "", flyTimer = 0;
+const soon = (does, ms) => { clearTimeout(flyTimer); flyTimer = setTimeout(does, ms); };
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+let byKeys = false;
+addEventListener("keydown", () => { byKeys = true; }, true);
+addEventListener("pointermove", () => { byKeys = false; }, true);
+function closeFly(back) {
+  clearTimeout(flyTimer);
+  if (!fly) return;
+  fly.remove();
+  flyFrom.ariaExpanded = "false";
+  if (back) flyFrom.focus();
+  fly = flyFrom = null;
+  flyLabel = "";
+  measure();
+}
+function openFly(from, sub, enter) {
+  clearTimeout(flyTimer);
+  if (flyFrom !== from) {
+    const first = !fly;
+    if (fly) { fly.remove(); flyFrom.ariaExpanded = "false"; }
+    fly = el("div", { className: "pane fly", role: "menu" }, ...listOf(sub));
+    fly.ariaLabel = flyLabel = from.querySelector("span:not(.icon):not(.person)").textContent;
+    fly.onpointerenter = () => clearTimeout(flyTimer);
+    flyFrom = from;
+    from.ariaExpanded = "true";
+    root.prepend(fly);
+    // Beside its line, and never past the edges of the menu.
+    const main = root.querySelector(".main").getBoundingClientRect(), at = from.getBoundingClientRect().top - 6;
+    fly.style.maxHeight = `${main.height}px`;
+    fly.style.top = `${Math.round(Math.max(0, Math.min(at, main.height - fly.getBoundingClientRect().height)))}px`;
+    measure();
+    // Moving on to the next line, or coming from the keyboard, shows its list at once.
+    if (first && !byKeys && !calm.matches) for (const part of fly.children) part.animate([{ opacity: 0, transform: `translateX(${6 * WAY}px)` }, { opacity: 1, transform: "none" }], { duration: 130, easing: "cubic-bezier(.23, 1, .32, 1)" });
+  }
+  if (enter) fly.querySelector(".item:enabled")?.focus();
+}
+
+const about = (head, text, pin) => el("div", { className: "about" }, person(head), el("b", { textContent: head[0] }), el("span", { textContent: text }), ...(pin ? [pinButton(pin, tr("Profile"))] : []));
+const listOf = ({ groups, head, about: text, head_pin }) => {
+  const parts = groups.map(items => el("div", { className: "group" }, ...(items.title ? [el("div", { className: "title", textContent: items.title })] : []), ...(items.rows ?? items).map(line)));
+  if (head) parts.unshift(about(head, text, head_pin));
+  return parts;
+};
+
+// What the engine adds to the typed words stands out, as that is what there is to read.
+const completed = ({ title, typed }) => typed && title.toLowerCase().startsWith(typed.toLowerCase()) ? [title.slice(0, typed.length), el("b", { textContent: title.slice(typed.length) })] : [title];
+
 const shows = {
-  menu({ top = [], groups, zoom, bottom = [], head, head_pin, title }) {
+  main({ top, sections, foot }) {
     root.role = "menu";
-    const parts = groups.map(items => el("div", { className: "group" }, ...items.map(line)));
-    if (head) parts.unshift(el("div", { className: "head" }, person(head), el("span", { textContent: head[0] }), ...(head_pin ? [pinButton(head_pin, "Profile")] : [])));
+    root.className = "flies";
+    const step = (id, text, label, off) => el("button", { className: text.length > 1 ? "" : "icon", textContent: text, title: keyed(label), ariaLabel: label, disabled: !!off, onclick: () => choose(id) });
+    const parts = sections.flatMap(({ title, rows, zoom, zooms }) => [el("h2", { textContent: title }),
+      ...(zoom ? [el("div", { className: "block zoom" }, icon("zoom"), el("span", { className: "name", textContent: tr("Zoom") }),
+        step(7, "\uE738", tr("Zoom out (Ctrl+Minus)"), !zooms), step(8, zoom, tr("Actual size (Ctrl+0)"), !zooms), step(6, "\uE710", tr("Zoom in (Ctrl+Plus)"), !zooms), el("i"), step(15, "\uE740", tr("Full screen (F11)")))] : []),
+      el("div", { className: "block" }, ...rows.map(line))]);
+    if (top.length) parts.unshift(el("div", { className: "top" }, ...top.map(big)));
+    parts.push(el("div", { className: "foot" }, ...foot.map(line)));
+    const main = el("div", { className: "pane main" }, ...parts);
+    // Resting on a line without a list closes the open one, but not while the mouse only passes on its way there.
+    main.onpointerover = e => { const row = e.target.closest(".item"); if (fly && row && !row.ariaHasPopup) soon(closeFly, 260); };
+    return [main];
+  },
+  menu({ top = [], groups, zoom, bottom = [], head, head_pin, title, about: text, strip, page }) {
+    root.role = "menu";
+    const parts = listOf({ groups, head, about: text, head_pin });
     if (title) parts.unshift(el("div", { className: "title", textContent: title }));
+    if (strip?.length) parts.unshift(el("div", { className: "strip" }, ...strip.map(round)));
+    root.classList.toggle("page", !!page);
     if (top.length) parts.unshift(el("div", { className: "top" }, ...top.map(big)));
     if (zoom) {
-      const step = (id, text, label) => el("button", { className: text.length > 1 ? "" : "icon", textContent: text, title: label, ariaLabel: label, onclick: () => choose(id) });
-      parts.push(el("div", { className: "zoom" }, icon("zoom"), el("span", { className: "name", textContent: "Zoom" }),
-        step(7, "\uE738", "Zoom out (Ctrl+Minus)"), step(8, zoom, "Actual size (Ctrl+0)"), step(6, "\uE710", "Zoom in (Ctrl+Plus)")));
+      const step = (id, text, label) => el("button", { className: text.length > 1 ? "" : "icon", textContent: text, title: keyed(label), ariaLabel: label, onclick: () => choose(id) });
+      parts.push(el("div", { className: "zoom" }, icon("zoom"), el("span", { className: "name", textContent: tr("Zoom") }),
+        step(7, "\uE738", tr("Zoom out (Ctrl+Minus)")), step(8, zoom, tr("Actual size (Ctrl+0)")), step(6, "\uE710", tr("Zoom in (Ctrl+Plus)"))));
     }
     if (bottom.length) parts.push(el("div", { className: "bottom" }, ...bottom.map(big)));
     return parts;
@@ -63,25 +150,25 @@ const shows = {
   extensions({ rows, all }) {
     root.role = "dialog";
     const flip = (id, on, label) => { const node = el("button", { className: "flip", onclick: () => choose(id) }); node.role = "switch"; node.ariaChecked = String(on); node.ariaLabel = label; return node; };
-    const close = el("button", { className: "icon", textContent: "\uE711", title: "Close", ariaLabel: "Close", onclick: () => send("close") });
+    const close = el("button", { className: "icon", textContent: "\uE711", title: tr("Close"), ariaLabel: tr("Close"), onclick: () => send("close") });
     const list = rows.map(r => {
-      const open = el("button", { className: "open", title: r.opens ? `Open ${r.name}` : r.name, onclick: () => choose(r.opens ? r.id : 2) }, el("span", { className: "icon" }, r.image ? el("img", { src: r.image, alt: "" }) : glyphs.extension), el("span", { className: "name", textContent: r.name }), el("small", { textContent: r.on ? r.reach : "Off" }));
-      return el("div", { className: `extension${r.on ? "" : " off"}` }, open, flip(r.switch, r.on, `${r.name} is on`), pinButton(r.pin, r.name));
+      const open = el("button", { className: "open", title: r.opens ? tr("Open {0}", r.name) : r.name, onclick: () => choose(r.opens ? r.id : 2) }, el("span", { className: "icon" }, r.image ? el("img", { src: r.image, alt: "" }) : glyphs.extension), el("span", { className: "name", dir: "auto", textContent: r.name }), el("small", { textContent: r.on ? r.reach : tr("Off") }));
+      return el("div", { className: `extension${r.on ? "" : " off"}` }, open, flip(r.switch, r.on, tr("{0} is on", r.name)), pinButton(r.pin, r.name));
     });
-    const foot = [["Discover more extensions", "globe", 1], ["Manage extensions", "settings", 2]].map(([label, icon, id]) => line({ id, icon, label }));
+    const foot = [[tr("Discover more extensions"), "globe", 1], [tr("Manage extensions"), "settings", 2]].map(([label, icon, id]) => line({ id, icon, label }));
     foot.forEach(node => node.removeAttribute("role"));
-    return [el("div", { className: "extensions" }, el("div", { className: "head" }, el("h2", { textContent: "Extensions" }), close),
-      ...(rows.length ? [el("div", { className: "allow" }, el("b", { textContent: "Allow extensions" }), flip(all, rows.some(r => r.on), "Allow extensions")), el("div", { className: "sheet" }, ...list)] : [el("p", { textContent: "No extensions yet. They can block ads, check your spelling and more." })]),
+    return [el("div", { className: "extensions" }, el("div", { className: "head" }, el("h2", { textContent: tr("Extensions") }), close),
+      ...(rows.length ? [el("div", { className: "allow" }, el("b", { textContent: tr("Allow extensions") }), flip(all, rows.some(r => r.on), tr("Allow extensions"))), el("div", { className: "sheet" }, ...list)] : [el("p", { textContent: tr("No extensions yet. They can block ads, check your spelling and more.") })]),
       el("div", { className: "group" }, ...foot))];
   },
   form({ label, name, color, palette = [], groups }) {
     root.role = "dialog";
-    const box = el("input", { className: "box", value: name, placeholder: label, ariaLabel: label, maxLength: 200, autocomplete: "off", spellcheck: false });
+    const box = el("input", { className: "box", dir: "auto", value: name, placeholder: label, ariaLabel: label, maxLength: 200, autocomplete: "off", spellcheck: false });
     const edit = () => send("edit", { turn, name: box.value, color: color ?? "" });
     box.oninput = edit;
     box.onkeydown = e => { if (e.key === "Enter") send("close"); };
     const dots = palette.map(c => {
-      const dot = el("button", { title: c, ariaLabel: `Color ${c}`, onclick: () => { color = c; dots.forEach(d => { d.ariaPressed = String(d === dot); }); edit(); } });
+      const dot = el("button", { title: tr(c), ariaLabel: tr("Color {0~}", c), onclick: () => { color = c; dots.forEach(d => { d.ariaPressed = String(d === dot); }); edit(); } });
       dot.dataset.color = c;
       dot.ariaPressed = String(c === color);
       return dot;
@@ -92,17 +179,36 @@ const shows = {
     root.role = "listbox";
     root.style.width = `${width / devicePixelRatio}px`;
     return rows.map((r, i) => {
-      const node = el("div", { className: `row${i ? "" : " marked"}` }, picture(r), el("span", { textContent: r.title }), el("span", { className: "detail", textContent: r.detail }));
-      if (r.tab) node.append(el("span", { className: "chip", textContent: "Switch to tab" }));
+      const node = el("div", { className: `row${i ? "" : " marked"}` }, picture(r), el("span", { dir: "auto" }, ...completed(r)), el("span", { className: "detail", textContent: r.detail }));
+      if (r.tab) node.append(el("span", { className: "chip", textContent: tr("Switch to tab") }));
       node.role = "option";
       // On press, before the address bar can lose the keyboard.
       node.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); choose(r.id); } };
       return node;
     });
   },
+  // The accounts for a box that was clicked. The keyboard stays in the box until the down arrow is pressed.
+  accounts({ rows, host, manage }) {
+    root.role = "menu";
+    const pick = (node, id) => { node.role = "menuitem"; node.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); choose(id); } }; node.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(id); } }; return node; };
+    return [el("div", { className: "title", textContent: tr("Sign in to {0}", host) }),
+      el("div", { className: "group" }, ...rows.map(r => pick(el("button", { className: "account" }, icon("key"), el("span", { textContent: r.user, dir: "auto" }), el("small", { textContent: "\u2022".repeat(8) })), r.id))),
+      el("div", { className: "group" }, pick(el("button", { className: "item" }, icon("settings"), el("span", { textContent: tr("Saved passwords") }), el("kbd")), manage))];
+  },
+  // The dark squares of the code have to stay dark, so it always stands on white.
+  code({ rows, host }) {
+    root.role = "dialog";
+    const size = rows.length + 8, scale = Math.max(4, Math.floor(224 / size)), canvas = el("canvas", { width: size * scale, height: size * scale });
+    const pen = canvas.getContext("2d");
+    pen.fillStyle = "#fff"; pen.fillRect(0, 0, canvas.width, canvas.height); pen.fillStyle = "#14121f";
+    rows.forEach((row, y) => [...row].forEach((bit, x) => { if (bit === "1") pen.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale); }));
+    canvas.ariaLabel = tr("QR code for {0}", host); canvas.role = "img";
+    return [el("div", { className: "code" }, canvas, el("b", { textContent: host }), el("p", { textContent: tr("Point the camera of a phone at it to open the page there.") }),
+      el("div", { className: "actions" }, el("button", { className: "primary", textContent: tr("Copy link"), onclick: () => choose(1) }), el("button", { textContent: tr("Close"), onclick: () => send("close") })))];
+  },
   tabs({ tabs }) {
     root.role = "dialog";
-    const box = el("input", { className: "box", placeholder: "Search tabs", ariaLabel: "Search tabs", autocomplete: "off", spellcheck: false });
+    const box = el("input", { className: "box", placeholder: tr("Search tabs"), ariaLabel: tr("Search tabs"), autocomplete: "off", spellcheck: false });
     const list = el("div");
     let marked = 0;
     const mark = by => {
@@ -115,11 +221,11 @@ const shows = {
       const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
       const found = tabs.filter(t => words.every(w => `${t.title} ${t.detail ?? ""}`.toLowerCase().includes(w)));
       list.replaceChildren(...found.map(t => {
-        const node = el("button", { className: "row", tabIndex: -1, onclick: () => choose(t.id) }, picture({ image: t.image, icon: "globe" }), el("span", { textContent: t.title }), el("span", { className: "detail", textContent: t.detail ?? "" }));
-        if (t.active) node.append(el("span", { className: "chip", textContent: "This tab" }));
+        const node = el("button", { className: "row", tabIndex: -1, onclick: () => choose(t.id) }, picture({ image: t.image, icon: "globe" }), el("span", { dir: "auto", textContent: t.title }), el("span", { className: "detail", textContent: t.detail ?? "" }));
+        if (t.active) node.append(el("span", { className: "chip", textContent: tr("This tab") }));
         return node;
       }));
-      if (!found.length) list.append(el("p", { textContent: "No tab matches." }));
+      if (!found.length) list.append(el("p", { textContent: tr("No tab matches.") }));
       marked = 0;
       mark(0);
     };
@@ -131,11 +237,118 @@ const shows = {
     fill();
     return [el("div", { className: "tabs" }, box, list)];
   },
+  site(data) {
+    root.role = "dialog";
+    const { host, security, rights: list, is_private: hidden, stale, https, bad_certificate, certificate: c, cookies, tracking, ads } = data;
+    const go = name => { sitePage = name; const from = root.firstChild; from.replaceWith(draw()); const node = root.firstChild; if (!byKeys && !calm.matches) node.animate([{ opacity: 0, transform: `translateX(${(name ? 8 : -8) * WAY}px)` }, { opacity: 1, transform: "none" }], { duration: 140, easing: "cubic-bezier(.23, 1, .32, 1)" }); node.querySelector(".back, .way")?.focus(); measure(); };
+    const close = () => el("button", { className: "icon", textContent: "\uE711", title: tr("Close"), ariaLabel: tr("Close"), onclick: () => send("close") });
+    const way = (name, label, note, does, end = ONWARD) => el("button", { className: "way", onclick: does }, el("span", { className: "icon", ariaHidden: "true", textContent: name }), el("span", { className: "words" }, el("span", { textContent: label }), ...(note ? [el("small", { textContent: note })] : [])), el("span", { className: "icon end", ariaHidden: "true", textContent: end }));
+    const safe = security === "secure" ? ["\uE72E", tr("Connection is secure")] : security === "local" ? ["\uE7F8", tr("This page comes from this computer")] : security === "none" ? ["\uE895", tr("Checking the connection")] : ["\uE7BA", tr("Connection isn't secure")];
+    const why = { secure: tr("What you send and receive is encrypted, so nobody on the way can read or change it. That doesn't prove the site is honest, so check that its name is the one you expect."),
+      local: tr("Nothing is sent over the internet to show it, so it needs no encryption."), none: tr("The page is still loading, or it couldn't be opened."),
+      insecure: bad_certificate ? tr("The site couldn't prove who it is, so it may be an impostor. Don't enter passwords or card numbers.")
+        : https ? tr("The site uses encryption, but part of this page failed the security check. Don't enter passwords or card numbers.")
+        : tr("Others on the way can read or change what you send. Don't enter passwords or card numbers.") }[security];
+    const amount = cookies === null ? "" : cookies === 1 ? tr("1 cookie") : cookies ? tr("{0} cookies", cookies) : tr("No cookies");
+    const isOn = r => r.now ?? r.kind === "Sound";
+    const note = r => r.now === null ? r.kind === "Sound" ? tr("On, as usual") : tr("Asks first")
+      : r.brief ? r.now ? tr("Allowed until this tab closes") : tr("Blocked until this tab closes")
+      : !r.own ? tr("Blocked for all sites") : !r.now ? tr("Blocked") : r.used ? tr("Allowed, last used {0}", ago(r.used)) : tr("Allowed");
+    const reload = () => stale ? [el("div", { className: "stale" }, el("span", { textContent: tr("Reload the page to apply this") }), el("button", { className: "primary", textContent: tr("Reload"), onclick: () => choose(3) }))] : [];
+    const head = (title, back) => el("div", { className: "head" }, ...(back ? [el("button", { className: "icon back", textContent: glyphs.back, title: tr("Back"), ariaLabel: tr("Back"), onclick: () => go("") })] : []), el("h2", { textContent: title }), close());
+    const pages = {
+      ""() {
+        const set = list.filter(r => r.now !== null || r.own);
+        const row = r => {
+          const [name, glyph] = rights[r.kind];
+          const flip = el("button", { className: "flip", onclick: () => choose(100 + r.at) });
+          flip.role = "switch"; flip.ariaChecked = String(isOn(r)); flip.ariaLabel = name;
+          return el("div", { className: "right" }, el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), el("span", { className: "words" }, el("span", { textContent: name }), el("small", { textContent: note(r) })),
+            ...(r.own || r.brief ? [el("button", { className: "icon undo", textContent: "\uE7A7", title: r.kind === "Sound" ? tr("Back to the usual: on") : tr("Back to the usual: ask first"), ariaLabel: tr("{0~}: back to the usual", name), onclick: () => choose(200 + r.at) })] : []), flip);
+        };
+        const shieldRow = () => {
+          const flip = el("button", { className: "flip", onclick: () => choose(50) });
+          flip.role = "switch"; flip.ariaChecked = String(ads.on); flip.ariaLabel = tr("Block ads on this site");
+          const note = !ads.on ? tr("Off for this site") : ads.stopped ? tr("{0} stopped on this page", ads.stopped) : tr("Nothing to stop on this page");
+          return el("div", { className: "right" }, el("span", { className: "icon", ariaHidden: "true", textContent: "\uF140" }), el("span", { className: "words" }, el("span", { textContent: tr("Ads and unwanted pages") }), el("small", { textContent: note })), flip);
+        };
+        const first = way(safe[0], safe[1], security === "insecure" ? why : "", () => go("connection"));
+        if (security === "insecure") first.classList.add("danger");
+        return [head(host), el("div", { className: "group" }, first),
+          el("div", { className: "group" }, ...(set.length ? [el("div", { className: "title", textContent: tr("Permissions of this site") }), ...set.map(row)] : []), ...reload(), way("\uE8D7", tr("All permissions"), set.length ? "" : tr("Nothing special allowed or blocked"), () => go("rights"))),
+          ...(ads ? [el("div", { className: "group" }, shieldRow())] : []),
+          el("div", { className: "group" }, way("\uE964", tr("Cookies and site data"), amount, () => go("cookies")), way("\uEA18", tr("Tracking prevention"), tr("{0~} for all sites", tracking), () => choose(2), "\uE713"))];
+      },
+      connection() {
+        const day = seconds => new Date(seconds * 1000).toLocaleDateString(LOCALE, { year: "numeric", month: "long", day: "numeric" });
+        const facts = !c ? [] : [[tr("Certificate for"), c.subject || tr("Not stated")], [tr("Issued by"), c.issuer || tr("Not stated")], [tr("Valid"), tr("{0} to {1}", day(c.valid_from), day(c.valid_to))], [tr("Encryption"), [c.protocol, c.cipher.replaceAll("_", "-")].filter(Boolean).join(", ")]];
+        return [head(tr("Connection"), true), el("div", { className: `verdict ${security}` }, el("span", { className: "icon", ariaHidden: "true", textContent: safe[0] }), el("b", { textContent: safe[1] }), el("p", { textContent: why })),
+          ...(facts.length ? [el("dl", {}, ...facts.flatMap(([name, value]) => [el("dt", { textContent: name }), el("dd", { textContent: value })]))] : [])];
+      },
+      rights() {
+        const row = r => {
+          const [name, glyph] = rights[r.kind], sound = r.kind === "Sound";
+          const chosen = r.own || r.brief ? r.now ? 1 : 2 : 0;
+          const ways = [[0, usually(r.kind)], ...(sound ? [] : [[1, tr("Allow")]]), [2, sound ? tr("Off") : tr("Block")]].map(([n, label]) => {
+            const b = el("button", { textContent: label, disabled: n === 1 && !r.possible, title: n === 1 && !r.possible ? tr("Only over a secure connection") : "", onclick: () => choose(300 + r.at * 3 + n) });
+            b.ariaPressed = String(chosen === n);
+            return b;
+          });
+          const group = el("div", { className: "segments" }, ...ways);
+          group.role = "group"; group.ariaLabel = name;
+          return el("div", { className: "right" }, el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), el("span", { className: "words" }, el("span", { textContent: name }), ...(r.now === false && !r.own && !r.brief ? [el("small", { textContent: tr("Blocked for all sites") })] : [])), group);
+        };
+        return [head(tr("Permissions"), true), el("div", { className: "group" }, ...list.map(row)), ...reload(), el("p", { textContent: hidden ? tr("Private windows forget these when the tab closes.") : tr("They are kept for this site, in this profile.") }),
+          el("div", { className: "group" }, way("\uE713", tr("Settings for all sites"), "", () => choose(1), "\uE8A7"))];
+      },
+      cookies() {
+        const clear = el("button", { className: "primary", textContent: tr("Delete and reload"), onclick: () => { if (performance.now() - openedAt > 400) choose(4); } });
+        return [head(tr("Cookies and site data"), true), el("p", { textContent: `${amount || tr("Counting the cookies")}. ${tr("A site uses them, and files it stores here, to remember you: your sign-in, your basket, your choices.")}` }),
+          el("p", { textContent: tr("Deleting them signs you out of {0}. What you typed into the page and didn't send is lost.", host) }), el("div", { className: "actions" }, clear)];
+      },
+    };
+    const draw = () => el("div", { className: "sitemenu" }, ...pages[sitePage]());
+    return [draw()];
+  },
+  focus(data) {
+    root.role = "dialog";
+    const close = el("button", { className: "icon", textContent: "\uE711", title: tr("Close"), ariaLabel: tr("Close"), onclick: () => send("close") });
+    const head = title => el("div", { className: "head" }, el("h2", { textContent: title }), close);
+    if (data.on) {
+      const { goal, ends, over, sites, later } = data;
+      const left = el("div", { className: "left", textContent: !ends ? tr("No time limit") : over ? tr("Time is up") : timeLeft(ends) });
+      return [el("div", { className: "focuscard" }, head(goal || tr("Focusing")), left,
+        el("div", { className: "more" }, el("button", { textContent: tr("5 more minutes"), onclick: () => choose(5) }), el("button", { textContent: tr("15 more minutes"), onclick: () => choose(15) })),
+        ...(sites.length ? [el("p", { textContent: tr("Stays on {0}", sites.join(RTL ? "، " : ", ")) })] : []),
+        ...(later.length ? [el("div", { className: "title", textContent: tr("Open when you leave") }), ...later.map(({ host, url }, i) => {
+          const drop = el("button", { className: "icon", textContent: "\uE711", title: tr("Don't open this one"), ariaLabel: tr("Don't open {0}", host), onclick: () => choose(1000 + i) });
+          return el("div", { className: "waits" }, icon("globe"), el("span", { textContent: host, title: url }), drop);
+        })] : []),
+        el("div", { className: "actions" }, el("button", { className: "primary", textContent: tr("Leave focus mode"), onclick: () => choose(1) })))];
+    }
+    let { minutes } = data;
+    const goal = el("input", { className: "box", placeholder: tr("What are you working on? (optional)"), ariaLabel: tr("What are you working on?"), maxLength: 80, autocomplete: "off", spellcheck: false });
+    const own = el("input", { className: "box own", type: "number", min: 1, max: 480, placeholder: tr("Other"), ariaLabel: tr("Another number of minutes") });
+    const usual = [15, 25, 50, 90, 0];
+    const times = usual.map(n => el("button", { textContent: n ? String(n) : tr("No limit"), ariaLabel: n ? tr("{0} minutes", n) : tr("No time limit"), onclick: () => { minutes = n; own.value = ""; mark(); } }));
+    const mark = () => times.forEach((b, i) => { b.ariaPressed = String(usual[i] === minutes && !own.value); });
+    if (!usual.includes(minutes)) own.value = minutes;
+    own.oninput = () => { minutes = Math.max(1, Math.min(480, Math.round(Number(own.value)) || 25)); mark(); };
+    mark();
+    const flip = (label, text, on) => { const node = el("button", { className: "flip", onclick: () => { node.ariaChecked = String(node.ariaChecked !== "true"); } }); node.role = "switch"; node.ariaChecked = String(on); node.ariaLabel = label; return [node, el("div", { className: "right" }, el("span", { className: "words" }, el("span", { textContent: label }), el("small", { textContent: text })), node)]; };
+    const [stay, stayRow] = flip(data.host ? tr("Stay on {0}", data.host) : tr("Stay on the first site I open"), tr("Ask before any other site opens"), data.stay), [hush, hushRow] = flip(tr("Mute the other tabs"), tr("Their sound comes back afterwards"), data.hush);
+    const start = () => send("focus", { turn, goal: goal.value, minutes, stay: stay.ariaChecked === "true", hush: hush.ariaChecked === "true" });
+    goal.onkeydown = own.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); start(); } };
+    const group = el("div", { className: "times" }, ...times, own);
+    group.role = "group"; group.ariaLabel = tr("Minutes");
+    return [el("div", { className: "focuscard" }, head(tr("Focus on this tab")), goal, el("div", { className: "title", textContent: tr("Minutes") }), group, stayRow, hushRow,
+      el("p", { textContent: tr("Other tabs are hidden and links that open new ones wait until you are done.") }), el("div", { className: "actions" }, el("button", { className: "primary", textContent: tr("Start"), onclick: start })))];
+  },
   question({ text, yes }) {
     root.role = "alertdialog";
     // A second, hurried click must not answer.
     const accept = el("button", { className: "primary", textContent: yes, onclick: () => { if (performance.now() - openedAt > 400) choose(1); } });
-    const cancel = el("button", { textContent: "Cancel", className: "cancel", onclick: () => choose(0) });
+    const cancel = el("button", { textContent: tr("Cancel"), className: "cancel", onclick: () => choose(0) });
     return [el("div", { className: "question" }, el("p", { textContent: text }), el("div", { className: "actions" }, cancel, accept))];
   },
 };
@@ -144,21 +357,33 @@ function measure() {
   if (!root.firstChild) return;
   root.style.maxHeight = `${space[1] / devicePixelRatio}px`;
   root.style.maxWidth = `${space[0] / devicePixelRatio}px`;
-  const { width, height } = root.getBoundingClientRect();
-  send("size", { turn, width: Math.ceil(width * devicePixelRatio), height: Math.ceil(height * devicePixelRatio) });
+  const { width, height } = root.getBoundingClientRect(), px = n => Math.round(n * devicePixelRatio);
+  // Only the columns themselves are part of the window; the page shows between and beside them.
+  const shape = [...root.querySelectorAll(":scope > .pane")].map(p => { const r = p.getBoundingClientRect(); return [px(r.left), px(r.top), px(r.right), px(r.bottom)]; });
+  send("size", { turn, width: Math.ceil(width * devicePixelRatio), height: Math.ceil(height * devicePixelRatio), shape });
 }
 
 chrome.webview.addEventListener("message", ({ data }) => {
-  if (data.type === "clear") return root.replaceChildren();
+  if (data.type === "clear") { sitePage = ""; clearTimeout(flyTimer); fly = flyFrom = null; flyLabel = ""; root.className = ""; return root.replaceChildren(); }
   if (data.type === "mark") return root.querySelectorAll(".row").forEach((r, i) => r.classList.toggle("marked", i === data.index));
   const again = root.firstChild && turn && data.type === shownType ? [...root.querySelectorAll("button")].indexOf(document.activeElement) : -1;
   shownType = data.type;
   ({ turn, space } = data);
   openedAt = performance.now();
   paint(data);
+  hints = data.hints ?? {};
   root.style.width = "";
+  root.className = "";
+  const opened = data.type === "main" && flyLabel, scrolled = root.querySelector(".main")?.scrollTop ?? 0;
+  fly = flyFrom = null;
+  flyLabel = "";
   root.replaceChildren(...shows[data.type](data));
   root.scrollTop = 0;
+  if (opened) {
+    root.style.maxHeight = `${space[1] / devicePixelRatio}px`;
+    root.querySelector(".main").scrollTop = scrolled;
+    [...root.querySelectorAll(".main [aria-haspopup]")].find(b => b.textContent.includes(opened))?.click();
+  }
   // Zooming redraws the menu, and the keyboard stays where it was.
   (root.querySelectorAll("button")[again] ?? root.querySelector("input, .cancel") ?? root).focus();
   if (data.type === "form") root.querySelector("input").select();
@@ -166,15 +391,22 @@ chrome.webview.addEventListener("message", ({ data }) => {
 });
 addEventListener("resize", measure); // also when the popup moves to a screen with different scaling
 addEventListener("keydown", e => {
+  if (fly && (e.key === "Escape" || (e.key === "ArrowLeft" || e.key === "ArrowRight") && fly.contains(document.activeElement) && !document.activeElement.closest(".pair"))) { e.preventDefault(); return closeFly(true); }
   if (e.key === "Escape" || (e.key === "Tab" && root.role === "menu")) { e.preventDefault(); return send("close"); }
   if (root.role !== "menu") return;
-  const items = [...root.querySelectorAll("button:enabled")], at = items.indexOf(document.activeElement);
-  const step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1 }[e.key];
+  const here = document.activeElement;
+  if ((e.key === "ArrowLeft" || e.key === "ArrowRight") && here.ariaHasPopup) { e.preventDefault(); return here.click(); }
+  const pane = here.closest(".pane") ?? root.querySelector(".main") ?? root;
+  const items = [...pane.querySelectorAll("button:enabled")], at = items.indexOf(document.activeElement);
+  const step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: WAY, ArrowLeft: -WAY }[e.key];
   if (step) { e.preventDefault(); items[at < 0 ? (step > 0 ? 0 : items.length - 1) : (at + step + items.length) % items.length]?.focus(); }
   if (e.key === "Home" || e.key === "End") { e.preventDefault(); items.at(e.key === "Home" ? 0 : -1)?.focus(); }
-  if (/^\p{L}$/u.test(e.key) && !e.ctrlKey && !e.altKey) {
+  const latin = e.keyCode >= 65 && e.keyCode <= 90 ? String.fromCharCode(e.keyCode) : null;
+  if ((latin || /^\p{L}$/u.test(e.key)) && !e.ctrlKey && !e.altKey) {
     const from = [...items.slice(at + 1), ...items.slice(0, at + 1)];
-    from.find(i => (i.querySelector("span:not(.icon)")?.textContent ?? "").toLowerCase().startsWith(e.key.toLowerCase()))?.focus();
+    const named = letter => letter.length === 1 && from.find(i => (i.querySelector("span:not(.icon):not(.person)")?.textContent ?? "").toLowerCase().startsWith(letter.toLowerCase()));
+    // With an Arabic keyboard, the key's Latin letter finds the line.
+    (named(e.key) || latin && named(latin))?.focus?.();
   }
 });
 addEventListener("contextmenu", e => e.preventDefault());

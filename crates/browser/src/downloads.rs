@@ -1,6 +1,6 @@
 use crate::engine::text;
 use crate::events::{TabId, WindowId};
-use browser_core::{Url, address::display_host, download_log::{End, Logged}, download_risk::is_risky};
+use browser_core::{Url, address::display_host, download_log::{End, Logged}, say, words::tr};
 use serde_json::{Value, json};
 use std::{path::PathBuf, time::{Instant, SystemTime, UNIX_EPOCH}};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -53,7 +53,6 @@ impl Download {
             self.speed = if self.speed == 0.0 { now } else { self.speed * 0.6 + now * 0.4 };
             self.since = (Instant::now(), self.received);
         }
-        // "Save as" in the engine's prompt can change where the file goes.
         let path = text(|v| unsafe { self.operation.ResultFilePath(v) });
         if !path.is_empty() {
             self.path = path.into();
@@ -96,11 +95,6 @@ impl Download {
         self.state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
     }
 
-    /// Held by the engine until its own prompt is answered.
-    pub fn needs_answer(&self) -> bool {
-        self.active() && is_risky(&self.name())
-    }
-
     pub fn name(&self) -> String {
         self.path.file_name().unwrap_or_default().to_string_lossy().into_owned()
     }
@@ -108,14 +102,14 @@ impl Download {
     pub fn describe(&self) -> Value {
         let status = if self.active() {
             let progress =
-                if self.total > 0 { format!("{} of {}", size(self.received), size(self.total)) } else { size(self.received) };
-            if self.paused() { format!("Paused at {progress}") } else if self.needs_answer() { format!("{progress}. Choose what to do in the download prompt.") } else { progress }
+                if self.total > 0 { say!("{0} of {1}", size(self.received), size(self.total)) } else { size(self.received) };
+            if self.paused() { say!("Paused at {0~}", progress) } else { progress }
         } else if self.done() {
-            format!("Done, {} from {}", size(self.received), self.from)
+            say!("Done, {0} from {1}", size(self.received), self.from)
         } else {
-            describe_end(self.log().end).to_owned()
+            tr(describe_end(self.log().end))
         };
-        json!({ "id": self.id, "name": self.name(), "status": status, "active": self.active(), "review": self.needs_answer(), "done": self.done(), "paused": self.paused(),
+        json!({ "id": self.id, "name": self.name(), "status": status, "active": self.active(), "review": false, "done": self.done(), "paused": self.paused(),
                 "from": self.from, "at": self.at, "speed": self.speed.round(), "missing": self.done() && !self.path.exists(),
                 "received": self.received, "total": self.total })
     }
@@ -134,7 +128,7 @@ fn describe_end(end: End) -> &'static str {
 /// One from an earlier time, in the same words.
 pub fn describe_logged(item: &Logged) -> Value {
     let done = item.end == End::Done;
-    let status = if done { format!("Done, {} from {}", size(item.size), item.from) } else { describe_end(item.end).to_owned() };
+    let status = if done { say!("Done, {0} from {1}", size(item.size), item.from) } else { tr(describe_end(item.end)) };
     json!({ "id": item.id, "name": item.name(), "status": status, "active": false, "review": false, "done": done, "paused": false,
             "from": item.from, "at": item.at, "speed": 0, "missing": done && !item.path.exists(), "received": item.size, "total": item.size })
 }
@@ -142,9 +136,9 @@ pub fn describe_logged(item: &Logged) -> Value {
 fn size(bytes: i64) -> String {
     let bytes = bytes.max(0) as f64;
     match bytes {
-        b if b < 1e3 => format!("{b} bytes"),
-        b if b < 1e6 => format!("{:.0} KB", b / 1e3),
-        b if b < 1e9 => format!("{:.1} MB", b / 1e6),
-        b => format!("{:.2} GB", b / 1e9),
+        b if b < 1e3 => say!("{0} bytes", b),
+        b if b < 1e6 => say!("{0} KB", format!("{:.0}", b / 1e3)),
+        b if b < 1e9 => say!("{0} MB", format!("{:.1}", b / 1e6)),
+        b => say!("{0} GB", format!("{:.2}", b / 1e9)),
     }
 }

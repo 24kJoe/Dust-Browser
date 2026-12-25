@@ -21,8 +21,47 @@ pub fn resolve_typed(text: &str, search_prefix: &str) -> (Url, Option<Url>) {
         let fallback = if url.scheme() == "https" { Url::parse(&format!("http://{text}")).ok() } else { None };
         return (url, fallback);
     }
-    let query = utf8_percent_encode(text, QUERY);
-    (Url::parse(&format!("{search_prefix}{query}")).expect("search prefix is a checked https address"), None)
+    (search(text, search_prefix), None)
+}
+
+/// Searches for these words, even if they could be an address.
+pub fn search(words: &str, search_prefix: &str) -> Url {
+    Url::parse(&with_words(search_prefix, words)).expect("search prefix is a checked https address")
+}
+
+/// Puts words at the end of an address.
+pub fn with_words(prefix: &str, words: &str) -> String {
+    format!("{prefix}{}", utf8_percent_encode(words, QUERY))
+}
+
+/// What was searched for, if this is a page of results from the search engine with this prefix.
+pub fn search_words(url: &Url, search_prefix: &str) -> Option<String> {
+    let engine = Url::parse(search_prefix).ok()?;
+    let (name, _) = engine.query_pairs().last()?;
+    if url.origin() != engine.origin() || url.path() != engine.path() {
+        return None;
+    }
+    let words = url.query_pairs().find(|(n, _)| *n == name)?.1;
+    // One line, however it was typed, and no characters that turn the text around.
+    let plain: String = words.chars().filter(|c| !matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')).collect();
+    let words = plain.split(|c: char| c.is_whitespace() || c.is_control()).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ");
+    (!words.is_empty()).then_some(words)
+}
+
+/// What was searched for, if this is the page on which Google wants proof that no robot is searching.
+pub fn blocked_search(page: &Url) -> Option<String> {
+    if page.scheme() != "https" || !page.host_str()?.starts_with("www.google.") || !page.path().starts_with("/sorry/") {
+        return None;
+    }
+    let wanted = page.query_pairs().find(|(n, _)| n == "continue")?.1;
+    let mut wanted = Url::parse(&wanted).ok()?;
+    let host = wanted.host_str()?.to_owned();
+    if !host.starts_with("www.google.") {
+        return None;
+    }
+    // Every country has its own address for the same thing.
+    wanted.set_host(Some("www.google.com")).ok()?;
+    search_words(&wanted, crate::stores::DEFAULT_SEARCH)
 }
 
 /// The host the page really comes from, with non-ASCII letters shown as punycode.

@@ -2,7 +2,7 @@
 
 use crate::store;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use browser_core::{extension::{Manifest, find_root, prepare, zip_part}, json_file};
+use browser_core::{extension::{Manifest, find_root, prepare, zip_part}, json_file, say};
 use serde::{Deserialize, Serialize};
 use std::{fs, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, time::{SystemTime, UNIX_EPOCH}};
 
@@ -64,7 +64,7 @@ pub fn picture(root: &Path) -> Option<String> {
 
 fn new_folder(data: &Path) -> Result<String, String> {
     let folder = format!("{:x}", SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis()));
-    fs::create_dir_all(data.join("Extensions").join(&folder)).map_err(|e| format!("The extension couldn't be copied: {e}"))?;
+    fs::create_dir_all(data.join("Extensions").join(&folder)).map_err(|e| say!("The extension couldn't be copied: {0}", e))?;
     Ok(folder)
 }
 
@@ -101,7 +101,7 @@ pub fn throw_away(data: &Path, folder: &str) {
 }
 
 fn unpack(from: &Path, to: &Path) -> Result<(), String> {
-    let failed = |e: std::io::Error| format!("The extension couldn't be copied: {e}");
+    let failed = |e: std::io::Error| say!("The extension couldn't be copied: {0}", e);
     if from.is_dir() {
         if !from.join("manifest.json").is_file() {
             return Err("There is no extension in this folder: it has no manifest.json file.".into());
@@ -115,7 +115,7 @@ fn unpack(from: &Path, to: &Path) -> Result<(), String> {
 }
 
 fn unzip(file: &[u8], to: &Path) -> Result<(), String> {
-    let failed = |e: std::io::Error| format!("The extension couldn't be copied: {e}");
+    let failed = |e: std::io::Error| say!("The extension couldn't be copied: {0}", e);
     let zip = zip_part(file).ok_or("This file isn't an extension. Choose a .zip or .crx file.")?;
     let archive = to.join("archive.zip");
     fs::write(&archive, zip).map_err(failed)?;

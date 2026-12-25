@@ -331,9 +331,9 @@ fn a_bookmark_can_be_renamed() {
 fn passwords_are_saved_unless_switched_off() {
     let dir = tempfile::tempdir().unwrap();
     let mut s = SettingsStore::open(dir.path()).unwrap();
-    assert!(s.save_passwords() && s.autofill());
+    assert!(s.save_passwords() && !s.autofill());
     s.set_save_passwords(false).unwrap();
-    s.set_autofill(false).unwrap();
+    s.set_autofill(true).unwrap();
     let s = SettingsStore::open(dir.path()).unwrap();
-    assert!(!s.save_passwords() && !s.autofill());
+    assert!(!s.save_passwords() && s.autofill());
 }

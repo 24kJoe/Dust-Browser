@@ -1,6 +1,6 @@
 //! What the browser remembers, kept as small files on this computer.
 
-use crate::{address::display_host, groups::Group, json_file, look::short};
+use crate::{address::display_host, groups::Group, json_file, look::short, words::Language};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, HashMap}, io, path::{Path, PathBuf}};
 use url::Url;
@@ -97,7 +97,12 @@ impl HistoryStore {
     }
 
     pub fn clear(&mut self) -> io::Result<()> {
-        self.items.clear();
+        self.clear_since(0)
+    }
+
+    /// Forgets the visits from this time on, in seconds since 1970.
+    pub fn clear_since(&mut self, since: u64) -> io::Result<()> {
+        self.items.retain(|p| p.at < since);
         json_file::save(&self.path, &self.items)
     }
 }
@@ -185,12 +190,60 @@ struct Settings {
     show_frequent: bool,
     sleep_tabs: bool,
     save_passwords: bool,
-    autofill: bool,
+    live_search: bool,
+    /// The engine for private windows. Empty when it is the same one.
+    private_prefix: String,
+    tracking: Tracking,
+    /// Where files go. Empty for the Downloads folder of Windows.
+    download_folder: String,
+    ask_download: bool,
+    /// How many minutes a tab is out of sight before it sleeps.
+    sleep_after: u32,
+    /// How large pages are at first, in percent.
+    zoom: u32,
+    focus_minutes: u32,
+    focus_stay: bool,
+    focus_hush: bool,
+    block_ads: bool,
+    /// Sites that may show everything.
+    ads_on: Vec<String>,
+    /// Whether what is typed into forms is offered again, from the engine's own list. The older `autofill` was on for everybody.
+    form_fill: bool,
+    /// Nothing means the language of Windows.
+    language: Option<Language>,
+}
+
+/// How much the engine keeps from sites that follow people around.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Tracking {
+    Off,
+    Basic,
+    #[default]
+    Balanced,
+    Strict,
+}
+
+/// One setting with its new value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Choice {
+    Tracking(Tracking),
+    AskDownload(bool),
+    SleepAfter(u32),
+    Zoom(u32),
+    FocusMinutes(u32),
+    FocusStay(bool),
+    FocusHush(bool),
+    BlockAds(bool),
+    /// Nothing means the language of Windows.
+    Language(Option<Language>),
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true, sleep_tabs: true, save_passwords: true, autofill: true }
+        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true, sleep_tabs: true, save_passwords: true, live_search: true, private_prefix: String::new(),
+            tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
+            block_ads: true, ads_on: Vec::new(), form_fill: false, language: None }
     }
 }
 
@@ -205,9 +258,91 @@ impl SettingsStore {
         Ok(Self { data: json_file::load(&path)?, path })
     }
 
+    pub fn choose(&mut self, choice: Choice) -> io::Result<()> {
+        let d = &mut self.data;
+        match choice {
+            Choice::Tracking(v) => d.tracking = v,
+            Choice::AskDownload(v) => d.ask_download = v,
+            Choice::SleepAfter(v) => d.sleep_after = v,
+            Choice::Zoom(v) => d.zoom = v,
+            Choice::FocusMinutes(v) => d.focus_minutes = v,
+            Choice::FocusStay(v) => d.focus_stay = v,
+            Choice::FocusHush(v) => d.focus_hush = v,
+            Choice::BlockAds(v) => d.block_ads = v,
+            Choice::Language(v) => d.language = v,
+        }
+        json_file::save(&self.path, &self.data)
+    }
+
+    pub fn tracking(&self) -> Tracking {
+        self.data.tracking
+    }
+
+    pub fn ask_download(&self) -> bool {
+        self.data.ask_download
+    }
+
+    pub fn sleep_after(&self) -> u32 {
+        self.data.sleep_after.clamp(1, 24 * 60)
+    }
+
+    pub fn zoom(&self) -> u32 {
+        self.data.zoom.clamp(50, 300)
+    }
+
+    pub fn focus_minutes(&self) -> u32 {
+        self.data.focus_minutes.min(crate::focus::LONGEST)
+    }
+
+    pub fn focus_stay(&self) -> bool {
+        self.data.focus_stay
+    }
+
+    /// Whether the other tabs are silent meanwhile.
+    pub fn focus_hush(&self) -> bool {
+        self.data.focus_hush
+    }
+
+    pub fn block_ads(&self) -> bool {
+        self.data.block_ads
+    }
+
+    pub fn ads_on(&self) -> &[String] {
+        &self.data.ads_on
+    }
+
+    /// Lets a site show everything, or no longer.
+    pub fn set_ads_on(&mut self, host: &str, on: bool) -> io::Result<()> {
+        let host = host.strip_prefix("www.").unwrap_or(host);
+        self.data.ads_on.retain(|h| h != host);
+        if on && !host.is_empty() {
+            self.data.ads_on.push(host.into());
+        }
+        json_file::save(&self.path, &self.data)
+    }
+
+    pub fn download_folder(&self) -> Option<&Path> {
+        Some(Path::new(&self.data.download_folder)).filter(|p| p.is_absolute())
+    }
+
+    pub fn set_download_folder(&mut self, folder: Option<&Path>) -> io::Result<()> {
+        self.data.download_folder = folder.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        json_file::save(&self.path, &self.data)
+    }
+
+    /// Everything as it was in the beginning.
+    pub fn reset(&mut self) -> io::Result<()> {
+        self.data = Settings::default();
+        json_file::save(&self.path, &self.data)
+    }
+
     pub fn search_prefix(&self) -> &str {
         let prefix = &self.data.search_prefix;
         if Url::parse(prefix).is_ok_and(|u| u.scheme() == "https") { prefix } else { DEFAULT_SEARCH }
+    }
+
+    pub fn language(&self) -> Option<Language> {
+        self.data.language
     }
 
     pub fn theme(&self) -> Theme {
@@ -237,11 +372,30 @@ impl SettingsStore {
 
     /// Whether names and addresses typed into forms are offered again.
     pub fn autofill(&self) -> bool {
-        self.data.autofill
+        self.data.form_fill
     }
 
     pub fn set_autofill(&mut self, value: bool) -> io::Result<()> {
-        self.data.autofill = value;
+        self.data.form_fill = value;
+        json_file::save(&self.path, &self.data)
+    }
+
+    pub fn private_prefix(&self) -> Option<&str> {
+        Some(self.data.private_prefix.as_str()).filter(|p| Url::parse(p).is_ok_and(|u| u.scheme() == "https"))
+    }
+
+    pub fn set_private_prefix(&mut self, value: Option<&str>) -> io::Result<()> {
+        self.data.private_prefix = value.unwrap_or_default().into();
+        json_file::save(&self.path, &self.data)
+    }
+
+    /// Whether the search engine is asked for ideas while someone types.
+    pub fn live_search(&self) -> bool {
+        self.data.live_search
+    }
+
+    pub fn set_live_search(&mut self, value: bool) -> io::Result<()> {
+        self.data.live_search = value;
         json_file::save(&self.path, &self.data)
     }
 
@@ -268,6 +422,59 @@ impl SettingsStore {
     pub fn set_restore_tabs(&mut self, value: bool) -> io::Result<()> {
         self.data.restore_tabs = value;
         json_file::save(&self.path, &self.data)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Site {
+    pub name: String,
+    pub url: String,
+}
+
+/// The sites someone put on the homepage by hand, in their own order.
+pub struct SitesStore {
+    path: PathBuf,
+    items: Vec<Site>,
+}
+
+pub const SITES_LIMIT: usize = 24;
+
+impl SitesStore {
+    pub fn open(dir: &Path) -> io::Result<Self> {
+        let path = dir.join("sites.json");
+        let mut items: Vec<Site> = json_file::load(&path)?;
+        items.retain(|s| Url::parse(&s.url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")));
+        items.truncate(SITES_LIMIT);
+        Ok(Self { items, path })
+    }
+
+    pub fn all(&self) -> &[Site] {
+        &self.items
+    }
+
+    /// Adds a site, or changes the one that had the address `old`. The reason is one the person can read.
+    pub fn put(&mut self, old: Option<&str>, name: &str, url: &Url) -> Result<io::Result<()>, &'static str> {
+        if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+            return Err("Enter the address of a website, like example.com.");
+        }
+        let at = old.and_then(|old| self.items.iter().position(|s| s.url == old));
+        if self.items.iter().enumerate().any(|(i, s)| s.url == url.as_str() && Some(i) != at) {
+            return Err("This address is already on your homepage.");
+        }
+        let name = short(name, 60);
+        let host = display_host(url);
+        let site = Site { name: if name.is_empty() { host.strip_prefix("www.").unwrap_or(&host).to_owned() } else { name }, url: url.to_string() };
+        match at {
+            Some(at) => self.items[at] = site,
+            None if self.items.len() >= SITES_LIMIT => return Err("Your homepage is full. Remove a site first."),
+            None => self.items.push(site),
+        }
+        Ok(json_file::save(&self.path, &self.items))
+    }
+
+    pub fn remove(&mut self, url: &str) -> io::Result<()> {
+        self.items.retain(|s| s.url != url);
+        json_file::save(&self.path, &self.items)
     }
 }
 

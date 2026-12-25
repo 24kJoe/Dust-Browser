@@ -4,16 +4,23 @@
 <meta charset="utf-8">
 <title>Dust</title>
 <link rel="stylesheet" href="ui.css">
+<script src="words.js" defer></script>
 <script src="look.js" defer></script>
 <script src="ui.js" defer></script>
 <script src="panels.js" defer></script>
+<script src="keys.js" defer></script>
+<script src="scenes.js" defer></script>
+<script src="settings.js" defer></script>
 </head>
 <body>
 <header id="chrome">
   <div id="strip">
     <div id="tabs" role="tablist" aria-label="Tabs"></div>
     <button id="new-tab" class="icon" aria-label="New tab" title="New tab (Ctrl+T)">&#xE710;</button>
-    <button id="leave-focus" title="Leave focus mode (Ctrl+Shift+F)" hidden><span role="status">Focus mode</span> <b>Leave</b></button>
+    <div id="focus-bar" hidden>
+      <button id="focus-chip" title="What this focus session is about"><span class="icon" aria-hidden="true">&#xE7B3;</span><span id="focus-text" role="status"></span></button>
+      <button id="leave-focus" title="Leave focus mode (Ctrl+Shift+F)">Leave</button>
+    </div>
     <div id="captions">
       <button id="minimize" class="icon caption" aria-label="Minimize">&#xE921;</button>
       <button id="maximize" class="icon caption" aria-label="Maximize">&#xE922;</button>
@@ -29,8 +36,8 @@
       <span id="private" hidden>Private</span>
     </div>
     <form id="address-form">
-      <button id="security" type="button" class="icon" aria-expanded="false"></button>
-      <input id="address" aria-label="Address and search" placeholder="Search or enter website name" autocomplete="off" spellcheck="false">
+      <button id="security" type="button" class="icon" aria-haspopup="dialog"></button>
+      <input id="address" dir="auto" aria-label="Address and search" placeholder="Search or enter website name" autocomplete="off" spellcheck="false">
       <button id="reader" type="button" class="icon" aria-label="Reader view" title="Reader view (F9)" hidden>&#xE736;</button>
       <button id="star" type="button" class="icon" aria-label="Add bookmark" title="Add bookmark (Ctrl+D)">&#xE734;</button>
     </form>
@@ -43,19 +50,26 @@
     <div id="bookmark-row"></div>
     <button id="all-bookmarks" class="icon" aria-label="All bookmarks" title="All bookmarks">&#xE76C;</button>
   </nav>
-  <section id="details" class="bar" aria-labelledby="details-title" hidden>
-    <span id="details-icon" class="icon" aria-hidden="true"></span>
-    <div>
-      <h2 id="details-title"></h2>
-      <p id="details-text"></p>
-      <dl id="details-list"></dl>
-    </div>
-    <button type="button" id="details-done">Done</button>
-  </section>
   <div id="prompt" class="bar" role="alert" hidden>
     <span id="prompt-text"></span>
     <button id="deny"></button>
     <button id="allow"></button>
+    <button id="always"></button>
+  </div>
+  <div id="stray" class="bar" role="alert" hidden>
+    <span id="stray-text"></span>
+    <button id="stray-stay" class="primary">Stay here</button>
+    <button id="stray-later">Open it afterwards</button>
+    <button id="stray-allow">Allow this site</button>
+  </div>
+  <div id="over" class="bar" role="status" hidden>
+    <span id="over-text"></span>
+    <button id="over-more">5 more minutes</button>
+    <button id="over-leave" class="primary">Finish</button>
+  </div>
+  <div id="blocked" class="bar" role="status" hidden>
+    <span id="blocked-text"></span>
+    <span id="blocked-ways"></span>
   </div>
   <form id="find" class="bar" hidden>
     <input id="find-text" aria-label="Find in page" placeholder="Find in page" autocomplete="off" spellcheck="false">
@@ -74,6 +88,13 @@
 <section id="tools" aria-label="Developer tools" hidden>
   <div id="tools-edge" role="separator" aria-label="Change the size of the developer tools"></div>
   <div id="tools-head"><span class="icon" aria-hidden="true">&#xE943;</span><b>Developer tools</b>
+    <span id="page-widths" role="group" aria-label="Width of the page">
+      <button data-width="390" class="icon" aria-label="As wide as a phone" title="As wide as a phone (390)">&#xE8EA;</button>
+      <button data-width="820" class="icon" aria-label="As wide as a tablet" title="As wide as a tablet (820)">&#xE70A;</button>
+      <button data-width="" class="icon" aria-label="As wide as there is room" title="As wide as there is room">&#xE7F4;</button>
+    </span>
+    <button id="tools-reload" class="icon" aria-label="Reload without the cache" title="Reload without the cache (Ctrl+Shift+R)">&#xE72C;</button>
+    <i class="gap"></i>
     <button id="tools-right" class="icon" aria-label="Beside the page" title="Beside the page"><i class="dock right"></i></button>
     <button id="tools-bottom" class="icon" aria-label="Below the page" title="Below the page"><i class="dock bottom"></i></button>
     <button id="tools-window" class="icon" aria-label="In their own window" title="In their own window">&#xE8A7;</button>
@@ -87,5 +108,14 @@
     <div id="panel-body"></div>
   </aside>
 </div>
+<dialog id="site" aria-labelledby="site-title">
+  <form method="dialog" novalidate>
+    <h2 id="site-title"></h2>
+    <label>Name<input id="site-name" class="box" maxlength="60" autocomplete="off" spellcheck="false"></label>
+    <label>Address<input id="site-url" dir="auto" class="box" autocomplete="off" spellcheck="false" placeholder="example.com" aria-describedby="site-why"></label>
+    <p id="site-why" role="alert"></p>
+    <div class="actions"><button type="button" id="site-remove">Remove</button><button type="button" id="site-cancel">Cancel</button><button type="submit" id="site-save" class="primary">Save</button></div>
+  </form>
+</dialog>
 </body>
 </html>

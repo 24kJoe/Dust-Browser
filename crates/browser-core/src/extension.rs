@@ -2,6 +2,7 @@
 
 use serde_json::Value;
 use url::Url;
+use crate::{say, words::tr};
 use std::{fs, path::{Path, PathBuf}};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -29,6 +30,20 @@ const NAMED: [(&str, &str); 20] = [
     ("notifications", "Show notifications"), ("privacy", "Change privacy settings"), ("proxy", "Decide how you connect to the internet"),
     ("debugger", "Control pages completely"), ("webNavigation", "See which pages you open"),
 ];
+
+/// What an extension may do, in the chosen language. It is kept in English, as it was when the extension was added.
+pub fn power(power: &str) -> String {
+    if let Some(sites) = power.strip_prefix("Read and change ").filter(|_| tr(power) == power) {
+        return match sites.strip_suffix(" more").and_then(|s| s.rsplit_once(" and ")) {
+            Some((sites, more)) => say!("Read and change {0} and {1} more", sites, more),
+            None => say!("Read and change {0}", sites),
+        };
+    }
+    match power.strip_prefix("Use \"").and_then(|p| p.strip_suffix('"')) {
+        Some(name) => say!("Use \"{0}\"", name),
+        None => tr(power),
+    }
+}
 
 /// Where an extension runs, from what it was allowed when it was added.
 pub fn reach(powers: &[String]) -> &'static str {
@@ -94,7 +109,7 @@ impl Manifest {
         powers.dedup();
         let action = ["action", "browser_action", "page_action"].into_iter().find_map(|k| own_page(&m[k]["default_popup"]));
         Ok(Self {
-            name: Some(words("name")).filter(|n| !n.is_empty()).unwrap_or_else(|| "Unnamed extension".into()),
+            name: Some(words("name")).filter(|n| !n.is_empty()).unwrap_or_else(|| tr("Unnamed extension")),
             version: m["version"].as_str().unwrap_or_default().chars().take(30).collect(), about: words("description"), powers,
             options: own_page(&m["options_page"]).or_else(|| own_page(&m["options_ui"]["page"])), popup: action, icon: picture(&m["icons"]),
         })
@@ -233,7 +248,7 @@ fn fields(mut data: &[u8]) -> Option<Vec<(u64, &[u8])>> {
 
 /// Makes an unpacked extension from the store one that the engine loads under the same number.
 pub fn prepare(dir: &Path, key: &str) -> Result<(), String> {
-    let failed = |e: std::io::Error| format!("The extension couldn't be prepared: {e}");
+    let failed = |e: std::io::Error| say!("The extension couldn't be prepared: {0}", e);
     let own = dir.join("_metadata");
     if own.is_dir() {
         fs::remove_dir_all(own).map_err(failed)?;

@@ -16,6 +16,8 @@ pub const SWATCHES: [(&str, &str); 14] = [
 /// What can have a colour of its own.
 pub const PARTS: [&str; 8] = ["strip", "bar", "field", "page", "text", "accent", "line", "mote"];
 pub const FONTS: [&str; 5] = ["system", "rounded", "classic", "book", "mono"];
+/// Backgrounds that Dust paints. "plain" hides the person's own picture without deleting it; nothing at all shows it if there is one.
+pub const SCENES: [&str; 9] = ["plain", "silk", "ember", "velvet", "dunes", "mist", "aurora", "nebula", "marble"];
 pub const DENSITIES: [&str; 3] = ["compact", "normal", "roomy"];
 /// Every button that can be in the toolbar, besides the menu.
 pub const BUTTONS: [&str; 13] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile"];
@@ -60,6 +62,8 @@ pub struct Look {
     pub home_bookmarks: bool,
     /// Whether the homepage shows the person's own picture, and how much it is darkened.
     pub picture: bool,
+    /// One of the backgrounds that Dust paints, which goes before the picture.
+    pub scene: String,
     pub dim: u16,
 }
 
@@ -67,7 +71,7 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false,
-            bookmarks_bar: true, clock: true, motes: true, home_bookmarks: true, picture: false, dim: 30,
+            bookmarks_bar: true, clock: true, motes: true, home_bookmarks: true, picture: false, scene: String::new(), dim: 30,
         }
     }
 }
@@ -107,6 +111,9 @@ impl Look {
         self.saved.retain(|s| !s.name.is_empty());
         if !DENSITIES.contains(&self.density.as_str()) {
             self.density = "normal".into();
+        }
+        if !SCENES.contains(&self.scene.as_str()) {
+            self.scene.clear();
         }
         let mut seen = Vec::new();
         self.buttons.retain(|b| can_be_button(b) && !seen.contains(b) && { seen.push(b.clone()); true });

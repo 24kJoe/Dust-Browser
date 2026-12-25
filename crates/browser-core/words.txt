@@ -1,0 +1,853 @@
+# Everything Dust says: English | Arabic | Spanish.
+# {0} stands for a value, and {0~} for one that is translated too. ^ parts the forms for counting: a few ^ any other number ^ two.
+
+# Tabs, toolbar and address bar
+Tabs | علامات التبويب | Pestañas
+New tab | تبويب جديد | Nueva pestaña
+What this focus session is about | موضوع جلسة التركيز هذه | De qué trata esta sesión de concentración
+Leave focus mode | الخروج من وضع التركيز | Salir del modo concentración
+Leave | خروج | Salir
+Minimize | تصغير | Minimizar
+Maximize | تكبير | Maximizar
+Restore | استعادة | Restaurar
+Close window | إغلاق النافذة | Cerrar ventana
+Back | رجوع | Atrás
+Forward | تقدم | Adelante
+Reload | إعادة التحميل | Recargar
+Stop | إيقاف | Detener
+Homepage | الصفحة الرئيسية | Página de inicio
+Private | خاص | Privado
+Address and search | العنوان والبحث | Dirección y búsqueda
+Search or enter website name | ابحث أو اكتب اسم موقع | Busca o escribe el nombre de un sitio
+Search {0} or enter website name | ابحث في {0} أو اكتب اسم موقع | Busca en {0} o escribe el nombre de un sitio
+Search the web or enter website name | ابحث في الويب أو اكتب اسم موقع | Busca en la web o escribe el nombre de un sitio
+Reader view | وضع القراءة | Vista de lectura
+Leave reader view | الخروج من وضع القراءة | Salir de la vista de lectura
+Add bookmark | إضافة إشارة مرجعية | Añadir marcador
+Remove bookmark | إزالة الإشارة المرجعية | Quitar marcador
+Menu | القائمة | Menú
+Me | أنا | Yo
+Profile {0} | ملف شخصي {0} | Perfil {0}
+Bookmarks | الإشارات المرجعية | Marcadores
+All bookmarks | كل الإشارات المرجعية | Todos los marcadores
+Secure connection | اتصال آمن | Conexión segura
+Not secure | غير آمن | No seguro
+On this computer | على هذا الجهاز | En este equipo
+Search | بحث | Buscar
+{0~}. Click for what this site may do | {0~}. انقر لمعرفة ما يُسمح به لهذا الموقع | {0~}. Haz clic para ver qué puede hacer este sitio
+Group | مجموعة | Grupo
+{0}: show its tabs | {0}: إظهار علامات التبويب | {0}: mostrar sus pestañas
+{0}: fold its tabs | {0}: طي علامات التبويب | {0}: plegar sus pestañas
+Sleeping to save memory | في وضع السكون لتوفير الذاكرة | En reposo para ahorrar memoria
+Close {0} | إغلاق {0} | Cerrar {0}
+Mute | كتم الصوت | Silenciar
+Unmute | إلغاء كتم الصوت | Activar sonido
+Close | إغلاق | Cerrar
+
+# Lines below the toolbar
+Stay here | البقاء هنا | Quedarme aquí
+Open it afterwards | فتحه لاحقًا | Abrirlo después
+Allow this site | السماح لهذا الموقع | Permitir este sitio
+5 more minutes | 5 دقائق أخرى | 5 minutos más
+15 more minutes | 15 دقيقة أخرى | 15 minutos más
+Finish | إنهاء | Terminar
+{0} is outside this focus session. | {0} خارج جلسة التركيز هذه. | {0} está fuera de esta sesión de concentración.
+The link you saved opens when you finish. | الرابط الذي حفظته سيُفتح عند الانتهاء. | El enlace que guardaste se abrirá cuando termines.
+The {0} links you saved open when you finish. | الروابط الـ{0} التي حفظتها ستُفتح عند الانتهاء. | Los {0} enlaces que guardaste se abrirán cuando termines.
+Time is up. A short break helps before you go on. | انتهى الوقت. استراحة قصيرة تفيدك قبل أن تكمل. | Se acabó el tiempo. Un descanso corto ayuda antes de seguir.
+Time is up for "{0}". A short break helps before you go on. | انتهى وقت «{0}». استراحة قصيرة تفيدك قبل أن تكمل. | Se acabó el tiempo para «{0}». Un descanso corto ayuda antes de seguir.
+Focus | تركيز | Concentración
+time is up | انتهى الوقت | se acabó el tiempo
+{0} for later | {0} لوقت لاحق | {0} para después
+{0} min left | باقي {0} د | quedan {0} min
+{0} s left | باقي {0} ث | quedan {0} s
+Saved for later | حُفظ لوقت لاحق | Guardado para después
+This link can't be saved | لا يمكن حفظ هذا الرابط | Este enlace no se puede guardar
+Nothing else opens in focus mode | لا يُفتح شيء آخر في وضع التركيز | En modo concentración no se abre nada más
+Find in page | البحث في الصفحة | Buscar en la página
+Previous match | النتيجة السابقة | Resultado anterior
+Next match | النتيجة التالية | Resultado siguiente
+{0} of {1} | {0} من {1} | {0} de {1}
+No matches | لا توجد نتائج | Sin resultados
+Done | تم | Listo
+Google asks for this check when a network or a new private window looks unusual to it. You can search elsewhere instead: | يطلب Google هذا التحقق عندما تبدو له الشبكة أو النافذة الخاصة الجديدة غير معتادة. يمكنك البحث في مكان آخر: | Google pide esta comprobación cuando una red o una ventana privada nueva le parece inusual. Puedes buscar en otro sitio:
+Always use DuckDuckGo in private windows | استخدام DuckDuckGo دائمًا في النوافذ الخاصة | Usar siempre DuckDuckGo en ventanas privadas
+Getting the extension and checking its signature… | جارٍ إحضار الإضافة والتحقق من توقيعها… | Obteniendo la extensión y comprobando su firma…
+You have this extension. | لديك هذه الإضافة. | Ya tienes esta extensión.
+This extension can be added to Dust. | يمكن إضافة هذه الإضافة إلى Dust. | Esta extensión se puede añadir a Dust.
+One moment | لحظة واحدة | Un momento
+Get newest version | الحصول على أحدث إصدار | Obtener la última versión
+Add to Dust | إضافة إلى Dust | Añadir a Dust
+
+# Developer tools
+Developer tools | أدوات المطوّرين | Herramientas para desarrolladores
+Change the size of the developer tools | تغيير حجم أدوات المطوّرين | Cambiar el tamaño de las herramientas
+Width of the page | عرض الصفحة | Ancho de la página
+As wide as a phone | بعرض الهاتف | Ancho de un teléfono
+As wide as a tablet | بعرض الجهاز اللوحي | Ancho de una tableta
+As wide as there is room | بعرض المساحة المتاحة | Todo el ancho disponible
+Reload without the cache | إعادة التحميل بدون الذاكرة المؤقتة | Recargar sin la caché
+Beside the page | بجانب الصفحة | Junto a la página
+Below the page | أسفل الصفحة | Debajo de la página
+In their own window | في نافذة مستقلة | En su propia ventana
+Close developer tools | إغلاق أدوات المطوّرين | Cerrar las herramientas
+Open beside the page | فتح بجانب الصفحة | Abrir junto a la página
+Open below the page | فتح أسفل الصفحة | Abrir debajo de la página
+Open in their own window | فتح في نافذة مستقلة | Abrir en su propia ventana
+
+# Sites on the homepage
+Name | الاسم | Nombre
+Address | العنوان | Dirección
+Remove | إزالة | Quitar
+Cancel | إلغاء | Cancelar
+Save | حفظ | Guardar
+Edit site | تعديل الموقع | Editar sitio
+Add a site | إضافة موقع | Añadir un sitio
+Edit {0} | تعديل {0} | Editar {0}
+Add a site to the homepage | إضافة موقع إلى الصفحة الرئيسية | Añadir un sitio a la página de inicio
+Add | إضافة | Añadir
+Remove {0} from bookmarks | إزالة {0} من الإشارات المرجعية | Quitar {0} de los marcadores
+Open a site you like and click the star in the address bar to keep it here. | افتح موقعًا يعجبك وانقر على النجمة في شريط العنوان ليبقى هنا. | Abre un sitio que te guste y haz clic en la estrella de la barra de direcciones para tenerlo aquí.
+Frequently visited | الأكثر زيارة | Más visitados
+This is a private window. It doesn't keep history or cookies once all private windows are closed. Websites, your network and your internet provider can still see your visits, and downloaded files stay on this computer. | هذه نافذة خاصة. لا تحتفظ بالسجل أو ملفات تعريف الارتباط بعد إغلاق كل النوافذ الخاصة. لا يزال بإمكان المواقع وشبكتك ومزوّد الإنترنت رؤية زياراتك، وتبقى الملفات التي تنزّلها على هذا الجهاز. | Esta es una ventana privada. No guarda historial ni cookies una vez cerradas todas las ventanas privadas. Los sitios, tu red y tu proveedor de internet aún pueden ver tus visitas, y los archivos descargados se quedan en este equipo.
+Enter the address of a website, like example.com. | اكتب عنوان موقع، مثل example.com. | Escribe la dirección de un sitio, como example.com.
+This address is already on your homepage. | هذا العنوان موجود بالفعل في صفحتك الرئيسية. | Esta dirección ya está en tu página de inicio.
+Your homepage is full. Remove a site first. | صفحتك الرئيسية ممتلئة. أزل موقعًا أولًا. | Tu página de inicio está llena. Quita un sitio primero.
+
+# Dust's own pages
+This connection isn't secure | هذا الاتصال غير آمن | Esta conexión no es segura
+{0} couldn't be opened over a secure connection. Other people on your network could read or change what you see and type there. | تعذّر فتح {0} عبر اتصال آمن. قد يتمكن آخرون على شبكتك من قراءة أو تغيير ما تراه وتكتبه هناك. | No se pudo abrir {0} con una conexión segura. Otras personas de tu red podrían leer o cambiar lo que ves y escribes allí.
+Go back | الرجوع | Volver
+Continue anyway | المتابعة على أي حال | Continuar de todos modos
+This page stopped working | توقفت هذه الصفحة عن العمل | Esta página dejó de funcionar
+Reloading usually fixes it. Anything typed into the page may be lost. | إعادة التحميل تحل المشكلة عادةً. قد يضيع ما كتبته في الصفحة. | Recargarla suele arreglarlo. Puede perderse lo que hayas escrito en ella.
+{0} min read | قراءة {0} د | {0} min de lectura
+History | السجل | Historial
+Search history | البحث في السجل | Buscar en el historial
+Search bookmarks | البحث في الإشارات المرجعية | Buscar en marcadores
+Clear history | مسح السجل | Borrar historial
+Nothing here. | لا يوجد شيء هنا. | No hay nada aquí.
+Settings | الإعدادات | Ajustes
+Profiles | الملفات الشخصية | Perfiles
+Extensions | الإضافات | Extensiones
+Downloads | التنزيلات | Descargas
+Keyboard shortcuts | اختصارات لوحة المفاتيح | Atajos de teclado
+
+# Side panel, music and video
+New private window | نافذة خاصة جديدة | Nueva ventana privada
+History panel | لوحة السجل | Panel de historial
+Bookmarks panel | لوحة الإشارات المرجعية | Panel de marcadores
+Copy this page's link | نسخ رابط هذه الصفحة | Copiar el enlace de esta página
+Music and video | الموسيقى والفيديو | Música y vídeo
+Print | طباعة | Imprimir
+Focus on this tab | التركيز على هذه العلامة | Concentrarse en esta pestaña
+Customize Dust | تخصيص Dust | Personalizar Dust
+Profile | الملف الشخصي | Perfil
+Profile: {0} | الملف الشخصي: {0} | Perfil: {0}
+Close panel | إغلاق اللوحة | Cerrar panel
+Unpin from toolbar | إزالة من شريط الأدوات | Quitar de la barra
+Pin to toolbar | تثبيت في شريط الأدوات | Fijar en la barra
+Unpin from toolbar: {0} | إزالة من شريط الأدوات: {0} | Quitar de la barra: {0}
+Pin to toolbar: {0} | تثبيت في شريط الأدوات: {0} | Fijar en la barra: {0}
+Today | اليوم | Hoy
+Yesterday | أمس | Ayer
+Rename or change {0} | إعادة تسمية أو تغيير {0} | Renombrar o cambiar {0}
+Remove {0} | إزالة {0} | Quitar {0}
+Nothing matches. | لا توجد نتائج مطابقة. | Nada coincide.
+Pages you visit appear here. | تظهر هنا الصفحات التي تزورها. | Aquí aparecen las páginas que visitas.
+Click the star in the address bar to keep a page here. | انقر على النجمة في شريط العنوان لحفظ صفحة هنا. | Haz clic en la estrella de la barra de direcciones para guardar una página aquí.
+Private windows keep no history. This is the history of your normal windows. | لا تحتفظ النوافذ الخاصة بسجل. هذا سجل نوافذك العادية. | Las ventanas privadas no guardan historial. Este es el de tus ventanas normales.
+Nothing is playing | لا شيء قيد التشغيل | No se reproduce nada
+Play music or a video in any tab, and control it from here. | شغّل موسيقى أو فيديو في أي علامة تبويب وتحكّم فيه من هنا. | Reproduce música o un vídeo en cualquier pestaña y contrólalo desde aquí.
+Position | الموضع | Posición
+Volume | مستوى الصوت | Volumen
+This site doesn't let Dust pause its sound, but you can mute the tab. | لا يسمح هذا الموقع لـDust بإيقاف صوته، لكن يمكنك كتم العلامة. | Este sitio no deja que Dust pause su sonido, pero puedes silenciar la pestaña.
+Play | تشغيل | Reproducir
+Pause | إيقاف مؤقت | Pausar
+Mute tab | كتم العلامة | Silenciar pestaña
+Unmute tab | إلغاء كتم العلامة | Activar sonido de la pestaña
+Float the video above everything | عرض الفيديو فوق كل النوافذ | Mostrar el vídeo por encima de todo
+Back 10 seconds | رجوع 10 ثوانٍ | Retroceder 10 segundos
+Forward 10 seconds | تقديم 10 ثوانٍ | Avanzar 10 segundos
+Go to this tab | الانتقال إلى هذه العلامة | Ir a esta pestaña
+
+# Customize
+Row of tabs | صف علامات التبويب | Fila de pestañas
+Toolbar and panels | شريط الأدوات واللوحات | Barra y paneles
+Address box and fields | مربع العنوان والحقول | Barra de direcciones y campos
+Dust's own pages | صفحات Dust | Páginas de Dust
+Text | النص | Texto
+Buttons and highlights | الأزرار والتمييز | Botones y resaltados
+Thin lines | الخطوط الرفيعة | Líneas finas
+Dust in the air | غبار في الهواء | Polvo en el aire
+Private window | نافذة خاصة | Ventana privada
+Copy link | نسخ الرابط | Copiar enlace
+Focus mode | وضع التركيز | Modo concentración
+Customize | تخصيص | Personalizar
+Extension | إضافة برمجية | Extensión
+Any color | أي لون | Cualquier color
+Every part, dark look | كل جزء، المظهر الداكن | Cada parte, aspecto oscuro
+Every part, light look | كل جزء، المظهر الفاتح | Cada parte, aspecto claro
+{0~}: back to normal | {0~}: العودة إلى الأصل | {0~}: volver a lo normal
+Letters | الخط | Letra
+Friendly | ودود | Amable
+Classic | كلاسيكي | Clásica
+Book | كتاب | Libro
+Typewriter | آلة كاتبة | Máquina de escribir
+Windows | Windows | Windows
+Move {0~} to the left | نقل {0~} إلى الأمام | Mover {0~} a la izquierda
+Move {0~} to the right | نقل {0~} إلى الخلف | Mover {0~} a la derecha
+This picture couldn't be read. Try a JPG, PNG or WebP file. | تعذّرت قراءة هذه الصورة. جرّب ملف JPG أو PNG أو WebP. | No se pudo leer esta imagen. Prueba con un archivo JPG, PNG o WebP.
+Remove picture | إزالة الصورة | Quitar imagen
+Darken the picture | تعتيم الصورة | Oscurecer la imagen
+Name of your theme | اسم مظهرك | Nombre de tu tema
+My theme {0} | مظهري {0} | Mi tema {0}
+{0} (in use) | {0} (مُستخدم) | {0} (en uso)
+Delete {0} | حذف {0} | Eliminar {0}
+Your picture | صورتك | Tu imagen
+Only dust | غبار فقط | Solo polvo
+Silk | حرير | Seda
+Ember | جمر | Brasas
+Velvet | مخمل | Terciopelo
+Dunes | كثبان | Dunas
+Misty hills | تلال ضبابية | Colinas con niebla
+Northern lights | الشفق القطبي | Aurora boreal
+Stardust | غبار النجوم | Polvo de estrellas
+Black marble | رخام أسود | Mármol negro
+Color every part yourself | لوّن كل جزء بنفسك | Colorea cada parte a tu gusto
+Text that would be hard to read gets a clearer color. | النص الذي تصعب قراءته يحصل على لون أوضح. | El texto difícil de leer recibe un color más claro.
+Colors | الألوان | Colores
+Light or dark | فاتح أو داكن | Claro u oscuro
+Light | فاتح | Claro
+Dark | داكن | Oscuro
+Color | اللون | Color
+Color {0~} | اللون {0~} | Color {0~}
+Any color you like | أي لون تفضّله | El color que quieras
+Shape and letters | الشكل والخط | Forma y letra
+Round corners | زوايا مستديرة | Esquinas redondeadas
+My themes | مظاهري | Mis temas
+Back to Dust's own look | العودة إلى مظهر Dust | Volver al aspecto de Dust
+Background | الخلفية | Fondo
+Choose your own picture | اختيار صورة من عندك | Elegir tu propia imagen
+Toolbar | شريط الأدوات | Barra
+Space | المساحة | Espacio
+Compact | مضغوط | Compacto
+Normal | عادي | Normal
+Roomy | واسع | Amplio
+Bookmarks bar | شريط الإشارات المرجعية | Barra de marcadores
+Address on the left | العنوان في بداية الشريط | Dirección a la izquierda
+Buttons | الأزرار | Botones
+Clock and date | الساعة والتاريخ | Reloj y fecha
+Frequently visited sites | المواقع الأكثر زيارة | Sitios más visitados
+Private windows keep their own colors. Your choices show in normal windows. | للنوافذ الخاصة ألوانها. تظهر اختياراتك في النوافذ العادية. | Las ventanas privadas tienen sus propios colores. Lo que elijas se ve en las normales.
+Dust | Dust | Dust
+Graphite | رصاصي | Grafito
+Slate | أردوازي | Pizarra
+Blue | أزرق | Azul
+Sky | سماوي | Cielo
+Teal | أزرق مخضر | Verde azulado
+Green | أخضر | Verde
+Olive | زيتوني | Oliva
+Gold | ذهبي | Dorado
+Orange | برتقالي | Naranja
+Red | أحمر | Rojo
+Pink | وردي | Rosa
+Purple | بنفسجي | Morado
+Lavender | خزامى | Lavanda
+grey | رمادي | gris
+blue | أزرق | azul
+red | أحمر | rojo
+yellow | أصفر | amarillo
+green | أخضر | verde
+pink | وردي | rosa
+purple | بنفسجي | morado
+teal | أزرق مخضر | verde azulado
+
+# Downloads
+Search downloads | البحث في التنزيلات | Buscar en descargas
+Open folder | فتح المجلد | Abrir carpeta
+Clear list | مسح القائمة | Vaciar lista
+Nothing matches | لا توجد نتائج مطابقة | Nada coincide
+No downloads yet | لا توجد تنزيلات بعد | Aún no hay descargas
+Try another part of the file's name, or the site it came from. | جرّب جزءًا آخر من اسم الملف أو الموقع الذي جاء منه. | Prueba con otra parte del nombre del archivo o con el sitio de origen.
+Files you download in this private window are listed here until you close it. The files themselves stay. | تظهر هنا الملفات التي تنزّلها في هذه النافذة الخاصة حتى تغلقها. الملفات نفسها تبقى. | Los archivos que descargues en esta ventana privada aparecen aquí hasta que la cierres. Los archivos se quedan.
+Files you download are listed here, with buttons to open them or find them again. | تظهر هنا الملفات التي تنزّلها، مع أزرار لفتحها أو العثور عليها. | Aquí aparecen los archivos que descargas, con botones para abrirlos o encontrarlos.
+Moved or deleted | نُقل أو حُذف | Movido o eliminado
+{0} seconds left | باقي {0} ثوانٍ^باقي {0} ثانية | quedan {0} segundos
+{0} minutes left | باقي {0} دقائق^باقي {0} دقيقة | quedan {0} minutos
+{0} hours left | باقي {0} ساعات^باقي {0} ساعة | quedan {0} horas
+Keep | احتفاظ | Conservar
+Discard | تجاهل | Descartar
+Continue | استئناف | Continuar
+Open | فتح | Abrir
+Show in folder | إظهار في المجلد | Mostrar en la carpeta
+Remove from this list. The file stays. | إزالة من هذه القائمة. يبقى الملف. | Quitar de esta lista. El archivo se queda.
+Paused at {0~} | متوقف عند {0~} | En pausa en {0~}
+Done, {0} from {1} | تم، {0} من {1} | Listo, {0} de {1}
+Canceled | أُلغي | Cancelado
+Blocked because it may be harmful | حُظر لأنه قد يكون ضارًا | Bloqueado porque puede ser dañino
+Stopped: not enough space on the disk | توقف: لا توجد مساحة كافية على القرص | Detenido: no hay espacio suficiente en el disco
+Didn't finish. Try downloading it again. | لم يكتمل. جرّب تنزيله مرة أخرى. | No terminó. Intenta descargarlo de nuevo.
+From {0}. Keep it only if you trust this site. | من {0}. احتفظ به فقط إذا كنت تثق بهذا الموقع. | De {0}. Consérvalo solo si confías en este sitio.
+{0} from {1} can run on this computer. Keep it only if you trust this site. | يمكن تشغيل {0} من {1} على هذا الجهاز. احتفظ به فقط إذا كنت تثق بهذا الموقع. | {0}, de {1}, puede ejecutarse en este equipo. Consérvalo solo si confías en este sitio.
+"{0}" from {1} can run programs on this computer. Open it only if you trust where it came from. | «{0}» من {1} يمكنه تشغيل برامج على هذا الجهاز. افتحه فقط إذا كنت تثق بمصدره. | «{0}», de {1}, puede ejecutar programas en este equipo. Ábrelo solo si confías en su origen.
+Open it? | هل تريد فتحه؟ | ¿Abrirlo?
+Open file | فتح الملف | Abrir archivo
+The file couldn't be opened. It may have been moved or deleted. | تعذّر فتح الملف. ربما نُقل أو حُذف. | No se pudo abrir el archivo. Puede que se haya movido o eliminado.
+
+# Extensions
+Open Chrome's store | فتح متجر Chrome | Abrir la tienda de Chrome
+Add from file | إضافة من ملف | Añadir desde archivo
+Add from folder | إضافة من مجلد | Añadir desde carpeta
+Options | الخيارات | Opciones
+Checking… | جارٍ التحقق… | Comprobando…
+Update | تحديث | Actualizar
+Version {0} | الإصدار {0} | Versión {0}
+{0} is on | {0} قيد التشغيل | {0} está activada
+No extensions yet | لا توجد إضافات بعد | Aún no hay extensiones
+Extensions add things to Dust, such as blocking ads or checking your spelling. | تضيف الإضافات مزايا إلى Dust، مثل حظر الإعلانات أو التدقيق الإملائي. | Las extensiones añaden funciones a Dust, como bloquear anuncios o revisar la ortografía.
+Open Chrome's store, choose an extension and press Add to Dust. Dust checks the maker's signature and tells you what the extension can do before it is added. Some need Chrome itself and won't fully work. They never run in private windows. | افتح متجر Chrome واختر إضافة ثم اضغط «إضافة إلى Dust». يتحقق Dust من توقيع صانعها ويخبرك بما تستطيع فعله قبل إضافتها. بعضها يحتاج إلى Chrome نفسه ولن يعمل بالكامل. ولا تعمل أبدًا في النوافذ الخاصة. | Abre la tienda de Chrome, elige una extensión y pulsa Añadir a Dust. Dust comprueba la firma del autor y te dice qué puede hacer antes de añadirla. Algunas necesitan Chrome y no funcionarán del todo. Nunca se ejecutan en ventanas privadas.
+Discover more extensions | اكتشاف المزيد من الإضافات | Descubrir más extensiones
+Manage extensions | إدارة الإضافات | Administrar extensiones
+Allow extensions | السماح بالإضافات | Permitir extensiones
+No extensions yet. They can block ads, check your spelling and more. | لا توجد إضافات بعد. يمكنها حظر الإعلانات والتدقيق الإملائي وغير ذلك. | Aún no hay extensiones. Pueden bloquear anuncios, revisar la ortografía y más.
+Open {0} | فتح {0} | Abrir {0}
+On all websites | على كل المواقع | En todos los sitios
+On some websites | على بعض المواقع | En algunos sitios
+No website access | لا وصول إلى المواقع | Sin acceso a sitios
+Read and change everything on all websites | قراءة وتغيير كل شيء على كل المواقع | Leer y cambiar todo en todos los sitios
+Read and change {0} | قراءة وتغيير {0} | Leer y cambiar {0}
+Read and change {0} and {1} more | قراءة وتغيير {0} و{1} غيرها | Leer y cambiar {0} y {1} más
+See the addresses of your open tabs | رؤية عناوين علامات التبويب المفتوحة | Ver las direcciones de tus pestañas abiertas
+Read and change your history | قراءة وتغيير سجلك | Leer y cambiar tu historial
+Read and change bookmarks | قراءة وتغيير الإشارات المرجعية | Leer y cambiar marcadores
+Read the cookies that keep you signed in | قراءة ملفات تعريف الارتباط التي تبقيك مسجّل الدخول | Leer las cookies que mantienen tu sesión iniciada
+See what websites load | رؤية ما تحمّله المواقع | Ver lo que cargan los sitios
+Block or change what websites load | حظر أو تغيير ما تحمّله المواقع | Bloquear o cambiar lo que cargan los sitios
+Block content on websites | حظر المحتوى على المواقع | Bloquear contenido en los sitios
+Run its own code on websites it can reach | تشغيل شيفرتها على المواقع التي تصل إليها | Ejecutar su propio código en los sitios a los que accede
+Manage your downloads | إدارة تنزيلاتك | Administrar tus descargas
+Manage your other extensions | إدارة إضافاتك الأخرى | Administrar tus otras extensiones
+Talk to other programs on this computer | التواصل مع برامج أخرى على هذا الجهاز | Comunicarse con otros programas de este equipo
+Read what you copy | قراءة ما تنسخه | Leer lo que copias
+Change what you have copied | تغيير ما نسخته | Cambiar lo que has copiado
+Know your location | معرفة موقعك | Conocer tu ubicación
+Show notifications | عرض الإشعارات | Mostrar notificaciones
+Change privacy settings | تغيير إعدادات الخصوصية | Cambiar los ajustes de privacidad
+Decide how you connect to the internet | التحكم في طريقة اتصالك بالإنترنت | Decidir cómo te conectas a internet
+Control pages completely | التحكم الكامل في الصفحات | Controlar las páginas por completo
+See which pages you open | رؤية الصفحات التي تفتحها | Ver qué páginas abres
+Unnamed extension | إضافة بلا اسم | Extensión sin nombre
+Choose the extension's folder | اختيار مجلد الإضافة | Elige la carpeta de la extensión
+Choose the extension's file | اختيار ملف الإضافة | Elige el archivo de la extensión
+Extensions (*.zip, *.crx) | الإضافات (*.zip, *.crx) | Extensiones (*.zip, *.crx)
+It asks for no special access. | لا تطلب أي صلاحيات خاصة. | No pide ningún acceso especial.
+It will be able to: | ستتمكن من: | Podrá:
+Add "{0}"? | هل تريد إضافة «{0}»؟ | ¿Añadir «{0}»?
+Only add extensions from people you trust. | لا تُضف إلا إضافات من أشخاص تثق بهم. | Añade solo extensiones de gente en quien confíes.
+Add extension | إضافة | Añadir extensión
+"{0}" was added. Reload open pages to use it there. | أُضيفت «{0}». أعد تحميل الصفحات المفتوحة لاستخدامها فيها. | Se añadió «{0}». Recarga las páginas abiertas para usarla en ellas.
+"{0}" couldn't be added. {1~} | تعذّرت إضافة «{0}». {1~} | No se pudo añadir «{0}». {1~}
+Remove "{0}" and what it has saved? | هل تريد إزالة «{0}» وما حفظته؟ | ¿Quitar «{0}» y lo que ha guardado?
+The extension couldn't be removed. Try again. | تعذّرت إزالة الإضافة. حاول مرة أخرى. | No se pudo quitar la extensión. Inténtalo de nuevo.
+"{0}" is already the newest version. | «{0}» هي أحدث إصدار بالفعل. | «{0}» ya está en la última versión.
+"{0}" works by itself and has nothing to open. | تعمل «{0}» تلقائيًا وليس لديها ما يُفتح. | «{0}» funciona sola y no tiene nada que abrir.
+The extension couldn't be copied: {0} | تعذّر نسخ الإضافة: {0} | No se pudo copiar la extensión: {0}
+The extension couldn't be prepared: {0} | تعذّر تجهيز الإضافة: {0} | No se pudo preparar la extensión: {0}
+There is no extension here: it has no manifest.json file. | لا توجد إضافة هنا: لا يوجد ملف manifest.json. | Aquí no hay ninguna extensión: falta el archivo manifest.json.
+There is no extension in this folder: it has no manifest.json file. | لا توجد إضافة في هذا المجلد: لا يوجد ملف manifest.json. | No hay ninguna extensión en esta carpeta: falta el archivo manifest.json.
+This file is too large to be an extension. | هذا الملف أكبر من أن يكون إضافة. | Este archivo es demasiado grande para ser una extensión.
+This file isn't an extension. Choose a .zip or .crx file. | هذا الملف ليس إضافة. اختر ملف ‎.zip أو ‎.crx. | Este archivo no es una extensión. Elige un archivo .zip o .crx.
+The file couldn't be unpacked. It may be damaged. | تعذّر فك ضغط الملف. ربما يكون تالفًا. | No se pudo descomprimir el archivo. Puede estar dañado.
+This doesn't look like a browser extension. | لا يبدو هذا إضافة متصفح. | Esto no parece una extensión de navegador.
+Chrome's store has no file for this one. It may be a theme or an app, or need a newer engine. | لا يوجد ملف لهذه في متجر Chrome. قد تكون مظهرًا أو تطبيقًا، أو تحتاج إلى محرك أحدث. | La tienda de Chrome no tiene archivo para esta. Puede ser un tema o una aplicación, o necesitar un motor más nuevo.
+Chrome's store couldn't be reached. Check your connection, then try again. ({0}) | تعذّر الوصول إلى متجر Chrome. تحقق من اتصالك ثم حاول مرة أخرى. ({0}) | No se pudo acceder a la tienda de Chrome. Comprueba tu conexión e inténtalo de nuevo. ({0})
+This extension is too large. | هذه الإضافة كبيرة جدًا. | Esta extensión es demasiado grande.
+This isn't an extension. | هذه ليست إضافة. | Esto no es una extensión.
+The file from Chrome's store failed its security check, so it wasn't added. | لم يجتز الملف من متجر Chrome فحص الأمان، لذلك لم تُضف الإضافة. | El archivo de la tienda de Chrome no superó la comprobación de seguridad, así que no se añadió.
+
+# Profiles
+You are here | أنت هنا | Estás aquí
+Opens with Dust | يُفتح مع Dust | Se abre con Dust
+Open {0} in its own window | فتح {0} في نافذته الخاصة | Abrir {0} en su propia ventana
+Name of the profile | اسم الملف الشخصي | Nombre del perfil
+Open Dust with this one | فتح Dust بهذا الملف | Abrir Dust con este
+Put on the desktop | وضع على سطح المكتب | Poner en el escritorio
+Its colors and look | ألوانه ومظهره | Sus colores y aspecto
+Its keyboard shortcuts | اختصاراته | Sus atajos de teclado
+Delete | حذف | Eliminar
+Name, such as Work | الاسم، مثل: العمل | Nombre, como Trabajo
+Name of the new profile | اسم الملف الشخصي الجديد | Nombre del perfil nuevo
+Create and open | إنشاء وفتح | Crear y abrir
+New profile | ملف شخصي جديد | Perfil nuevo
+For work, school or family | للعمل أو الدراسة أو العائلة | Para el trabajo, los estudios o la familia
+Each has its own bookmarks, passwords, look and shortcuts, and stays on this computer. | لكل ملف إشاراته المرجعية وكلمات مروره ومظهره واختصاراته، ويبقى على هذا الجهاز. | Cada uno tiene sus marcadores, contraseñas, aspecto y atajos, y se queda en este equipo.
+Guest | ضيف | Invitado
+Edit this profile | تعديل هذا الملف الشخصي | Editar este perfil
+Close guest profile | إغلاق ملف الضيف | Cerrar perfil de invitado
+Close this profile | إغلاق هذا الملف الشخصي | Cerrar este perfil
+Other profiles | ملفات شخصية أخرى | Otros perfiles
+Add profile | إضافة ملف شخصي | Añadir perfil
+Open guest profile | فتح ملف الضيف | Abrir perfil de invitado
+Manage profiles | إدارة الملفات الشخصية | Administrar perfiles
+Nothing is kept after you close it | لا يُحفظ شيء بعد إغلاقه | No se guarda nada después de cerrarlo
+Profile on this computer | ملف شخصي على هذا الجهاز | Perfil en este equipo
+Your Google Account | حسابك في Google | Tu cuenta de Google
+Your Microsoft account | حسابك في Microsoft | Tu cuenta de Microsoft
+Brave Search settings | إعدادات Brave Search | Ajustes de Brave Search
+DuckDuckGo settings | إعدادات DuckDuckGo | Ajustes de DuckDuckGo
+The profile couldn't be opened. | تعذّر فتح الملف الشخصي. | No se pudo abrir el perfil.
+"{0}" is on your desktop now. | «{0}» على سطح مكتبك الآن. | «{0}» ya está en tu escritorio.
+The shortcut couldn't be made. | تعذّر إنشاء الاختصار. | No se pudo crear el acceso directo.
+Delete the profile "{0}"? | هل تريد حذف الملف الشخصي «{0}»؟ | ¿Eliminar el perfil «{0}»?
+Its bookmarks, history, passwords and everything else in it will be gone for good. Files it downloaded stay. | ستُحذف نهائيًا إشاراته المرجعية وسجله وكلمات مروره وكل ما فيه. تبقى الملفات التي نزّلها. | Sus marcadores, historial, contraseñas y todo lo demás se perderán para siempre. Los archivos que descargó se quedan.
+Delete profile | حذف الملف الشخصي | Eliminar perfil
+This profile is open. Close all of its windows first, then delete it. | هذا الملف الشخصي مفتوح. أغلق كل نوافذه أولًا ثم احذفه. | Este perfil está abierto. Cierra primero todas sus ventanas y luego elimínalo.
+The profile was deleted. | حُذف الملف الشخصي. | Se eliminó el perfil.
+Some of its files are still in use. Wait a moment, then delete it again. | بعض ملفاته ما زالت قيد الاستخدام. انتظر لحظة ثم احذفه مرة أخرى. | Algunos de sus archivos siguen en uso. Espera un momento y elimínalo de nuevo.
+
+# Shortcuts
+Rest on a line and press the pencil to give it other keys. They belong to this profile. | قف على سطر واضغط على القلم لتعطيه مفاتيح أخرى. وهي خاصة بهذا الملف الشخصي. | Pasa por una línea y pulsa el lápiz para darle otras teclas. Son de este perfil.
+Copy, cut, paste | نسخ، قص، لصق | Copiar, cortar, pegar
+Paste as plain text | لصق كنص عادي | Pegar como texto sin formato
+Undo, redo | تراجع، إعادة | Deshacer, rehacer
+Select all | تحديد الكل | Seleccionar todo
+Go to tab 1 to 8, or the last | الانتقال إلى العلامات 1 إلى 8 أو الأخيرة | Ir a la pestaña 1 a 8, o a la última
+Stop loading | إيقاف التحميل | Detener la carga
+Add www. and .com | إضافة www. و ‎.com | Añadir www. y .com
+Open the address in a new tab | فتح العنوان في علامة تبويب جديدة | Abrir la dirección en una pestaña nueva
+Open a link behind this tab | فتح رابط خلف هذه العلامة | Abrir un enlace detrás de esta pestaña
+Press the new keys | اضغط المفاتيح الجديدة | Pulsa las teclas nuevas
+None | لا يوجد | Ninguno
+Change | تغيير | Cambiar
+Back to the first keys | العودة إلى المفاتيح الأصلية | Volver a las teclas iniciales
+Take the keys away | إزالة المفاتيح | Quitar las teclas
+{0} already means “{1~}”. | {0} مُستخدم بالفعل لـ«{1~}». | {0} ya se usa para «{1~}».
+Use it here | استخدامه هنا | Usarlo aquí
+Always the same | ثابتة دائمًا | Siempre iguales
+Tabs and windows | علامات التبويب والنوافذ | Pestañas y ventanas
+Pages | الصفحات | Páginas
+Close tab | إغلاق علامة التبويب | Cerrar pestaña
+Reopen closed tab | إعادة فتح علامة مغلقة | Reabrir pestaña cerrada
+Next tab | علامة التبويب التالية | Pestaña siguiente
+Previous tab | علامة التبويب السابقة | Pestaña anterior
+Move tab to the left | نقل العلامة إلى الأمام | Mover la pestaña a la izquierda
+Move tab to the right | نقل العلامة إلى الخلف | Mover la pestaña a la derecha
+Search tabs | البحث في علامات التبويب | Buscar pestañas
+New window | نافذة جديدة | Nueva ventana
+Full screen | ملء الشاشة | Pantalla completa
+Go to the address bar | الانتقال إلى شريط العنوان | Ir a la barra de direcciones
+Search the web | البحث في الويب | Buscar en la web
+Reload everything again | إعادة تحميل كل شيء | Recargar todo de nuevo
+Zoom in | تكبير | Acercar
+Zoom out | تصغير | Alejar
+Actual size | الحجم الفعلي | Tamaño real
+Save page | حفظ الصفحة | Guardar página
+Focus on this tab, or leave focus mode | التركيز على هذه العلامة أو الخروج من التركيز | Concentrarse en esta pestaña o salir del modo
+Add or remove bookmark | إضافة أو إزالة إشارة مرجعية | Añadir o quitar marcador
+Delete browsing data | حذف بيانات التصفح | Borrar datos de navegación
+
+# Settings
+Appearance | المظهر | Apariencia
+Language | اللغة | Idioma
+The language of Dust, and of the pages it translates for you. | لغة Dust، ولغة الصفحات التي يترجمها لك. | El idioma de Dust y de las páginas que te traduce.
+Like Windows | مثل Windows | Como Windows
+Theme | السمة | Tema
+Private windows are always dark. | النوافذ الخاصة داكنة دائمًا. | Las ventanas privadas son siempre oscuras.
+Size of pages | حجم الصفحات | Tamaño de las páginas
+Every page starts at this size. The menu still changes one page. | تبدأ كل صفحة بهذا الحجم. ويمكنك تغيير حجم صفحة واحدة من القائمة. | Todas las páginas empiezan con este tamaño. El menú sigue cambiando una sola.
+A row with your bookmarks below the toolbar. | صف بإشاراتك المرجعية أسفل شريط الأدوات. | Una fila con tus marcadores bajo la barra.
+Colors, letters and toolbar | الألوان والخط وشريط الأدوات | Colores, letra y barra
+Choose colors, corners, a picture, and which buttons you see. | اختر الألوان والزوايا والصورة والأزرار التي تراها. | Elige colores, esquinas, una imagen y los botones que ves.
+Homepage and startup | الصفحة الرئيسية وبدء التشغيل | Página de inicio y arranque
+Reopen the tabs from last time | إعادة فتح علامات التبويب السابقة | Reabrir las pestañas de la última vez
+Otherwise Dust starts with the homepage. | وإلا يبدأ Dust بالصفحة الرئيسية. | Si no, Dust empieza con la página de inicio.
+Shown on the homepage, never in private windows. | تظهر في الصفحة الرئيسية، ولا تظهر أبدًا في النوافذ الخاصة. | Se muestran en la página de inicio, nunca en ventanas privadas.
+Bookmarks on the homepage | الإشارات المرجعية في الصفحة الرئيسية | Marcadores en la página de inicio
+Clock | الساعة | Reloj
+Search engine | محرك البحث | Buscador
+Used by the address bar and the homepage. | يستخدمه شريط العنوان والصفحة الرئيسية. | Lo usan la barra de direcciones y la página de inicio.
+In private windows | في النوافذ الخاصة | En ventanas privadas
+Google often asks new private windows to prove they aren't a robot. Another engine rarely does. | كثيرًا ما يطلب Google من النوافذ الخاصة الجديدة إثبات أنها ليست روبوتًا. نادرًا ما يفعل ذلك محرك آخر. | Google suele pedir a las ventanas privadas nuevas que demuestren que no son un robot. Otros buscadores casi nunca lo hacen.
+The same engine | المحرك نفسه | El mismo buscador
+Suggest searches while I type | اقتراح عمليات بحث أثناء الكتابة | Sugerir búsquedas mientras escribo
+What you type goes to your search engine without cookies. Addresses, mail addresses and long numbers are not sent, and private windows send nothing. Brave Search gives none. | يُرسل ما تكتبه إلى محرك البحث بدون ملفات تعريف الارتباط. لا تُرسل العناوين وعناوين البريد والأرقام الطويلة، ولا ترسل النوافذ الخاصة شيئًا. لا يقدم Brave Search اقتراحات. | Lo que escribes va a tu buscador sin cookies. No se envían direcciones, correos ni números largos, y las ventanas privadas no envían nada. Brave Search no ofrece sugerencias.
+Tabs and memory | علامات التبويب والذاكرة | Pestañas y memoria
+Put unused tabs to sleep | وضع العلامات غير المستخدمة في السكون | Poner en reposo las pestañas sin usar
+Saves memory and battery. Pinned tabs, and tabs with sound or a download, stay awake. | يوفر الذاكرة والبطارية. تبقى العلامات المثبتة والتي بها صوت أو تنزيل نشطة. | Ahorra memoria y batería. Las pestañas fijadas, con sonido o con una descarga siguen activas.
+Sleep after | السكون بعد | Reposo tras
+Counted from when you last saw the tab. A page that sleeps for half an hour is closed if nothing would be lost, and loads again where you were. | يُحسب من آخر مرة رأيت فيها العلامة. الصفحة التي تسكن نصف ساعة تُغلق إذا لم يضِع شيء، ثم تُحمّل من حيث توقفت. | Se cuenta desde que viste la pestaña por última vez. Una página en reposo durante media hora se cierra si no se pierde nada, y vuelve a cargarse donde estabas.
+1 hour | ساعة واحدة | 1 hora
+{0} hours | {0} ساعات^{0} ساعة^ساعتان | {0} horas
+{0} minutes | {0} دقائق^{0} دقيقة | {0} minutos
+Usual length | المدة المعتادة | Duración habitual
+Each start remembers what you chose last. | تتذكر كل جلسة آخر اختيار لك. | Cada inicio recuerda lo último que elegiste.
+No limit | بلا حد | Sin límite
+Stay on one site | البقاء على موقع واحد | Quedarse en un solo sitio
+Ask before any other site opens. | السؤال قبل فتح أي موقع آخر. | Preguntar antes de abrir otro sitio.
+Mute the other tabs | كتم العلامات الأخرى | Silenciar las otras pestañas
+Their sound comes back afterwards. | يعود صوتها بعد الانتهاء. | Su sonido vuelve después.
+Start now | البدء الآن | Empezar ahora
+Or press {0} in any tab. | أو اضغط {0} في أي علامة تبويب. | O pulsa {0} en cualquier pestaña.
+Use the usual folder | استخدام المجلد المعتاد | Usar la carpeta habitual
+Folder | المجلد | Carpeta
+Ask where to save each file | السؤال عن مكان حفظ كل ملف | Preguntar dónde guardar cada archivo
+Downloaded files | الملفات التي نُزّلت | Archivos descargados
+Show the list | إظهار القائمة | Mostrar la lista
+Privacy | الخصوصية | Privacidad
+Tracking prevention | منع التتبع | Prevención de rastreo
+Off | إيقاف | Desactivado
+On | تشغيل | Activado
+Basic | أساسي | Básica
+Balanced | متوازن | Equilibrada
+Strict | صارم | Estricta
+Nothing is held back. Sites can follow you from one to the next. | لا يُمنع شيء. يمكن للمواقع تتبعك من موقع إلى آخر. | No se bloquea nada. Los sitios pueden seguirte de uno a otro.
+Holds back only known harmful trackers. | يمنع أدوات التتبع الضارة المعروفة فقط. | Bloquea solo rastreadores dañinos conocidos.
+Holds back trackers from sites you haven't visited. Most sites work as usual. | يمنع أدوات التتبع من مواقع لم تزرها. تعمل معظم المواقع كالمعتاد. | Bloquea rastreadores de sitios que no has visitado. La mayoría de los sitios funciona como siempre.
+Holds back most trackers. Some sites may not work properly. | يمنع معظم أدوات التتبع. قد لا تعمل بعض المواقع جيدًا. | Bloquea la mayoría de los rastreadores. Algunos sitios pueden no funcionar bien.
+Secure connections | الاتصالات الآمنة | Conexiones seguras
+Always on. Dust asks every site for a secure connection first, and warns you before it opens one without. | تعمل دائمًا. يطلب Dust اتصالًا آمنًا من كل موقع أولًا، ويحذرك قبل فتح موقع بدونه. | Siempre activado. Dust pide primero una conexión segura a cada sitio y te avisa antes de abrir uno sin ella.
+Dangerous sites and files | المواقع والملفات الخطرة | Sitios y archivos peligrosos
+Always on. The engine checks them with Microsoft SmartScreen, which receives the addresses it checks. | تعمل دائمًا. يفحصها المحرك باستخدام Microsoft SmartScreen الذي يتلقى العناوين التي يفحصها. | Siempre activado. El motor los comprueba con Microsoft SmartScreen, que recibe las direcciones que comprueba.
+What sites may do | ما يُسمح به للمواقع | Qué pueden hacer los sitios
+Camera, location, notifications, sound and more. | الكاميرا والموقع والإشعارات والصوت وغير ذلك. | Cámara, ubicación, notificaciones, sonido y más.
+Site permissions | أذونات المواقع | Permisos de sitios
+What Dust remembers | ما يتذكره Dust | Lo que Dust recuerda
+History, cookies and files. | السجل وملفات تعريف الارتباط والملفات. | Historial, cookies y archivos.
+Ads and unwanted pages | الإعلانات والصفحات غير المرغوبة | Anuncios y redirecciones
+Update now | التحديث الآن | Actualizar ahora
+Lists | القوائم | Listas
+Fetching the newest lists | جارٍ جلب أحدث القوائم | Obteniendo las listas más recientes
+EasyList, EasyPrivacy, Liste AR, uBlock and a list of betting sites. Updated {0}. | EasyList وEasyPrivacy وListe AR وuBlock وقائمة بمواقع المراهنات. آخر تحديث: {0}. | EasyList, EasyPrivacy, Liste AR, uBlock y una lista de sitios de apuestas. Actualizado {0}.
+They couldn't be fetched yet. Dust tries again at the next start. | تعذّر جلبها حتى الآن. سيحاول Dust مرة أخرى عند التشغيل التالي. | Aún no se pudieron obtener. Dust lo intentará de nuevo al próximo inicio.
+Sites that may show ads | مواقع يُسمح لها بعرض الإعلانات | Sitios que pueden mostrar anuncios
+Block again | الحظر مجددًا | Bloquear de nuevo
+Block ads and trackers | حظر الإعلانات وأدوات التتبع | Bloquear anuncios y rastreadores
+Pages load faster and use less memory. The lock in the address bar shows what was stopped, and lets one site show everything. | تُحمّل الصفحات أسرع وتستهلك ذاكرة أقل. يعرض القفل في شريط العنوان ما تم إيقافه، ويتيح لموقع واحد عرض كل شيء. | Las páginas cargan antes y usan menos memoria. El candado de la barra de direcciones muestra lo que se detuvo y permite que un sitio lo muestre todo.
+Stop pages from sending you elsewhere | منع الصفحات من نقلك إلى مكان آخر | Impedir que las páginas te lleven a otro sitio
+Part of the same switch. A click on a player opens nothing but the video. Betting sites and advertisers never open by themselves, and Dust asks before it opens a window you may not have wanted. | جزء من المفتاح نفسه. النقر على المشغّل لا يفتح إلا الفيديو. لا تُفتح مواقع المراهنات والمعلنين من تلقاء نفسها، ويسألك Dust قبل فتح نافذة ربما لم تُردها. | Parte del mismo interruptor. Un clic en un reproductor solo abre el vídeo. Los sitios de apuestas y anunciantes nunca se abren solos, y Dust pregunta antes de abrir una ventana que quizá no querías.
+Ask when one is blocked | السؤال عند حظر نافذة | Preguntar cuando se bloquee una
+Ask first | السؤال أولًا | Preguntar primero
+Block | حظر | Bloquear
+Passwords and forms | كلمات المرور والنماذج | Contraseñas y formularios
+Offer to save passwords | عرض حفظ كلمات المرور | Ofrecer guardar contraseñas
+Dust asks after you have signed in. Click the box on a site to choose a saved account. | يسألك Dust بعد تسجيل الدخول. انقر على الحقل في الموقع لاختيار حساب محفوظ. | Dust pregunta después de iniciar sesión. Haz clic en el campo de un sitio para elegir una cuenta guardada.
+Remember names, addresses and other form entries | تذكّر الأسماء والعناوين وبيانات النماذج الأخرى | Recordar nombres, direcciones y otros datos de formularios
+The list that then opens below a box is drawn by the engine, not by Dust. | القائمة التي تظهر أسفل الحقل يرسمها المحرك وليس Dust. | La lista que se abre bajo un campo la dibuja el motor, no Dust.
+Remember form entries | تذكّر بيانات النماذج | Recordar datos de formularios
+Saved form entries | بيانات النماذج المحفوظة | Datos de formularios guardados
+Delete all | حذف الكل | Eliminar todo
+Bring in passwords | استيراد كلمات المرور | Importar contraseñas
+Choose the CSV file that Chrome, Edge or Firefox writes when you export your passwords there. | اختر ملف CSV الذي ينشئه Chrome أو Edge أو Firefox عند تصدير كلمات مرورك منه. | Elige el archivo CSV que crean Chrome, Edge o Firefox al exportar tus contraseñas.
+Choose file | اختيار ملف | Elegir archivo
+Saved passwords | كلمات المرور المحفوظة | Contraseñas guardadas
+Sealed with your Windows account and kept in this profile. Windows asks who you are before one is shown. | مشفّرة بحسابك في Windows ومحفوظة في هذا الملف الشخصي. يتحقق Windows من هويتك قبل إظهار أي منها. | Cifradas con tu cuenta de Windows y guardadas en este perfil. Windows pregunta quién eres antes de mostrar una.
+Also the tabs you closed, and the icons of visited sites. | وكذلك العلامات التي أغلقتها وأيقونات المواقع التي زرتها. | También las pestañas que cerraste y los iconos de los sitios visitados.
+Cookies and site data | ملفات تعريف الارتباط وبيانات المواقع | Cookies y datos de sitios
+Signs you out of most websites. | يسجّل خروجك من معظم المواقع. | Cierra tu sesión en la mayoría de los sitios.
+Saved website files | ملفات المواقع المحفوظة | Archivos de sitios guardados
+Pages load a little slower the first time. | تُحمّل الصفحات أبطأ قليلًا في المرة الأولى. | Las páginas cargan algo más lento la primera vez.
+List of downloads | قائمة التنزيلات | Lista de descargas
+The files themselves stay. | الملفات نفسها تبقى. | Los archivos se quedan.
+Everything you allowed or blocked, from all time. | كل ما سمحت به أو حظرته منذ البداية. | Todo lo que permitiste o bloqueaste, desde siempre.
+The last hour | آخر ساعة | La última hora
+The last 24 hours | آخر 24 ساعة | Las últimas 24 horas
+The last 7 days | آخر 7 أيام | Los últimos 7 días
+The last 4 weeks | آخر 4 أسابيع | Las últimas 4 semanas
+All time | كل الوقت | Desde siempre
+From | الفترة | Periodo
+Bookmarks, passwords and extensions stay. | تبقى الإشارات المرجعية وكلمات المرور والإضافات. | Los marcadores, contraseñas y extensiones se quedan.
+Every shortcut can have other keys | يمكن تغيير مفاتيح أي اختصار | Cada atajo puede tener otras teclas
+Rest on a line and press the pencil. They belong to this profile. | قف على سطر واضغط على القلم. وهي خاصة بهذا الملف الشخصي. | Pasa por una línea y pulsa el lápiz. Son de este perfil.
+About and reset | حول Dust وإعادة الضبط | Acerca de y restablecer
+Dust {0} | Dust {0} | Dust {0}
+Uses Microsoft Edge WebView2 {0}. | يستخدم Microsoft Edge WebView2 {0}. | Usa Microsoft Edge WebView2 {0}.
+Manage | إدارة | Administrar
+Reset settings | إعادة ضبط الإعدادات | Restablecer ajustes
+Your bookmarks, history, passwords, site permissions, colors and extensions stay. | تبقى إشاراتك المرجعية وسجلك وكلمات مرورك وأذونات المواقع والألوان والإضافات. | Tus marcadores, historial, contraseñas, permisos, colores y extensiones se quedan.
+Reset | إعادة الضبط | Restablecer
+Show | إظهار | Mostrar
+Hide | إخفاء | Ocultar
+No name | بلا اسم | Sin nombre
+Copy password | نسخ كلمة المرور | Copiar contraseña
+No passwords yet. Sign in to a site, and Dust offers to remember it. | لا توجد كلمات مرور بعد. سجّل الدخول إلى موقع وسيعرض Dust تذكّرها. | Aún no hay contraseñas. Inicia sesión en un sitio y Dust te ofrecerá recordarla.
+Never asked about | لا يُسأل عنها أبدًا | Nunca se pregunta por
+Ask again | السؤال مجددًا | Volver a preguntar
+Search settings | البحث في الإعدادات | Buscar en ajustes
+Nothing here is called "{0}". Try another word. | لا يوجد شيء هنا باسم «{0}». جرّب كلمة أخرى. | Aquí no hay nada llamado «{0}». Prueba con otra palabra.
+{0~}: allowed | {0~}: مسموح | {0~}: permitido
+{0~}: blocked | {0~}: محظور | {0~}: bloqueado
+Forget "{0~}" for {1} | نسيان «{0~}» لموقع {1} | Olvidar «{0~}» para {1}
+Sites with their own permissions | مواقع لها أذوناتها الخاصة | Sitios con permisos propios
+Forget all | نسيان الكل | Olvidar todo
+None yet. When you allow or block something for a site, it shows here. You can also click the lock in the address bar. | لا يوجد بعد. عندما تسمح بشيء لموقع أو تحظره يظهر هنا. يمكنك أيضًا النقر على القفل في شريط العنوان. | Aún no hay ninguno. Cuando permitas o bloquees algo en un sitio, aparecerá aquí. También puedes hacer clic en el candado de la barra de direcciones.
+Forget what you allowed and blocked for every site? They will ask again. | هل تريد نسيان كل ما سمحت به وحظرته لكل المواقع؟ ستسألك من جديد. | ¿Olvidar lo que permitiste y bloqueaste en todos los sitios? Volverán a preguntar.
+Set every setting back to how it was at first? Your bookmarks, history, passwords, site permissions, colors and extensions stay. | هل تريد إعادة كل الإعدادات إلى ما كانت عليه؟ تبقى إشاراتك المرجعية وسجلك وكلمات مرورك وأذونات المواقع والألوان والإضافات. | ¿Devolver todos los ajustes a su estado inicial? Tus marcadores, historial, contraseñas, permisos, colores y extensiones se quedan.
+Settings are back to how they were at first. | عادت الإعدادات إلى ما كانت عليه في البداية. | Los ajustes han vuelto a su estado inicial.
+Choose where downloads go | اختيار مكان حفظ التنزيلات | Elige dónde van las descargas
+
+# What sites may do, and the menu behind the lock
+Camera | الكاميرا | Cámara
+Microphone | الميكروفون | Micrófono
+Location | الموقع الجغرافي | Ubicación
+Notifications | الإشعارات | Notificaciones
+Pop-up windows | النوافذ المنبثقة | Ventanas emergentes
+Several downloads | تنزيلات متعددة | Varias descargas
+Clipboard | الحافظة | Portapapeles
+Sound | الصوت | Sonido
+Allow | سماح | Permitir
+less than a minute left | باقي أقل من دقيقة | queda menos de un minuto
+Connection is secure | الاتصال آمن | La conexión es segura
+Connection isn't secure | الاتصال غير آمن | La conexión no es segura
+This page comes from this computer | هذه الصفحة من هذا الجهاز | Esta página viene de este equipo
+Checking the connection | جارٍ التحقق من الاتصال | Comprobando la conexión
+What you send and receive is encrypted, so nobody on the way can read or change it. That doesn't prove the site is honest, so check that its name is the one you expect. | ما ترسله وتستقبله مشفّر، فلا يستطيع أحد في الطريق قراءته أو تغييره. هذا لا يثبت أن الموقع أمين، لذا تأكد أن اسمه هو الذي تتوقعه. | Lo que envías y recibes va cifrado, así que nadie por el camino puede leerlo ni cambiarlo. Eso no prueba que el sitio sea honesto: comprueba que su nombre es el que esperas.
+Nothing is sent over the internet to show it, so it needs no encryption. | لا يُرسل شيء عبر الإنترنت لعرضها، لذلك لا تحتاج إلى تشفير. | No se envía nada por internet para mostrarla, así que no necesita cifrado.
+The page is still loading, or it couldn't be opened. | ما زالت الصفحة تُحمّل، أو تعذّر فتحها. | La página aún se está cargando o no se pudo abrir.
+The site couldn't prove who it is, so it may be an impostor. Don't enter passwords or card numbers. | لم يستطع الموقع إثبات هويته، فقد يكون منتحلًا. لا تُدخل كلمات مرور أو أرقام بطاقات. | El sitio no pudo demostrar quién es, así que puede ser un impostor. No introduzcas contraseñas ni números de tarjeta.
+The site uses encryption, but part of this page failed the security check. Don't enter passwords or card numbers. | يستخدم الموقع التشفير، لكن جزءًا من هذه الصفحة لم يجتز فحص الأمان. لا تُدخل كلمات مرور أو أرقام بطاقات. | El sitio usa cifrado, pero parte de esta página no superó la comprobación de seguridad. No introduzcas contraseñas ni números de tarjeta.
+Others on the way can read or change what you send. Don't enter passwords or card numbers. | يمكن لآخرين في الطريق قراءة أو تغيير ما ترسله. لا تُدخل كلمات مرور أو أرقام بطاقات. | Otros por el camino pueden leer o cambiar lo que envías. No introduzcas contraseñas ni números de tarjeta.
+1 cookie | ملف تعريف ارتباط واحد | 1 cookie
+{0} cookies | {0} ملفات تعريف ارتباط^{0} ملف تعريف ارتباط^ملفا تعريف ارتباط | {0} cookies
+No cookies | لا توجد ملفات تعريف ارتباط | Sin cookies
+On, as usual | يعمل كالمعتاد | Activado, como siempre
+Asks first | يسأل أولًا | Pregunta primero
+Allowed until this tab closes | مسموح حتى إغلاق هذه العلامة | Permitido hasta cerrar esta pestaña
+Blocked until this tab closes | محظور حتى إغلاق هذه العلامة | Bloqueado hasta cerrar esta pestaña
+Blocked for all sites | محظور لكل المواقع | Bloqueado en todos los sitios
+Blocked | محظور | Bloqueado
+Allowed | مسموح | Permitido
+Allowed, last used {0} | مسموح، آخر استخدام {0} | Permitido, usado {0}
+Reload the page to apply this | أعد تحميل الصفحة لتطبيق ذلك | Recarga la página para aplicarlo
+Back to the usual: on | العودة إلى المعتاد: تشغيل | Volver a lo habitual: activado
+Back to the usual: ask first | العودة إلى المعتاد: السؤال أولًا | Volver a lo habitual: preguntar primero
+{0~}: back to the usual | {0~}: العودة إلى المعتاد | {0~}: volver a lo habitual
+Block ads on this site | حظر الإعلانات على هذا الموقع | Bloquear anuncios en este sitio
+Off for this site | متوقف لهذا الموقع | Desactivado en este sitio
+{0} stopped on this page | تم إيقاف {0} في هذه الصفحة | {0} detenidos en esta página
+Nothing to stop on this page | لا شيء لإيقافه في هذه الصفحة | Nada que detener en esta página
+Permissions of this site | أذونات هذا الموقع | Permisos de este sitio
+All permissions | كل الأذونات | Todos los permisos
+Nothing special allowed or blocked | لا شيء مسموح أو محظور بشكل خاص | Nada permitido ni bloqueado en especial
+{0~} for all sites | {0~} لكل المواقع | {0~} en todos los sitios
+Certificate for | شهادة لـ | Certificado para
+Issued by | صادرة عن | Emitido por
+Not stated | غير مذكور | No indicado
+Valid | الصلاحية | Validez
+{0} to {1} | من {0} إلى {1} | del {0} al {1}
+Encryption | التشفير | Cifrado
+Connection | الاتصال | Conexión
+Only over a secure connection | عبر اتصال آمن فقط | Solo con una conexión segura
+Permissions | الأذونات | Permisos
+Private windows forget these when the tab closes. | تنسى النوافذ الخاصة هذه الأذونات عند إغلاق العلامة. | Las ventanas privadas los olvidan al cerrar la pestaña.
+They are kept for this site, in this profile. | تُحفظ لهذا الموقع في هذا الملف الشخصي. | Se guardan para este sitio, en este perfil.
+Settings for all sites | إعدادات كل المواقع | Ajustes para todos los sitios
+Delete and reload | حذف وإعادة تحميل | Eliminar y recargar
+Counting the cookies | جارٍ عدّ ملفات تعريف الارتباط | Contando las cookies
+A site uses them, and files it stores here, to remember you: your sign-in, your basket, your choices. | يستخدمها الموقع مع الملفات التي يخزنها هنا ليتذكرك: تسجيل دخولك وسلة مشترياتك واختياراتك. | Un sitio las usa, junto con archivos que guarda aquí, para recordarte: tu sesión, tu cesta, tus preferencias.
+Deleting them signs you out of {0}. What you typed into the page and didn't send is lost. | حذفها يسجّل خروجك من {0}. وسيضيع ما كتبته في الصفحة ولم ترسله. | Al eliminarlas se cierra tu sesión en {0}. Se pierde lo que escribiste en la página y no enviaste.
+Cookies and site data deleted. | حُذفت ملفات تعريف الارتباط وبيانات الموقع. | Se eliminaron las cookies y los datos del sitio.
+The site's data couldn't be deleted. Try again. | تعذّر حذف بيانات الموقع. حاول مرة أخرى. | No se pudieron eliminar los datos del sitio. Inténtalo de nuevo.
+
+# Focus card
+No time limit | بلا حد زمني | Sin límite de tiempo
+Time is up | انتهى الوقت | Se acabó el tiempo
+Focusing | جلسة تركيز | Concentración
+Stays on {0} | يبقى على {0} | Se queda en {0}
+Open when you leave | تُفتح عند الخروج | Se abren al salir
+Don't open this one | عدم فتح هذا | No abrir este
+Don't open {0} | عدم فتح {0} | No abrir {0}
+What are you working on? (optional) | على ماذا تعمل؟ (اختياري) | ¿En qué trabajas? (opcional)
+What are you working on? | على ماذا تعمل؟ | ¿En qué trabajas?
+Other | أخرى | Otro
+Another number of minutes | عدد آخر من الدقائق | Otro número de minutos
+Stay on {0} | البقاء على {0} | Quedarse en {0}
+Stay on the first site I open | البقاء على أول موقع أفتحه | Quedarse en el primer sitio que abra
+Ask before any other site opens | السؤال قبل فتح أي موقع آخر | Preguntar antes de abrir otro sitio
+Their sound comes back afterwards | يعود صوتها بعد الانتهاء | Su sonido vuelve después
+Minutes | الدقائق | Minutos
+Other tabs are hidden and links that open new ones wait until you are done. | تختفي العلامات الأخرى، وتنتظر الروابط التي تفتح علامات جديدة حتى تنتهي. | Las otras pestañas se ocultan y los enlaces que abren nuevas esperan a que termines.
+Start | بدء | Empezar
+The link you saved while focusing waits in a new tab. | الرابط الذي حفظته أثناء التركيز ينتظرك في علامة جديدة. | El enlace que guardaste te espera en una pestaña nueva.
+The {0} links you saved while focusing wait in new tabs. | الروابط الـ{0} التي حفظتها أثناء التركيز تنتظرك في علامات جديدة. | Los {0} enlaces que guardaste te esperan en pestañas nuevas.
+
+# Menus
+Yours | خاص بك | Lo tuyo
+This page | هذه الصفحة | Esta página
+Zoom | التكبير | Zoom
+Copy picture of the page | نسخ صورة الصفحة | Copiar imagen de la página
+Translate | ترجمة | Traducir
+Edit | تحرير | Editar
+Cut | قص | Cortar
+Copy | نسخ | Copiar
+Paste | لصق | Pegar
+Undo | تراجع | Deshacer
+Redo | إعادة | Rehacer
+Save and share | حفظ ومشاركة | Guardar y compartir
+Cast to a screen | العرض على شاشة | Enviar a una pantalla
+Save page as | حفظ الصفحة باسم | Guardar página como
+More | المزيد | Más
+Toolbar buttons | أزرار شريط الأدوات | Botones de la barra
+Task manager | مدير المهام | Administrador de tareas
+Help | مساعدة | Ayuda
+About Dust | حول Dust | Acerca de Dust
+Exit | خروج | Salir de Dust
+Passwords | كلمات المرور | Contraseñas
+Delete saved passwords | حذف كلمات المرور المحفوظة | Eliminar contraseñas guardadas
+Delete form entries | حذف بيانات النماذج | Eliminar datos de formularios
+Recently closed | المغلقة حديثًا | Cerradas hace poco
+Recent | الأخيرة | Recientes
+Show bookmarks bar | إظهار شريط الإشارات المرجعية | Mostrar barra de marcadores
+Unnamed group | مجموعة بلا اسم | Grupo sin nombre
+Tab groups | مجموعات علامات التبويب | Grupos de pestañas
+New group with this tab | مجموعة جديدة بهذه العلامة | Grupo nuevo con esta pestaña
+Visit Chrome Web Store | زيارة سوق Chrome الإلكتروني | Visitar Chrome Web Store
+the web | الويب | la web
+Copy the page's link | نسخ رابط الصفحة | Copiar el enlace de la página
+Open link after focusing | فتح الرابط بعد التركيز | Abrir el enlace al terminar
+Open link in new tab | فتح الرابط في علامة جديدة | Abrir enlace en pestaña nueva
+Open link behind this tab | فتح الرابط خلف هذه العلامة | Abrir enlace detrás de esta pestaña
+Open link in private window | فتح الرابط في نافذة خاصة | Abrir enlace en ventana privada
+Save link as | حفظ الرابط باسم | Guardar enlace como
+Show link as QR code | إظهار الرابط كرمز QR | Mostrar enlace como código QR
+Open picture in new tab | فتح الصورة في علامة جديدة | Abrir imagen en pestaña nueva
+Open it in new tab | فتح في علامة جديدة | Abrir en pestaña nueva
+Copy picture | نسخ الصورة | Copiar imagen
+Save picture as | حفظ الصورة باسم | Guardar imagen como
+Save sound as | حفظ الصوت باسم | Guardar sonido como
+Save video as | حفظ الفيديو باسم | Guardar vídeo como
+Copy picture's link | نسخ رابط الصورة | Copiar enlace de la imagen
+Copy its link | نسخ الرابط الخاص به | Copiar su enlace
+Repeat | تكرار | Repetir
+Show controls | إظهار عناصر التحكم | Mostrar controles
+Small window on top | نافذة صغيرة في الأعلى | Ventana pequeña encima
+Copy this frame | نسخ هذا الإطار | Copiar este fotograma
+Search {0~} for “{1}” | البحث في {0~} عن «{1}» | Buscar «{1}» en {0~}
+Copy link to this text | نسخ رابط لهذا النص | Copiar enlace a este texto
+Show page as QR code | إظهار الصفحة كرمز QR | Mostrar página como código QR
+View source | عرض المصدر | Ver código fuente
+Inspect | فحص العنصر | Inspeccionar
+This link is too long for a QR code. | هذا الرابط أطول من أن يُعرض كرمز QR. | Este enlace es demasiado largo para un código QR.
+QR code for {0} | رمز QR لـ{0} | Código QR de {0}
+Point the camera of a phone at it to open the page there. | وجّه كاميرا الهاتف إليه لفتح الصفحة هناك. | Apunta con la cámara de un teléfono para abrir la página en él.
+Duplicate | تكرار علامة التبويب | Duplicar
+Pin | تثبيت | Fijar
+Unpin | إلغاء التثبيت | Dejar de fijar
+Add to new group | إضافة إلى مجموعة جديدة | Añadir a un grupo nuevo
+Add to {0} | إضافة إلى {0} | Añadir a {0}
+Remove from group | إزالة من المجموعة | Quitar del grupo
+Close other tabs | إغلاق العلامات الأخرى | Cerrar las otras pestañas
+Close tabs to the right | إغلاق العلامات التالية | Cerrar las pestañas a la derecha
+Name of the bookmark | اسم الإشارة المرجعية | Nombre del marcador
+Name of the group | اسم المجموعة | Nombre del grupo
+Switch to tab | الانتقال إلى العلامة | Ir a la pestaña
+Sign in to {0} | تسجيل الدخول إلى {0} | Iniciar sesión en {0}
+No tab matches. | لا توجد علامة مطابقة. | Ninguna pestaña coincide.
+This tab | هذه العلامة | Esta pestaña
+Search {0~} | البحث في {0~} | Buscar en {0~}
+Open website | فتح الموقع | Abrir sitio
+
+# Questions and messages
+Clear | مسح | Borrar
+{0} wants to use your camera. | يريد {0} استخدام الكاميرا. | {0} quiere usar tu cámara.
+{0} wants to use your microphone. | يريد {0} استخدام الميكروفون. | {0} quiere usar tu micrófono.
+{0} wants to know your location. | يريد {0} معرفة موقعك. | {0} quiere conocer tu ubicación.
+{0} wants to show notifications. | يريد {0} عرض الإشعارات. | {0} quiere mostrar notificaciones.
+{0} wants to download several files. | يريد {0} تنزيل عدة ملفات. | {0} quiere descargar varios archivos.
+{0} wants to see what you have copied. | يريد {0} رؤية ما نسخته. | {0} quiere ver lo que has copiado.
+Don't allow | عدم السماح | No permitir
+Allow this time | السماح هذه المرة | Permitir esta vez
+Always allow | السماح دائمًا | Permitir siempre
+Dust kept {0} from sending you to {1}. | منع Dust موقع {0} من نقلك إلى {1}. | Dust impidió que {0} te llevara a {1}.
+Go there | الذهاب إليه | Ir allí
+{0} tried to open a new window from {1}. | حاول {0} فتح نافذة جديدة من {1}. | {0} intentó abrir una ventana nueva de {1}.
+Ignore | تجاهل الطلب | Ignorar
+Not now | ليس الآن | Ahora no
+Never here | أبدًا لهذا الموقع | Nunca aquí
+Let Dust remember this password? | هل تريد أن يتذكر Dust كلمة المرور هذه؟ | ¿Quieres que Dust recuerde esta contraseña?
+Let Dust remember the password of {0}? | هل تريد أن يتذكر Dust كلمة مرور {0}؟ | ¿Quieres que Dust recuerde la contraseña de {0}?
+Change the saved password of {0} to the new one? | هل تريد تغيير كلمة المرور المحفوظة لـ{0} إلى الجديدة؟ | ¿Cambiar la contraseña guardada de {0} por la nueva?
+Change the saved password of this site to the new one? | هل تريد تغيير كلمة المرور المحفوظة لهذا الموقع إلى الجديدة؟ | ¿Cambiar la contraseña guardada de este sitio por la nueva?
+Password saved. Only you can read it, on this computer. | حُفظت كلمة المرور. أنت وحدك تستطيع قراءتها على هذا الجهاز. | Contraseña guardada. Solo tú puedes leerla, en este equipo.
+Windows couldn't protect the password, so it wasn't saved. | تعذّر على Windows حماية كلمة المرور، لذلك لم تُحفظ. | Windows no pudo proteger la contraseña, así que no se guardó.
+This password can't be read. It was saved by another Windows account. | لا يمكن قراءة كلمة المرور هذه. حفظها حساب Windows آخر. | Esta contraseña no se puede leer. La guardó otra cuenta de Windows.
+Anyone who can see your screen will be able to read this password. Go on? | سيتمكن كل من يرى شاشتك من قراءة كلمة المرور هذه. هل تريد المتابعة؟ | Cualquiera que vea tu pantalla podrá leer esta contraseña. ¿Continuar?
+Go on | متابعة | Continuar
+Password copied. Windows won't keep it in its clipboard history. | نُسخت كلمة المرور. لن يحتفظ بها Windows في سجل الحافظة. | Contraseña copiada. Windows no la guardará en el historial del portapapeles.
+The password couldn't be copied. Try again. | تعذّر نسخ كلمة المرور. حاول مرة أخرى. | No se pudo copiar la contraseña. Inténtalo de nuevo.
+{0} on {1} | {0} على {1} | {0} en {1}
+Delete the saved password of {0}? This can't be undone. | هل تريد حذف كلمة المرور المحفوظة لـ{0}؟ لا يمكن التراجع عن ذلك. | ¿Eliminar la contraseña guardada de {0}? No se puede deshacer.
+Choose the file with your passwords | اختيار ملف كلمات المرور | Elige el archivo con tus contraseñas
+Passwords (*.csv) | كلمات المرور (*.csv) | Contraseñas (*.csv)
+No passwords were found in that file. It should be the CSV file that your other browser exports. | لم يُعثر على كلمات مرور في هذا الملف. يجب أن يكون ملف CSV الذي يصدّره متصفحك الآخر. | No se encontraron contraseñas en ese archivo. Debe ser el archivo CSV que exporta tu otro navegador.
+1 password was brought in. Delete the file now, as anyone can read it. | تم استيراد كلمة مرور واحدة. احذف الملف الآن، فأي شخص يستطيع قراءته. | Se importó 1 contraseña. Elimina ya el archivo, porque cualquiera puede leerlo.
+{0} passwords were brought in. Delete the file now, as anyone can read it. | تم استيراد {0} كلمات مرور. احذف الملف الآن، فأي شخص يستطيع قراءته.^تم استيراد {0} كلمة مرور. احذف الملف الآن، فأي شخص يستطيع قراءته.^تم استيراد كلمتي مرور. احذف الملف الآن، فأي شخص يستطيع قراءته. | Se importaron {0} contraseñas. Elimina ya el archivo, porque cualquiera puede leerlo.
+Windows couldn't look for screens. Try Windows key + K. | تعذّر على Windows البحث عن شاشات. جرّب مفتاح Windows + K. | Windows no pudo buscar pantallas. Prueba con la tecla Windows + K.
+Open a website first, then try the task manager again. | افتح موقعًا أولًا ثم جرّب مدير المهام مرة أخرى. | Abre primero un sitio y vuelve a probar el administrador de tareas.
+The picture of the page couldn't be copied. Try again. | تعذّر نسخ صورة الصفحة. حاول مرة أخرى. | No se pudo copiar la imagen de la página. Inténtalo de nuevo.
+A picture of the page was copied. Paste it wherever you like. | نُسخت صورة الصفحة. الصقها حيثما تريد. | Se copió una imagen de la página. Pégala donde quieras.
+There is no link to copy here. | لا يوجد رابط لنسخه هنا. | Aquí no hay ningún enlace que copiar.
+Link copied. | نُسخ الرابط. | Enlace copiado.
+The link couldn't be copied. Try again. | تعذّر نسخ الرابط. حاول مرة أخرى. | No se pudo copiar el enlace. Inténtalo de nuevo.
+That didn't work. Try again. | لم ينجح ذلك. حاول مرة أخرى. | No funcionó. Inténtalo de nuevo.
+Browsing data cleared. | حُذفت بيانات التصفح. | Datos de navegación eliminados.
+Some browsing data couldn't be cleared. Try again. | تعذّر حذف بعض بيانات التصفح. حاول مرة أخرى. | No se pudieron eliminar algunos datos. Inténtalo de nuevo.
+Saved passwords deleted. | حُذفت كلمات المرور المحفوظة. | Contraseñas guardadas eliminadas.
+Saved form entries deleted. | حُذفت بيانات النماذج المحفوظة. | Datos de formularios eliminados.
+They couldn't be deleted. Try again. | تعذّر حذفها. حاول مرة أخرى. | No se pudieron eliminar. Inténtalo de nuevo.
+The page couldn't be saved. Try another folder or name. | تعذّر حفظ الصفحة. جرّب مجلدًا أو اسمًا آخر. | No se pudo guardar la página. Prueba con otra carpeta o nombre.
+The browser window couldn't be opened. {0} | تعذّر فتح نافذة المتصفح. {0} | No se pudo abrir la ventana del navegador. {0}
+Changes couldn't be saved: {0} | تعذّر حفظ التغييرات: {0} | No se pudieron guardar los cambios: {0}
+A download in this tab is waiting for your answer. Close the tab and cancel the download? | تنزيل في هذه العلامة ينتظر ردك. هل تريد إغلاق العلامة وإلغاء التنزيل؟ | Una descarga de esta pestaña espera tu respuesta. ¿Cerrar la pestaña y cancelar la descarga?
+A download hasn't finished. Close the window and stop the download? | لم يكتمل أحد التنزيلات. هل تريد إغلاق النافذة وإيقاف التنزيل؟ | Una descarga no ha terminado. ¿Cerrar la ventana y detener la descarga?
+This page has no article to show in the reader view. | لا يوجد مقال في هذه الصفحة لعرضه في وضع القراءة. | Esta página no tiene ningún artículo para la vista de lectura.
+Delete all saved passwords? This can't be undone. | هل تريد حذف كل كلمات المرور المحفوظة؟ لا يمكن التراجع عن ذلك. | ¿Eliminar todas las contraseñas guardadas? No se puede deshacer.
+Delete passwords | حذف كلمات المرور | Eliminar contraseñas
+Delete the names, addresses and other form entries Dust has saved? This can't be undone. | هل تريد حذف الأسماء والعناوين وبيانات النماذج الأخرى التي حفظها Dust؟ لا يمكن التراجع عن ذلك. | ¿Eliminar los nombres, direcciones y otros datos de formularios que Dust ha guardado? No se puede deshacer.
+Delete entries | حذف البيانات | Eliminar datos
+Clear all history? This can't be undone. | هل تريد مسح السجل بالكامل؟ لا يمكن التراجع عن ذلك. | ¿Borrar todo el historial? No se puede deshacer.
+Clear history, cookies and saved website files? You'll be signed out of websites. | هل تريد مسح السجل وملفات تعريف الارتباط وملفات المواقع المحفوظة؟ سيتم تسجيل خروجك من المواقع. | ¿Borrar el historial, las cookies y los archivos de sitios guardados? Se cerrará tu sesión en los sitios.
+Clear data | مسح البيانات | Borrar datos
+Choose what to delete first. | اختر ما تريد حذفه أولًا. | Elige primero qué eliminar.
+history | السجل | el historial
+cookies and site data | ملفات تعريف الارتباط وبيانات المواقع | las cookies y los datos de sitios
+saved website files | ملفات المواقع المحفوظة | los archivos de sitios guardados
+the list of downloads | قائمة التنزيلات | la lista de descargas
+site permissions | أذونات المواقع | los permisos de sitios
+{0} and {1} | {0} و{1} | {0} y {1}
+from all time | منذ البداية | desde siempre
+from the last hour | من آخر ساعة | de la última hora
+from the last 24 hours | من آخر 24 ساعة | de las últimas 24 horas
+from the last {0} days | من آخر {0} أيام^من آخر {0} يومًا | de los últimos {0} días
+Delete {0} {1}? | هل تريد حذف {0} {1}؟ | ¿Eliminar {0} {1}?
+You may be signed out of websites. | قد يتم تسجيل خروجك من المواقع. | Puede que se cierre tu sesión en algunos sitios.
+This can't be undone. | لا يمكن التراجع عن ذلك. | No se puede deshacer.
+The web engine stopped right after starting. Restart your computer, then try again. | توقف محرك الويب فور تشغيله. أعد تشغيل جهازك ثم حاول مرة أخرى. | El motor web se detuvo nada más iniciarse. Reinicia el equipo e inténtalo de nuevo.
+Dust can't use this key. Try another one. | لا يستطيع Dust استخدام هذا المفتاح. جرّب مفتاحًا آخر. | Dust no puede usar esta tecla. Prueba con otra.
+Ctrl and Alt together type characters on many keyboards. Use one of them. | يكتب Ctrl وAlt معًا رموزًا في لوحات مفاتيح كثيرة. استخدم أحدهما فقط. | Ctrl y Alt juntos escriben caracteres en muchos teclados. Usa solo una.
+Hold Ctrl or Alt as well, or use a key from F1 to F12. | اضغط Ctrl أو Alt أيضًا، أو استخدم مفتاحًا من F1 إلى F12. | Mantén también Ctrl o Alt, o usa una tecla de F1 a F12.
+{0} always keeps its usual meaning. | يحتفظ {0} دائمًا بوظيفته المعتادة. | {0} siempre conserva su función habitual.
+{0} goes to a tab by its place. | ينتقل {0} إلى علامة تبويب حسب ترتيبها. | {0} va a una pestaña según su posición.
+Web page, one file | صفحة ويب، ملف واحد | Página web, un archivo
+Web page with a folder for its pictures | صفحة ويب مع مجلد لصورها | Página web con una carpeta para sus imágenes
+Web page, text only | صفحة ويب، نص فقط | Página web, solo texto
+All files | كل الملفات | Todos los archivos
+just now | الآن | ahora mismo
+Ask | سؤال | Preguntar
+Use "{0}" | استخدام «{0}» | Usar «{0}»
+{0} bytes | {0} بايت | {0} bytes
+{0} KB | {0} كيلوبايت | {0} KB
+{0} MB | {0} ميجابايت | {0} MB
+{0} GB | {0} جيجابايت | {0} GB
+{0} MB/s | {0} ميجابايت/ث | {0} MB/s
+Details: {0} | التفاصيل: {0} | Detalles: {0}
+The folder for Dust's data couldn't be found. | تعذّر العثور على مجلد بيانات Dust. | No se encontró la carpeta de datos de Dust.
+Your history and favorites are still in use by the old Browser. Close all of its windows, then open Dust again. | ما زال المتصفح القديم يستخدم سجلك ومفضلتك. أغلق كل نوافذه ثم افتح Dust مرة أخرى. | El navegador antiguo aún usa tu historial y tus favoritos. Cierra todas sus ventanas y vuelve a abrir Dust.
+Dust's data folder couldn't be created: {0} | تعذّر إنشاء مجلد بيانات Dust: {0} | No se pudo crear la carpeta de datos de Dust: {0}
+The list of profiles couldn't be read. Try again in a moment. | تعذّرت قراءة قائمة الملفات الشخصية. حاول مرة أخرى بعد لحظة. | No se pudo leer la lista de perfiles. Inténtalo de nuevo en un momento.
+The profile couldn't be found. | تعذّر العثور على الملف الشخصي. | No se encontró el perfil.
+The profile's folder couldn't be created: {0} | تعذّر إنشاء مجلد الملف الشخصي: {0} | No se pudo crear la carpeta del perfil: {0}
+The last guest profile is still closing. Try again in a moment. | ما زال ملف الضيف السابق يُغلق. حاول مرة أخرى بعد لحظة. | El último perfil de invitado aún se está cerrando. Inténtalo de nuevo en un momento.
+Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment. | تعذّرت قراءة بياناتك المحفوظة، لذلك توقف Dust لحمايتها. حاول مرة أخرى بعد لحظة. | No se pudieron leer tus datos guardados, así que Dust se detuvo para protegerlos. Inténtalo de nuevo en un momento.
+Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11. | تعذّر تشغيل Dust. يحتاج إلى Microsoft Edge WebView2 Runtime الذي يأتي مع Windows 11. | Dust no pudo iniciarse. Necesita Microsoft Edge WebView2 Runtime, que viene con Windows 11.
+This profile can't be deleted. | لا يمكن حذف هذا الملف الشخصي. | Este perfil no se puede eliminar.

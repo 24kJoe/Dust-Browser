@@ -1,5 +1,5 @@
-use crate::{engine::{flag, text}, events::*, tools::Tools};
-use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, media::Media, reader::Article};
+use crate::{app::Typed, engine::{flag, text}, events::*, guard, tools::Tools};
+use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, media::Media, reader::Article, words::tr};
 use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc, time::Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
@@ -33,7 +33,9 @@ pub struct Upgrade {
 
 pub enum Prompt {
     Permission(PermissionRequest),
-    Popup { from: String, url: Url },
+    /// A page wanted a window, or wanted to go there itself.
+    Popup { from: String, url: Url, moved: bool },
+    Password { typed: Typed, new: bool },
 }
 
 pub struct Tab {
@@ -45,6 +47,10 @@ pub struct Tab {
     pub opener: Option<Opener>,
     /// Opened by a page, which can keep changing what is in it. Its address counts only once loaded.
     pub from_page: bool,
+    /// The tab whose page opened this one.
+    pub opened_by: Option<TabId>,
+    /// What was typed to sign in here.
+    pub typed: Option<Typed>,
     /// The page asked to close while a download still needs an answer here.
     pub closes_when_answered: bool,
     /// Asked for, but not showing yet.
@@ -65,6 +71,12 @@ pub struct Tab {
     pub media: Option<Media>,
     pub playing: bool,
     pub muted: bool,
+    /// Dust itself took the sound away, because of a rule or a focus session.
+    pub hushed: bool,
+    /// How many cookies the site had when somebody last looked.
+    pub cookies: Option<usize>,
+    /// What the site may do was changed after its page had loaded.
+    pub stale: bool,
     pub loading: bool,
     /// The page has an article, so the reader view is offered.
     pub readable: bool,
@@ -72,6 +84,10 @@ pub struct Tab {
     /// Since when nobody has seen this tab.
     pub hidden: Option<Instant>,
     pub asleep: bool,
+    /// Set while it sleeps, if the page could be closed and loaded again without losing anything: where it was scrolled to.
+    pub can_go: Option<(i32, i32)>,
+    /// The page was closed to save memory. It is loaded again, to this place, when the tab is opened.
+    pub put_away: Option<(i32, i32)>,
     pub upgrade: Option<Upgrade>,
     pub policy: Rc<RefCell<HttpsPolicy>>,
     /// Questions waiting for an answer, each with its own number.
@@ -79,15 +95,17 @@ pub struct Tab {
     pub decisions: HashMap<(String, &'static str), bool>,
     pub find: Option<ICoreWebView2Find>,
     pub tools: Option<Tools>,
+    /// How wide its developer tools make the page.
+    pub page_width: Option<i32>,
 }
 
 impl Tab {
     pub fn new(id: TabId, url: Option<Url>, policy: HttpsPolicy) -> Self {
         Self {
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
-            opener: None, from_page: false, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
-            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, loading: false, readable: false, article: None, hidden: None, asleep: false, upgrade: None,
-            prompts: VecDeque::new(), decisions: HashMap::new(), find: None, tools: None,
+            opener: None, from_page: false, opened_by: None, typed: None, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
+            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, hushed: false, cookies: None, stale: false, loading: false, readable: false, article: None, hidden: None, asleep: false, can_go: None, put_away: None, upgrade: None,
+            prompts: VecDeque::new(), decisions: HashMap::new(), find: None, tools: None, page_width: None,
         }
     }
 
@@ -100,7 +118,20 @@ impl Tab {
         self.pending = Some(url);
     }
 
+    /// Closes the page and keeps the tab. What the page used is free again.
+    pub fn put_away(&mut self) {
+        let Some(place) = self.can_go.take() else { return };
+        let Some(controller) = self.controller.take() else { return };
+        unsafe {
+            let _ = controller.Close();
+        }
+        (self.core, self.find, self.hushed) = (None, None, false);
+        self.pending = self.committed.clone();
+        self.put_away = Some(place);
+    }
+
     pub fn load(&self, url: &Url) {
+        guard::asked(self.id, url);
         if let Some(core) = &self.core {
             unsafe {
                 let _ = core.Navigate(&HSTRING::from(url.as_str()));
@@ -139,6 +170,17 @@ impl Tab {
             self.playing = flag(|v| unsafe { sound.IsDocumentPlayingAudio(v) });
             self.heard |= self.playing;
             self.muted = flag(|v| unsafe { sound.IsMuted(v) });
+        }
+    }
+
+    /// Takes the sound away, or gives it back if it was Dust that took it. What the person muted stays muted.
+    pub fn hush(&mut self, silent: bool) {
+        if silent == self.hushed || silent && self.muted {
+            return;
+        }
+        let Some(sound) = self.core.as_ref().and_then(|c| c.cast::<ICoreWebView2_8>().ok()) else { return };
+        if unsafe { sound.SetIsMuted(silent) }.is_ok() {
+            (self.hushed, self.muted) = (silent, silent);
         }
     }
 
@@ -183,17 +225,17 @@ impl Tab {
 
     pub fn label(&self) -> String {
         match &self.view {
-            View::Start => "New tab".into(),
-            View::History => "History".into(),
-            View::Favorites => "Bookmarks".into(),
-            View::Extensions => "Extensions".into(),
-            View::Profiles => "Profiles".into(),
-            View::Downloads => "Downloads".into(),
-            View::Settings => "Settings".into(),
-            View::Shortcuts => "Keyboard shortcuts".into(),
+            View::Start => tr("New tab"),
+            View::History => tr("History"),
+            View::Favorites => tr("Bookmarks"),
+            View::Extensions => tr("Extensions"),
+            View::Profiles => tr("Profiles"),
+            View::Downloads => tr("Downloads"),
+            View::Settings => tr("Settings"),
+            View::Shortcuts => tr("Keyboard shortcuts"),
             View::Insecure { url, .. } => display_host(url),
             View::Web | View::Crashed | View::Reader if !self.title.is_empty() => self.title.clone(),
-            View::Web | View::Crashed | View::Reader => self.url().map(display_host).unwrap_or_else(|| if self.from_page { "about:blank".into() } else { "New tab".into() }),
+            View::Web | View::Crashed | View::Reader => self.url().map(display_host).unwrap_or_else(|| if self.from_page { "about:blank".into() } else { tr("New tab") }),
         }
     }
 

@@ -10,19 +10,19 @@ let bookmarks = [], ownPicture = null, extensionPictures = {};
 // Toolbar buttons
 
 const buttons = {
-  extensions: ["\uEA86", "Extensions", e => send("extensions_menu", below(e.currentTarget))],
-  private: ["\uE727", "New private window (Ctrl+Shift+N)", () => send("shortcut", { name: "private_window" })],
-  history: ["\uE81C", "History panel", () => send("panel", { name: "history" })],
-  bookmarks: ["\uE728", "Bookmarks panel", () => send("panel", { name: "bookmarks" })],
-  copy_link: ["\uE71B", "Copy this page's link", () => send("copy_link")],
-  devtools: ["\uE943", "Developer tools (F12)", () => send("shortcut", { name: "dev_tools" })],
-  media: ["\uEC4F", "Music and video", () => send("panel", { name: "media" })],
-  downloads: ["\uE896", "Downloads (Ctrl+J)", () => send("show_downloads")],
-  find: ["\uE721", "Find in page (Ctrl+F)", () => send("shortcut", { name: "find" })],
-  print: ["\uE749", "Print (Ctrl+P)", () => send("shortcut", { name: "print" })],
-  focus: ["\uE7B3", "Focus on this tab (Ctrl+Shift+F)", () => send("shortcut", { name: "focus_mode" })],
-  customize: ["\uE790", "Customize Dust", () => send("panel", { name: "customize" })],
-  profile: ["", "Profile", e => send("profile_menu", below(e.currentTarget))],
+  extensions: ["\uEA86", tr("Extensions"), e => send("extensions_menu", below(e.currentTarget))],
+  private: ["\uE727", tr("New private window (Ctrl+Shift+N)"), () => send("shortcut", { name: "private_window" })],
+  history: ["\uE81C", tr("History panel"), () => send("panel", { name: "history" })],
+  bookmarks: ["\uE728", tr("Bookmarks panel"), () => send("panel", { name: "bookmarks" })],
+  copy_link: ["\uE71B", tr("Copy this page's link"), () => send("copy_link")],
+  devtools: ["\uE943", tr("Developer tools (F12)"), () => send("shortcut", { name: "dev_tools" })],
+  media: ["\uEC4F", tr("Music and video"), () => send("panel", { name: "media" })],
+  downloads: ["\uE896", tr("Downloads (Ctrl+J)"), () => send("show_downloads")],
+  find: ["\uE721", tr("Find in page (Ctrl+F)"), () => send("shortcut", { name: "find" })],
+  print: ["\uE749", tr("Print (Ctrl+P)"), () => send("shortcut", { name: "print" })],
+  focus: ["\uE7B3", tr("Focus on this tab (Ctrl+Shift+F)"), () => send("shortcut", { name: "focus_mode" })],
+  customize: ["\uE790", tr("Customize Dust"), () => send("panel", { name: "customize" })],
+  profile: ["", tr("Profile"), e => send("profile_menu", below(e.currentTarget))],
 };
 let shownButtons = "";
 function showButtons() {
@@ -33,7 +33,7 @@ function showButtons() {
     $("buttons").replaceChildren(...look.buttons.flatMap(name => {
       if (name.startsWith("ext:")) return extensionButton(name);
       const [glyph, label, does] = buttons[name];
-      const node = icon(glyph, name === "profile" ? `Profile: ${profile.name}` : label, does);
+      const node = icon(glyph, name === "profile" ? tr("Profile: {0}", profile.name) : label, does);
       node.dataset.button = name;
       if (name === "profile") node.append(person(profile));
       return node;
@@ -73,7 +73,7 @@ addEventListener("pointermove", e => {
   }
   const over = [...$("buttons").children].find(b => { const r = b.getBoundingClientRect(); return b !== node && e.clientX >= r.left && e.clientX < r.right; });
   if (!over) return;
-  const r = over.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+  const r = over.getBoundingClientRect(), after = (e.clientX - r.left - r.width / 2) * WAY > 0;
   if ((after ? over.nextSibling : over) !== node && (after ? over : over.previousSibling) !== node) over[after ? "after" : "before"](node);
 });
 const drop = e => {
@@ -101,7 +101,10 @@ function showTools() {
   for (const side of ["left", "top", "width", "height"]) node.style[side] = `${tools[side] / devicePixelRatio}px`;
   node.dataset.side = tools.side;
   for (const side of ["right", "bottom"]) $(`tools-${side}`).ariaPressed = String(tools.side === side);
+  for (const b of $("page-widths").children) b.ariaPressed = String(b.dataset.width === String(tools.page ?? ""));
 }
+for (const b of $("page-widths").children) b.onclick = () => send("page_width", { width: Number(b.dataset.width) || null });
+$("tools-reload").onclick = () => send("shortcut", { name: "hard_reload" });
 for (const side of ["right", "bottom", "window"]) $(`tools-${side}`).onclick = () => send("tools_side", { side });
 $("tools-close").onclick = () => send("tools_close");
 $("tools-edge").onpointerdown = e => { if (e.button === 0) e.target.setPointerCapture(e.pointerId); };
@@ -119,8 +122,8 @@ function showStore() {
   const { store } = state;
   $("store").hidden = !store;
   if (!store) return;
-  $("store-text").textContent = store.busy ? "Getting the extension and checking its signature…" : store.added ? "You have this extension." : "This extension can be added to Dust.";
-  $("store-add").textContent = store.busy ? "One moment" : store.added ? "Get newest version" : "Add to Dust";
+  $("store-text").textContent = store.busy ? tr("Getting the extension and checking its signature…") : store.added ? tr("You have this extension.") : tr("This extension can be added to Dust.");
+  $("store-add").textContent = store.busy ? tr("One moment") : store.added ? tr("Get newest version") : tr("Add to Dust");
   $("store-add").disabled = store.busy;
 }
 $("store-add").onclick = () => send("store_add");
@@ -134,7 +137,7 @@ function showBookmarks() {
   shownBookmarks = bookmarks;
   $("bookmark-row").replaceChildren(...bookmarks.map(({ entry, icon: image }) => {
     const node = button("", () => send("open", { url: entry.url }));
-    node.append(pictureOf(image), el("span", { className: "name", textContent: entry.title || entry.url }));
+    node.append(pictureOf(image), el("span", { className: "name", dir: "auto", textContent: entry.title || entry.url }));
     node.title = `${entry.title}\n${entry.url}`;
     onBookmark(node, entry);
     return node;
@@ -146,6 +149,7 @@ function onBookmark(node, entry) {
   node.onmousedown = e => { if (e.button === 1) e.preventDefault(); };
   node.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); send("favorite_menu", { url: entry.url, ...at(e) }); };
 }
+if (RTL) { $("back").textContent = BACKWARD; $("forward").textContent = ONWARD; $("all-bookmarks").textContent = ONWARD; }
 $("all-bookmarks").onclick = () => send("panel", { name: "bookmarks" });
 
 // The side panel
@@ -161,12 +165,12 @@ function showPanel() {
     syncPanel = () => {};
     $("panel-body").replaceChildren(...(name ? panels[name]() : []));
     $("panel-body").scrollTop = 0;
-    $("panel-title").textContent = { history: "History", bookmarks: "Bookmarks", media: "Music and video", customize: "Customize Dust" }[name] ?? "";
-    if (name && byMouse()) play($("panel-body"), [{ opacity: 0, transform: "translateX(12px)" }, { opacity: 1, transform: "none" }], 180);
+    $("panel-title").textContent = { history: tr("History"), bookmarks: tr("Bookmarks"), media: tr("Music and video"), customize: tr("Customize Dust") }[name] ?? "";
+    if (name && byMouse()) play($("panel-body"), [{ opacity: 0, transform: `translateX(${12 * WAY}px)` }, { opacity: 1, transform: "none" }], 180);
   }
   const on = state.look.buttons.includes(name);
   $("panel-pin").textContent = on ? "\uE841" : "\uE718";
-  $("panel-pin").title = $("panel-pin").ariaLabel = on ? "Unpin from toolbar" : "Pin to toolbar";
+  $("panel-pin").title = $("panel-pin").ariaLabel = on ? tr("Unpin from toolbar") : tr("Pin to toolbar");
   $("panel-pin").ariaPressed = String(on);
   syncPanel();
 }
@@ -187,7 +191,7 @@ function listPanel(kind, label, ...more) {
 const dayOf = seconds => {
   const day = new Date(seconds * 1000), today = new Date();
   const past = Math.round((new Date(today.toDateString()) - new Date(day.toDateString())) / 864e5);
-  return past === 0 ? "Today" : past === 1 ? "Yesterday" : day.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric", ...(day.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
+  return past === 0 ? tr("Today") : past === 1 ? tr("Yesterday") : day.toLocaleDateString(LOCALE, { weekday: "long", month: "long", day: "numeric", ...(day.getFullYear() === today.getFullYear() ? {} : { year: "numeric" }) });
 };
 /** Puts a line with the day above the first thing of each day. */
 const byDay = (items, make) => { let last = ""; return items.flatMap(item => { const day = dayOf(item.at), node = make(item); if (day === last) return [node]; last = day; return [el("div", { className: "day", textContent: day }), node]; }); };
@@ -197,26 +201,26 @@ function showPanelList(kind, query, items) {
   const icons = new Map(bookmarks.map(b => [b.entry.url, b.icon]));
   const make = item => {
     const open = button("", () => send("open", { url: item.url }), "open");
-    const small = kind === "history" ? new Date(item.at * 1000).toLocaleTimeString([], { timeStyle: "short" }) + " · " + item.url.replace(/^https?:\/\/(www\.)?/, "") : item.url.replace(/^https?:\/\/(www\.)?/, "");
+    const small = kind === "history" ? new Date(item.at * 1000).toLocaleTimeString(LOCALE, { timeStyle: "short" }) + " · " + address(item.url.replace(/^https?:\/\/(www\.)?/, "")) : item.url.replace(/^https?:\/\/(www\.)?/, "");
     if (kind === "favorites") open.append(pictureOf(icons.get(item.url)));
-    open.append(el("span", { className: "words" }, el("span", { textContent: item.title || item.url }), el("small", { textContent: small })));
+    open.append(el("span", { className: "words" }, el("span", { dir: "auto", textContent: item.title || item.url }), el("small", { dir: RTL && kind === "history" ? "rtl" : "auto", textContent: small })));
     open.title = item.url;
     if (kind === "favorites") onBookmark(open, item); else open.onauxclick = e => { if (e.button === 1) send("open_behind", { url: item.url }); };
-    const change = kind === "favorites" ? [icon("\uE70F", `Rename or change ${item.title}`, e => send("favorite_menu", { url: item.url, ...at(e) }), "quiet")] : [];
-    return el("div", { className: "row" }, open, ...change, icon("\uE711", `Remove ${item.title || item.url}`, () => { send("remove", { kind, entry: item }); askList(kind); }, "quiet"));
+    const change = kind === "favorites" ? [icon("\uE70F", tr("Rename or change {0}", item.title), e => send("favorite_menu", { url: item.url, ...at(e) }), "quiet")] : [];
+    return el("div", { className: "row" }, open, ...change, icon("\uE711", tr("Remove {0}", item.title || item.url), () => { send("remove", { kind, entry: item }); askList(kind); }, "quiet"));
   };
   list.replaceChildren(...(kind === "history" ? byDay(items, make) : items.map(make)));
-  if (!items.length) list.append(el("p", { textContent: listQuery ? "Nothing matches." : kind === "history" ? "Pages you visit appear here." : "Click the star in the address bar to keep a page here." }));
+  if (!items.length) list.append(el("p", { textContent: listQuery ? tr("Nothing matches.") : kind === "history" ? tr("Pages you visit appear here.") : tr("Click the star in the address bar to keep a page here.") }));
 }
 
 const panels = {
   history() {
     let last = state.address;
     syncPanel = () => { if (!state.loading && state.address !== last) { last = state.address; setTimeout(() => shownPanel === "history" && askList("history"), 300); } };
-    if (state.private) return [el("p", { textContent: "Private windows keep no history. This is the history of your normal windows." }), ...listPanel("history", "Search history")];
-    return listPanel("history", "Search history", button("Clear history", () => send("clear_history"), "soft wide"));
+    if (state.private) return [el("p", { textContent: tr("Private windows keep no history. This is the history of your normal windows.") }), ...listPanel("history", tr("Search history"))];
+    return listPanel("history", tr("Search history"), button(tr("Clear history"), () => send("clear_history"), "soft wide"));
   },
-  bookmarks: () => listPanel("favorites", "Search bookmarks"),
+  bookmarks: () => listPanel("favorites", tr("Search bookmarks")),
   media() { send("media"); return [el("div", { id: "media-list" })]; },
   customize,
 };
@@ -236,23 +240,23 @@ function showMedia(items) {
     mediaNodes.get(item.id).show(item);
   }
   $("no-media")?.remove();
-  if (!items.length) list.append(el("div", { id: "no-media", className: "empty" }, el("span", { className: "icon", textContent: "\uEC4F" }), el("b", { textContent: "Nothing is playing" }), el("p", { textContent: "Play music or a video in any tab, and control it from here." })));
+  if (!items.length) list.append(el("div", { id: "no-media", className: "empty" }, el("span", { className: "icon", textContent: "\uEC4F" }), el("b", { textContent: tr("Nothing is playing") }), el("p", { textContent: tr("Play music or a video in any tab, and control it from here.") })));
 }
 function makeMedia(id) {
   const act = (action, value = 0) => send("media_action", { id, action, value });
   const control = (name, glyph, label, does) => { const b = icon(glyph, label, does); b.dataset.act = name; return b; };
   const image = el("span"), name = el("span", { className: "name" }), by = el("small");
-  const seek = el("input", { type: "range", min: 0, step: 1, ariaLabel: "Position" }), volume = el("input", { type: "range", min: 0, max: 100, ariaLabel: "Volume" });
+  const seek = el("input", { type: "range", min: 0, step: 1, ariaLabel: tr("Position") }), volume = el("input", { type: "range", min: 0, max: 100, ariaLabel: tr("Volume") });
   seek.dataset.act = "seek"; volume.dataset.act = "volume";
   seek.onchange = () => { act("seek", Number(seek.value)); seek.blur(); };
   volume.oninput = () => act("volume", volume.value / 100);
   volume.onchange = () => volume.blur();
-  const now = el("span"), end = el("span"), note = el("p", { textContent: "This site doesn't let Dust pause its sound, but you can mute the tab." });
-  const toggle = control("toggle", "\uE768", "Play", () => act("toggle")), mute = control("mute", "\uE767", "Mute tab", () => send("tab_action", { id, action: "mute" }));
-  const float = control("float", "\uEE49", "Float the video above everything", () => act("float"));
-  const back = control("back", "\uED3C", "Back 10 seconds", () => act("skip", -10)), forward = control("forward", "\uED3D", "Forward 10 seconds", () => act("skip", 10));
+  const now = el("span"), end = el("span"), note = el("p", { textContent: tr("This site doesn't let Dust pause its sound, but you can mute the tab.") });
+  const toggle = control("toggle", "\uE768", tr("Play"), () => act("toggle")), mute = control("mute", "\uE767", tr("Mute tab"), () => send("tab_action", { id, action: "mute" }));
+  const float = control("float", "\uEE49", tr("Float the video above everything"), () => act("float"));
+  const back = control("back", "\uED3C", tr("Back 10 seconds"), () => act("skip", -10)), forward = control("forward", "\uED3D", tr("Forward 10 seconds"), () => act("skip", 10));
   const times = el("div", { className: "times" }, now, end), loud = el("div", { className: "volume" }, el("span", { className: "icon", ariaHidden: "true", textContent: "\uE993" }), volume);
-  const node = el("section", { className: "media" }, el("div", { className: "what" }, image, el("div", { className: "words" }, name, by), icon("\uE8A7", "Go to this tab", () => send("go_to_tab", { id }))),
+  const node = el("section", { className: "media" }, el("div", { className: "what" }, image, el("div", { className: "words" }, name, by), icon("\uE8A7", tr("Go to this tab"), () => send("go_to_tab", { id }))),
     seek, times, el("div", { className: "controls" }, float, back, toggle, forward, mute), loud, note);
   return { node, show({ tab, icon: shown, muted, media }) {
     image.replaceChildren(pictureOf(shown));
@@ -262,9 +266,9 @@ function makeMedia(id) {
     for (const part of [seek, times, back, forward]) part.hidden = !media?.length;
     float.hidden = !media?.picture;
     note.hidden = !!media;
-    mute.textContent = muted ? "\uE74F" : "\uE767"; mute.ariaLabel = mute.title = muted ? "Unmute tab" : "Mute tab";
+    mute.textContent = muted ? "\uE74F" : "\uE767"; mute.ariaLabel = mute.title = muted ? tr("Unmute tab") : tr("Mute tab");
     if (!media) return;
-    toggle.textContent = media.paused ? "\uE768" : "\uE769"; toggle.ariaLabel = toggle.title = media.paused ? "Play" : "Pause";
+    toggle.textContent = media.paused ? "\uE768" : "\uE769"; toggle.ariaLabel = toggle.title = media.paused ? tr("Play") : tr("Pause");
     seek.max = media.length;
     if (document.activeElement !== seek) seek.value = media.at;
     if (document.activeElement !== volume) volume.value = Math.round(media.volume * 100);
@@ -285,8 +289,8 @@ function setLook(change) {
 }
 const PLAIN = { color: null, light: {}, dark: {}, corners: 9, font: "system" };
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
-const PART_NAMES = { strip: "Row of tabs", bar: "Toolbar and panels", field: "Address box and fields", page: "Dust's own pages", text: "Text", accent: "Buttons and highlights", line: "Thin lines", mote: "Dust in the air" };
-const BUTTON_NAMES = { extensions: "Extensions", private: "Private window", history: "History", bookmarks: "Bookmarks", copy_link: "Copy link", devtools: "Developer tools", media: "Music and video", downloads: "Downloads", find: "Find in page", print: "Print", focus: "Focus mode", customize: "Customize", profile: "Profile" };
+const PART_NAMES = { strip: tr("Row of tabs"), bar: tr("Toolbar and panels"), field: tr("Address box and fields"), page: tr("Dust's own pages"), text: tr("Text"), accent: tr("Buttons and highlights"), line: tr("Thin lines"), mote: tr("Dust in the air") };
+const BUTTON_NAMES = { extensions: tr("Extensions"), private: tr("Private window"), history: tr("History"), bookmarks: tr("Bookmarks"), copy_link: tr("Copy link"), devtools: tr("Developer tools"), media: tr("Music and video"), downloads: tr("Downloads"), find: tr("Find in page"), print: tr("Print"), focus: tr("Focus mode"), customize: tr("Customize"), profile: tr("Profile") };
 
 function customize() {
   const syncs = [];
@@ -304,23 +308,23 @@ function customize() {
   const swatch = (label, one, two, onclick) => { const b = button("", onclick, "swatch"); b.title = b.ariaLabel = label; b.style.setProperty("--one", one); b.style.setProperty("--two", two); return b; };
 
   const swatches = state.settings.swatches.map(([name, color]) => {
-    const b = swatch(name, color || "#1d6478", color ? `color-mix(in srgb, ${color} 25%, white)` : "#e7e4e0", () => setLook(l => { l.style.color = color || null; }));
+    const b = swatch(tr(name), color || "#1d6478", color ? `color-mix(in srgb, ${color} 25%, white)` : "#e7e4e0", () => setLook(l => { l.style.color = color || null; }));
     syncs.push(() => { b.ariaPressed = String((state.look.style.color ?? "") === color); });
     return b;
   });
-  const anyColor = follow(el("input", { type: "color", ariaLabel: "Any color", oninput: e => setLook(l => { l.style.color = e.target.value; }) }), n => { n.value = state.look.style.color ?? state.colors.accent; });
+  const anyColor = follow(el("input", { type: "color", ariaLabel: tr("Any color"), oninput: e => setLook(l => { l.style.color = e.target.value; }) }), n => { n.value = state.look.style.color ?? state.colors.accent; });
 
   const which = heading("");
-  syncs.push(() => { which.textContent = `Every part, ${state.dark ? "dark" : "light"} look`; });
+  syncs.push(() => { which.textContent = state.dark ? tr("Every part, dark look") : tr("Every part, light look"); });
   const parts = Object.entries(PART_NAMES).map(([part, label]) => {
     const input = follow(el("input", { type: "color", ariaLabel: label, oninput: e => setLook(l => { l.style[mode()][part] = e.target.value; }) }), n => { n.value = state.look.style[mode()][part] ?? state.colors[part === "text" ? "page-text" : part]; });
     input.dataset.part = part;
-    const undo = icon("\uE7A7", `${label}: back to normal`, () => setLook(l => { delete l.style[mode()][part]; }));
+    const undo = icon("\uE7A7", tr("{0~}: back to normal", label), () => setLook(l => { delete l.style[mode()][part]; }));
     syncs.push(() => { undo.disabled = !(part in state.look.style[mode()]); });
     return setting(label, undo, input);
   });
 
-  const font = follow(el("select", { ariaLabel: "Letters", onchange: e => { setLook(l => { l.style.font = e.target.value; }); e.target.blur(); } }, ...Object.entries(FONTS).map(([value, [name]]) => el("option", { value, textContent: name }))), n => { n.value = state.look.style.font; });
+  const font = follow(el("select", { ariaLabel: tr("Letters"), onchange: e => { setLook(l => { l.style.font = e.target.value; }); e.target.blur(); } }, ...Object.entries(FONTS).map(([value, [name]]) => el("option", { value, textContent: name }))), n => { n.value = state.look.style.font; });
 
   const list = el("div");
   let shownList = "";
@@ -331,10 +335,10 @@ function customize() {
     const focused = document.activeElement?.dataset?.key;
     const move = (name, by) => setLook(l => { const i = l.buttons.indexOf(name); l.buttons.splice(i + by, 0, ...l.buttons.splice(i, 1)); });
     list.replaceChildren(...[...on, ...state.settings.buttons.filter(b => !on.includes(b))].map((name, i) => {
-      const label = BUTTON_NAMES[name] ?? state.extensions.find(x => name === `ext:${x.id}`)?.name ?? "Extension", shown = on.includes(name);
+      const label = BUTTON_NAMES[name] ?? state.extensions.find(x => name === `ext:${x.id}`)?.name ?? tr("Extension"), shown = on.includes(name);
       const box = toggle(label, shown, e => setLook(l => { if (e.target.checked) l.buttons.push(name); else l.buttons = l.buttons.filter(b => b !== name); }));
       box.dataset.toggle = name; box.dataset.key = `${name} on`;
-      const left = icon("\uE70E", `Move ${label} to the left`, () => move(name, -1)), right = icon("\uE70D", `Move ${label} to the right`, () => move(name, 1));
+      const left = icon("\uE70E", tr("Move {0~} to the left", label), () => move(name, -1)), right = icon("\uE70D", tr("Move {0~} to the right", label), () => move(name, 1));
       left.dataset.key = `${name} left`; right.dataset.key = `${name} right`;
       left.disabled = i === 0; right.disabled = i === on.length - 1;
       return setting(label, ...(shown ? [left, right] : []), box);
@@ -345,19 +349,19 @@ function customize() {
   const file = el("input", { type: "file", accept: "image/*", hidden: true });
   file.onchange = async () => {
     try { send("set_background", { picture: await shrink(file.files[0]) }); }
-    catch { problem.textContent = "This picture couldn't be read. Try a JPG, PNG or WebP file."; }
+    catch { problem.textContent = tr("This picture couldn't be read. Try a JPG, PNG or WebP file."); }
     file.value = "";
   };
-  const problem = el("p"), noPicture = button("Remove picture", () => send("set_background", { picture: null }), "soft wide");
-  const dim = range("Darken the picture", 90, () => state.look.dim, v => setLook(l => { l.dim = v; }));
-  syncs.push(() => { noPicture.hidden = dim.hidden = !state.look.picture; });
+  const problem = el("p"), noPicture = button(tr("Remove picture"), () => send("set_background", { picture: null }), "soft wide");
+  const dim = range(tr("Darken the picture"), 90, () => state.look.dim, v => setLook(l => { l.dim = v; }));
+  syncs.push(() => { noPicture.hidden = !state.look.picture; });
 
-  const name = el("input", { id: "theme-name", className: "box", placeholder: "Name of your theme", ariaLabel: "Name of your theme", maxLength: 40 });
-  const save = button("Save this theme", () => {
-    const title = name.value.trim() || `My theme ${state.look.saved.length + 1}`;
+  const name = el("input", { id: "theme-name", className: "box", placeholder: tr("Name of your theme"), ariaLabel: tr("Name of your theme"), maxLength: 40 });
+  const save = button(tr("Save"), () => {
+    const title = name.value.trim() || tr("My theme {0}", state.look.saved.length + 1);
     setLook(l => { l.saved = [...l.saved.filter(s => s.name !== title), { name: title, style: l.style }]; });
     name.value = "";
-  }, "primary wide");
+  }, "primary");
   save.id = "save-theme";
   const saved = el("div");
   let shownSaved = "";
@@ -370,28 +374,68 @@ function customize() {
       use.dataset.theme = s.name;
       const dot = el("span", { className: "person" });
       dot.style.setProperty("--c", s.style[mode()].strip ?? s.style.color ?? "#1d6478");
-      use.append(dot, el("span", { className: "words", textContent: s.name + (same(s.style, state.look.style) ? " (in use)" : "") }));
-      return el("div", { className: "row" }, use, icon("\uE711", `Delete ${s.name}`, () => setLook(l => { l.saved = l.saved.filter(x => x.name !== s.name); }), "quiet"));
+      use.append(dot, el("span", { className: "words", textContent: same(s.style, state.look.style) ? tr("{0} (in use)", s.name) : s.name }));
+      return el("div", { className: "row" }, use, icon("\uE711", tr("Delete {0}", s.name), () => setLook(l => { l.saved = l.saved.filter(x => x.name !== s.name); }), "quiet"));
     }));
   });
 
+  // The backgrounds: what Dust paints, the person's own picture, and none.
+  const sceneTile = (name, label, picture, onclick) => {
+    const b = button("", onclick, "scene");
+    b.dataset.scene = name;
+    b.title = label;
+    if (picture) b.append(el("img", { src: picture, alt: "" }));
+    b.append(el("span", { textContent: label }));
+    return b;
+  };
+  const scenes = el("div", { className: "scenes" }), own = sceneTile("", tr("Your picture"), "data:,", () => setLook(l => { l.scene = ""; }));
+  const chosen = () => state.look.scene || (state.look.picture ? "" : "plain");
+  let filled = false;
+  const fill = () => {
+    if (filled) return;
+    filled = true;
+    const pictures = samplesOf();
+    scenes.append(sceneTile("plain", tr("Only dust"), null, () => setLook(l => { l.scene = "plain"; })), ...Object.entries(SCENES).map(([name, [label]], i) => sceneTile(name, label, pictures[i], () => setLook(l => { l.scene = name; }))), own);
+  };
+  syncs.push(() => {
+    own.hidden = !state.look.picture;
+    if (state.look.picture && !state.private && filled) { if (ownPicture) own.querySelector("img").src = ownPicture; else send("background"); }
+    for (const b of scenes.children) b.ariaPressed = String(b.dataset.scene === chosen());
+  });
+  const motes = lookFlip(tr("Dust in the air"), "motes");
+  syncs.push(() => { dim.hidden = chosen() === "plain"; motes.hidden = chosen() !== "plain"; });
+
+  const every = el("details", { className: "every" }, el("summary", { textContent: tr("Color every part yourself") }), which, ...parts, el("p", { textContent: tr("Text that would be hard to read gets a clearer color.") }));
+  const tabs = {
+    colors: [tr("Colors"), [segments(tr("Light or dark"), [["Light", tr("Light")], ["Dark", tr("Dark")], ["System", tr("Windows")]], () => state.settings.theme, theme => send("set_theme", { theme })),
+      heading(tr("Color")), el("div", { className: "swatches" }, ...swatches), setting(tr("Any color you like"), anyColor), every,
+      heading(tr("Shape and letters")), range(tr("Round corners"), 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting(tr("Letters"), font),
+      heading(tr("My themes")), saved, el("div", { className: "keep" }, name, save), button(tr("Back to Dust's own look"), () => setLook(l => { l.style = structuredClone(PLAIN); }), "soft wide")]],
+    background: [tr("Background"), [scenes, button(tr("Choose your own picture"), () => file.click(), "soft wide"), file, problem, noPicture, dim, motes]],
+    toolbar: [tr("Toolbar"), [segments(tr("Space"), [["compact", tr("Compact")], ["normal", tr("Normal")], ["roomy", tr("Roomy")]], () => state.look.density, d => setLook(l => { l.density = d; })),
+      lookFlip(tr("Bookmarks bar"), "bookmarks_bar"), lookFlip(tr("Address on the left"), "address_left"), heading(tr("Buttons")), list]],
+    home: [tr("Homepage"), [lookFlip(tr("Clock and date"), "clock"), lookFlip(tr("Bookmarks"), "home_bookmarks"), flip(tr("Frequently visited sites"), () => state.settings.frequent, on => send("set_frequent", { on }))]],
+  };
+  const sheets = Object.entries(tabs).map(([id, [title, nodes]]) => { const node = el("div", { className: "sheet-part", role: "tabpanel", ariaLabel: title }, ...nodes); node.dataset.sheet = id; return node; });
+  const bar = el("div", { className: "part-tabs", role: "tablist" }, ...Object.entries(tabs).map(([id, [title]]) => { const b = button(title, () => turnTo(id)); b.role = "tab"; b.dataset.tab = id; return b; }));
+  bar.onkeydown = e => {
+    const by = { ArrowRight: WAY, ArrowLeft: -WAY }[e.key];
+    if (!by) return;
+    const all = [...bar.children], next = all[(all.indexOf(document.activeElement) + by + all.length) % all.length];
+    next.click();
+    next.focus();
+  };
+  const turnTo = id => {
+    customTab = id;
+    for (const b of bar.children) { b.ariaSelected = String(b.dataset.tab === id); b.tabIndex = b.dataset.tab === id ? 0 : -1; }
+    for (const sheet of sheets) sheet.hidden = sheet.dataset.sheet !== id;
+    if (id === "background") { fill(); syncPanel(); }
+  };
   syncPanel = () => syncs.forEach(sync => sync());
-  return [
-    ...(state.private ? [el("p", { textContent: "Private windows keep their own colors. Your choices show in normal windows." })] : []),
-    el("div", { className: "preview", ariaHidden: "true" }, el("div", { className: "p-strip" }, el("i"), el("i")), el("div", { className: "p-bar" }, el("i"), el("b")), el("div", { className: "p-page" }, "Aa", el("small", { textContent: "How it looks" }))),
-    segments("Light or dark", [["Light", "Light"], ["Dark", "Dark"], ["System", "Device"]], () => state.settings.theme, theme => send("set_theme", { theme })),
-    heading("Color"), el("div", { className: "swatches" }, ...swatches), setting("Any color you like", anyColor),
-    button("Surprise me", () => setLook(l => { const [r, g, b] = crypto.getRandomValues(new Uint8Array(3)); l.style = { ...l.style, color: `#${[r, g, b].map(v => v.toString(16).padStart(2, "0")).join("")}`, light: {}, dark: {} }; }), "soft wide"),
-    which, ...parts, el("p", { textContent: "Where your text color would be hard to read, Dust uses a clearer one." }),
-    heading("Shape and letters"), range("Round corners", 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting("Letters", font),
-    segments("Space", [["compact", "Compact"], ["normal", "Normal"], ["roomy", "Roomy"]], () => state.look.density, d => setLook(l => { l.density = d; })),
-    heading("My themes"), saved, name, save, button("Back to Dust's own look", () => setLook(l => { l.style = structuredClone(PLAIN); }), "soft wide"),
-    heading("Toolbar"), el("p", { textContent: "Drag a button in the toolbar to move it, or right-click it to unpin it." }), lookFlip("Bookmarks bar", "bookmarks_bar"), lookFlip("Address on the left", "address_left"), list,
-    heading("Homepage"), button("Choose your own picture", () => file.click(), "soft wide"), file, problem, noPicture, dim,
-    lookFlip("Clock and date", "clock"), lookFlip("Dust in the air", "motes"), lookFlip("Bookmarks", "home_bookmarks"),
-    flip("Frequently visited sites", () => state.settings.frequent, on => send("set_frequent", { on })),
-  ];
+  turnTo(customTab);
+  return [...(state.private ? [el("p", { textContent: tr("Private windows keep their own colors. Your choices show in normal windows.") })] : []), bar, ...sheets];
 }
+let customTab = "colors";
 /** A picture small enough to keep, and big enough for any screen. */
 async function shrink(file) {
   const picture = await createImageBitmap(file), scale = Math.min(1, 2560 / Math.max(picture.width, picture.height));
@@ -411,11 +455,11 @@ const fileNodes = new Map();
 let fileQuery = "", shownFiles = "";
 views.downloads = () => {
   fileQuery = shownFiles = ""; fileNodes.clear();
-  const search = el("input", { id: "file-search", className: "box", placeholder: "Search downloads", ariaLabel: "Search downloads", spellcheck: false });
+  const search = el("input", { id: "file-search", className: "box", placeholder: tr("Search downloads"), ariaLabel: tr("Search downloads"), spellcheck: false });
   search.oninput = () => { fileQuery = search.value; shownFiles = ""; showFiles(); };
-  const sheet = page("Downloads", search, el("div", { id: "files" }));
+  const sheet = page(tr("Downloads"), search, el("div", { id: "files" }));
   sheet.classList.add("wider");
-  sheet.querySelector(".head").lastChild.before(button("Open folder", () => send("downloads_folder")), button("Clear list", () => send("downloads_clear")));
+  sheet.querySelector(".head").lastChild.before(button(tr("Open folder"), () => send("downloads_folder")), button(tr("Clear list"), () => send("downloads_clear")));
   return sheet;
 };
 const allFiles = () => [...state.downloads, ...state.log].sort((a, b) => b.active - a.active || b.at - a.at);
@@ -436,12 +480,12 @@ function showFiles() {
   if (order !== shownFiles || !list.childElementCount) {
     shownFiles = order;
     list.replaceChildren(...byDay(files, f => fileNodes.get(f.id).node));
-    if (!files.length) list.append(el("div", { className: "empty" }, el("span", { className: "icon", textContent: words.length ? "\uE721" : "\uE896" }), el("b", { textContent: words.length ? "Nothing matches" : "No downloads yet" }),
-      el("p", { textContent: words.length ? "Try another part of the file's name, or the site it came from." : state.private ? "Files you download in this private window are listed here until you close it. The files themselves stay." : "Files you download are listed here, with buttons to open them or find them again." })));
+    if (!files.length) list.append(el("div", { className: "empty" }, el("span", { className: "icon", textContent: words.length ? "\uE721" : "\uE896" }), el("b", { textContent: words.length ? tr("Nothing matches") : tr("No downloads yet") }),
+      el("p", { textContent: words.length ? tr("Try another part of the file's name, or the site it came from.") : state.private ? tr("Files you download in this private window are listed here until you close it. The files themselves stay.") : tr("Files you download are listed here, with buttons to open them or find them again.") })));
   }
 }
 function makeFile(id) {
-  const type = el("span", { className: "type icon", ariaHidden: "true" }), name = el("div", { className: "name" }), about = el("div", { className: "about" }), bar = el("progress"), does = el("div", { className: "does" });
+  const type = el("span", { className: "type icon", ariaHidden: "true" }), name = el("div", { className: "name", dir: "auto" }), about = el("div", { className: "about" }), bar = el("progress"), does = el("div", { className: "does" });
   const node = el("section", { className: "file" }, type, el("div", {}, name, about, bar), does);
   let shown = "";
   return { node, show(f) {
@@ -449,24 +493,25 @@ function makeFile(id) {
     type.textContent = glyph; node.dataset.color = color;
     name.textContent = f.name; name.title = f.name;
     const left = f.speed > 0 && f.total > 0 ? (f.total - f.received) / f.speed : 0;
-    const time = new Date(f.at * 1000).toLocaleTimeString([], { timeStyle: "short" });
-    about.textContent = f.missing ? "Moved or deleted" : [f.status, f.active && !f.paused && f.speed > 0 ? `${(f.speed / 1e6).toFixed(1)} MB/s` : "",
-      f.active && !f.paused && left ? left < 60 ? `${Math.ceil(left)} seconds left` : left < 3600 ? `${Math.ceil(left / 60)} minutes left` : `${(left / 3600).toFixed(1)} hours left` : "", f.active ? "" : time].filter(Boolean).join(" · ");
+    const time = new Date(f.at * 1000).toLocaleTimeString(LOCALE, { timeStyle: "short" });
+    about.textContent = f.missing ? tr("Moved or deleted") : [f.status, f.active && !f.paused && f.speed > 0 ? tr("{0} MB/s", (f.speed / 1e6).toFixed(1)) : "",
+      f.active && !f.paused && left ? left < 60 ? tr("{0} seconds left", Math.ceil(left)) : left < 3600 ? tr("{0} minutes left", Math.ceil(left / 60)) : tr("{0} hours left", (left / 3600).toFixed(1)) : "", f.active ? "" : time].filter(Boolean).join(" · ");
     bar.hidden = !f.active;
     if (f.total > 0) { bar.max = f.total; bar.value = f.received; } else bar.removeAttribute("value");
     node.classList.toggle("gone", f.missing);
-    node.classList.toggle("bad", !f.active && !f.done && f.status !== "Canceled");
+    node.classList.toggle("bad", !f.active && !f.done && f.status !== tr("Canceled"));
     const key = [f.active, f.paused, f.done, f.review, f.missing].join();
     if (key === shown) return;
     shown = key;
     const say = cmd => () => send(cmd, { id });
     does.replaceChildren(...[
-      f.review && button("Review", say("download_review")),
-      f.active && !f.review && icon(f.paused ? "\uE768" : "\uE769", f.paused ? "Continue" : "Pause", say("download_pause")),
-      f.active && button("Cancel", say("download_cancel")),
-      f.done && !f.missing && button("Open", say("download_open")),
-      f.done && !f.missing && icon("\uE838", "Show in folder", say("download_show")),
-      !f.active && icon("\uE711", "Remove from this list. The file stays.", say("download_remove")),
+      f.review && button(tr("Keep"), () => send("download_keep", { id, keep: true }), "primary"),
+      f.review && button(tr("Discard"), () => send("download_keep", { id, keep: false })),
+      f.active && !f.review && icon(f.paused ? "\uE768" : "\uE769", f.paused ? tr("Continue") : tr("Pause"), say("download_pause")),
+      f.active && !f.review && button(tr("Cancel"), say("download_cancel")),
+      f.done && !f.missing && button(tr("Open"), say("download_open")),
+      f.done && !f.missing && icon("\uE838", tr("Show in folder"), say("download_show")),
+      !f.active && icon("\uE711", tr("Remove from this list. The file stays."), say("download_remove")),
     ].filter(Boolean));
   } };
 }
@@ -474,38 +519,71 @@ function makeFile(id) {
 // Extensions
 
 views.extensions = () => {
-  const add = [button("Open Chrome's store", () => send("open_store"), "primary"), button("Add from file", () => send("extension_add", { folder: false })), button("Add from folder", () => send("extension_add", { folder: true }))];
+  const add = [button(tr("Open Chrome's store"), () => send("open_store"), "primary"), button(tr("Add from file"), () => send("extension_add", { folder: false })), button(tr("Add from folder"), () => send("extension_add", { folder: true }))];
   const cards = state.extensions.map(x => {
     const say = (cmd, more = {}) => () => send(cmd, { id: x.id, ...more });
-    const actions = el("div", { className: "actions" }, ...[x.on && x.popup && button("Open", say("extension_open", { page: "popup" })), x.on && x.options && button("Options", say("extension_open", { page: "options" })), x.store && button(state.updating === x.id ? "Checking…" : "Update", say("extension_update")), button("Remove", say("extension_remove"))].filter(Boolean));
-    return el("section", { className: "card item" }, el("div", {}, el("h2", { textContent: x.name }), el("p", { textContent: [`Version ${x.version}`, x.about].filter(Boolean).join(". ") })),
-      toggle(`${x.name} is on`, x.on, e => send("extension_on", { id: x.id, on: e.target.checked })), ...(x.powers.length ? [el("ul", {}, ...x.powers.map(p => el("li", { textContent: p })))] : []), actions);
+    const actions = el("div", { className: "actions" }, ...[x.on && x.popup && button(tr("Open"), say("extension_open", { page: "popup" })), x.on && x.options && button(tr("Options"), say("extension_open", { page: "options" })), x.store && button(state.updating === x.id ? tr("Checking…") : tr("Update"), say("extension_update")), button(tr("Remove"), say("extension_remove"))].filter(Boolean));
+    return el("section", { className: "card item" }, el("div", {}, el("h2", { textContent: x.name }), el("p", { textContent: [tr("Version {0}", x.version), x.about].filter(Boolean).join(". ") })),
+      toggle(tr("{0} is on", x.name), x.on, e => send("extension_on", { id: x.id, on: e.target.checked })), ...(x.powers.length ? [el("ul", {}, ...x.powers.map(p => el("li", { textContent: p })))] : []), actions);
   });
-  const none = el("div", { className: "empty" }, el("span", { className: "icon", textContent: "\uEA86" }), el("b", { textContent: "No extensions yet" }), el("p", { textContent: "Extensions add things to Dust, such as blocking ads or checking your spelling." }));
-  return page("Extensions", el("p", { textContent: "Open Chrome's store, choose an extension and press Add to Dust. Dust checks the maker's signature and tells you what the extension can do before it is added. Some need Chrome itself and won't fully work. They never run in private windows." }),
+  const none = el("div", { className: "empty" }, el("span", { className: "icon", textContent: "\uEA86" }), el("b", { textContent: tr("No extensions yet") }), el("p", { textContent: tr("Extensions add things to Dust, such as blocking ads or checking your spelling.") }));
+  return page(tr("Extensions"), el("p", { textContent: tr("Open Chrome's store, choose an extension and press Add to Dust. Dust checks the maker's signature and tells you what the extension can do before it is added. Some need Chrome itself and won't fully work. They never run in private windows.") }),
     el("div", { className: "actions" }, ...add), el("div", { className: "sheet-gap" }), ...(cards.length ? cards : [none]));
 };
 
 // Profiles
 
 const dots = (now, choose) => {
-  const all = COLORS.map(c => { const b = button("", () => { all.forEach(x => { x.ariaPressed = String(x === b); }); choose(c); }); b.dataset.color = c; b.title = b.ariaLabel = `Color ${c}`; b.ariaPressed = String(c === now); return b; });
+  const all = COLORS.map(c => { const b = button("", () => { all.forEach(x => { x.ariaPressed = String(x === b); }); choose(c); }); b.dataset.color = c; b.title = b.ariaLabel = tr("Color {0~}", c); b.ariaPressed = String(c === now); return b; });
   return el("div", { className: "dots" }, ...all);
 };
+// Which card is being changed. "new" is the last one.
+let editingPerson = "";
+const editPerson = id => { editingPerson = id; $("view").replaceChildren(views.profiles()); (document.querySelector(".people .editing input") ?? document.querySelector(`.people [data-person="${CSS.escape(lastPerson)}"] .pencil`))?.focus(); lastPerson = id; };
+let lastPerson = "";
+const newPerson = () => { if (editingPerson !== "new") editPerson("new"); };
 views.profiles = () => {
   const cards = state.profiles.map(p => {
-    const mine = p.id === state.profile.id, name = el("input", { className: "box", value: p.name, ariaLabel: "Name of the profile", maxLength: 40 });
-    const edit = color => send("profile_edit", { id: p.id, name: name.value, color });
-    name.onchange = () => edit(p.color);
-    const actions = el("div", { className: "actions" }, ...(mine ? [el("span", { textContent: "You are here" })] : [button("Open", () => send("profile_open", { id: p.id }), "primary")]), ...(mine || p.id === "first" ? [] : [button("Delete", () => send("profile_delete", { id: p.id }))]));
-    return el("section", { className: "card" }, person(p), name, dots(p.color, edit), choice("radio", "start", "Open Dust with this one", p.id === state.start, () => send("profile_start", { id: p.id })), actions);
+    const mine = p.id === state.profile.id, starts = p.id === state.start;
+    if (editingPerson !== p.id) {
+      const open = button("", () => { if (!mine) send("profile_open", { id: p.id }); }, "open");
+      open.append(person(p), el("b", { textContent: p.name }), el("small", { textContent: [mine && tr("You are here"), starts && tr("Opens with Dust")].filter(Boolean).join(" \u00b7 ") || tr("Open") }));
+      open.title = mine ? "" : tr("Open {0} in its own window", p.name);
+      const pencil = icon("\uE70F", tr("Edit {0}", p.name), () => editPerson(p.id));
+      pencil.classList.add("pencil");
+      const node = el("section", { className: `card who${mine ? " mine" : ""}` }, open, pencil);
+      node.dataset.person = p.id;
+      node.dataset.color = p.color;
+      return node;
+    }
+    const name = el("input", { className: "box", value: p.name, ariaLabel: tr("Name of the profile"), maxLength: 40 });
+    let color = p.color;
+    const face = person(p), done = () => { if (name.value.trim() && (name.value !== p.name || color !== p.color)) send("profile_edit", { id: p.id, name: name.value, color }); lastPerson = p.id; editPerson(""); };
+    name.onkeydown = e => { if (e.key === "Enter") done(); if (e.key === "Escape") { e.stopPropagation(); lastPerson = p.id; editPerson(""); } };
+    name.oninput = () => { face.textContent = [...name.value.trim()][0]?.toUpperCase() ?? "?"; };
+    const node = el("section", { className: "card editing" }, face, name, dots(p.color, c => { color = c; face.dataset.color = c; }),
+      setting(tr("Open Dust with this one"), toggle(tr("Open Dust with this one"), starts, e => { if (e.target.checked) send("profile_start", { id: p.id }); else e.target.checked = true; })),
+      el("div", { className: "more" }, button(tr("Put on the desktop"), () => send("profile_shortcut", { id: p.id })), ...(mine ? [button(tr("Its colors and look"), () => openPanel("customize")), button(tr("Its keyboard shortcuts"), () => send("shortcut", { name: "help" }))] : []),
+        ...(mine || p.id === "first" ? [] : [button(tr("Delete"), () => send("profile_delete", { id: p.id }), "danger")])),
+      button(tr("Save"), done, "primary"));
+    node.dataset.person = p.id;
+    return node;
   });
-  let color = COLORS[1 + state.profiles.length % 7];
-  const name = el("input", { id: "profile-name", className: "box", placeholder: "Name, such as Work", ariaLabel: "Name of the new profile", maxLength: 40 });
-  const create = () => send("profile_add", { name: name.value, color, open: true });
-  name.onkeydown = e => { if (e.key === "Enter") create(); };
-  const sheet = page("Profiles", el("p", { textContent: "Each profile has its own bookmarks, history, passwords, extensions and look, and opens in its own window. Profiles stay on this computer: Dust has no online account, so nothing is sent anywhere or shared between your devices." }),
-    el("div", { className: "people" }, ...cards, el("section", { className: "card" }, el("span", { className: "person soft icon", textContent: "\uE710" }), name, dots(color, c => { color = c; }), button("Create and open", create, "primary"))));
+  let last;
+  if (editingPerson === "new") {
+    let color = COLORS[1 + state.profiles.length % 7];
+    const name = el("input", { id: "profile-name", className: "box", placeholder: tr("Name, such as Work"), ariaLabel: tr("Name of the new profile"), maxLength: 40 }), face = person({ name: "+", color });
+    const create = () => { editingPerson = ""; send("profile_add", { name: name.value, color, open: true }); editPerson(""); };
+    name.onkeydown = e => { if (e.key === "Enter") create(); if (e.key === "Escape") { e.stopPropagation(); editPerson(""); } };
+    name.oninput = () => { face.textContent = [...name.value.trim()][0]?.toUpperCase() ?? "+"; };
+    last = el("section", { className: "card editing" }, face, name, dots(color, c => { color = c; face.dataset.color = c; }), el("div", { className: "actions" }, button(tr("Cancel"), () => editPerson("")), button(tr("Create and open"), create, "primary")));
+  } else {
+    const add = button("", newPerson, "open");
+    add.id = "add-person";
+    add.append(el("span", { className: "person soft icon", textContent: "\uE710" }), el("b", { textContent: tr("New profile") }), el("small", { textContent: tr("For work, school or family") }));
+    last = el("section", { className: "card who add" }, add);
+  }
+  const sheet = page(tr("Profiles"), el("p", { className: "lead", textContent: tr("Each has its own bookmarks, passwords, look and shortcuts, and stays on this computer.") }), el("div", { className: "people" }, ...cards, last));
   sheet.classList.add("wider");
   return sheet;
 };

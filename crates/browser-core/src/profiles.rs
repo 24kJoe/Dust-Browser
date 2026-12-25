@@ -1,11 +1,37 @@
 //! Several people, or several sides of one person, each with their own bookmarks, history, passwords and look.
 //! The first profile lives where Dust always kept its data; every other one has a folder in "Profiles".
 
+use crate::words;
 use crate::{groups::GROUP_COLORS, json_file, look::short};
 use serde::{Deserialize, Serialize};
 use std::{collections::hash_map::RandomState, fs, hash::BuildHasher, io, path::{Path, PathBuf}};
 
 pub const FIRST: &str = "first";
+/// Not on the list: a profile that starts empty every time, and is deleted when it closes.
+pub const GUEST: &str = "guest";
+const GUEST_FOLDER: &str = ".dust-guest";
+
+pub fn guest_folder(root: &Path) -> PathBuf {
+    root.join(GUEST_FOLDER)
+}
+
+/// Deletes everything a guest left. The engine may need a moment to let go of its files.
+pub fn forget_guest(root: &Path, attempts: u32) -> io::Result<()> {
+    let folder = guest_folder(root);
+    let mut attempt = 1;
+    loop {
+        match fs::remove_dir_all(&folder) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => {
+                if attempt >= attempts {
+                    return Err(e);
+                }
+                attempt += 1;
+                std::thread::sleep(std::time::Duration::from_millis(100));
+            }
+            _ => return Ok(()),
+        }
+    }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Person {
@@ -33,7 +59,7 @@ fn color(name: &str) -> String {
 impl Profiles {
     pub fn load(root: &Path) -> io::Result<Self> {
         let mut p: Self = json_file::load(&root.join("profiles.json"))?;
-        p.list.retain(|x| is_id(&x.id));
+        p.list.retain(|x| is_id(&x.id) && x.id != GUEST);
         if p.get(FIRST).is_none() {
             p.list.insert(0, Person { id: FIRST.into(), name: "Me".into(), color: "teal".into() });
         }
@@ -62,7 +88,7 @@ impl Profiles {
                 break id;
             }
         };
-        let name = Some(short(name, 40)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Profile {}", self.list.len() + 1));
+        let name = Some(short(name, 40)).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::say!("Profile {0}", self.list.len() + 1));
         self.list.push(Person { id: id.clone(), name, color: color(wanted) });
         id
     }
@@ -75,6 +101,12 @@ impl Profiles {
             }
             p.color = color(wanted);
         }
+    }
+
+    /// The first profile is called "Me" in the chosen language, until the person gives it a name.
+    pub fn named_in_this_language(&self) -> Option<String> {
+        let (name, me) = (&self.get(FIRST)?.name, words::tr("Me"));
+        (words::means("Me", name) && *name != me).then_some(me)
     }
 
     pub fn folder(&self, root: &Path, id: &str) -> Option<PathBuf> {

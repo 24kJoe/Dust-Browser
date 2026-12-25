@@ -69,6 +69,7 @@ impl App {
             }
         };
         self.look.picture = picture.is_some();
+        self.look.scene.clear();
         self.save_look();
         let message = json!({ "type": "background", "picture": picture });
         self.windows.iter().filter(|w| !w.private).for_each(|w| w.send(&message));
@@ -93,7 +94,7 @@ impl App {
     pub(super) fn favorite_menu(&mut self, window: WindowId, url: String, x: i32, y: i32) {
         let Some(title) = self.favorites.search("").into_iter().find(|p| p.url == url).map(|p| p.title.clone()) else { return };
         let groups = json!([[line(1, "globe", "Open"), line(2, "openLinkInNewWindow", "Open in new tab"), line(4, "copyLinkLocation", "Copy link")], [line(3, "remove", "Remove")]]);
-        self.open_popup(window, Anchor { x, y, side: Side::Left }, Kind::Bookmark(url), json!({ "type": "form", "label": "Name of the bookmark", "name": title, "groups": groups }));
+        self.open_popup(window, Anchor { x, y, side: Side::Start }, Kind::Bookmark(url), json!({ "type": "form", "label": tr("Name of the bookmark"), "name": title, "groups": groups }));
     }
 
     pub(super) fn favorite_menu_chosen(&mut self, window: WindowId, url: String, id: usize) {
@@ -178,7 +179,7 @@ impl App {
         let Some(w) = self.window(window) else { return };
         let Some((_, g)) = w.groups.iter().find(|(id, _)| *id == group) else { return };
         let fold = if g.folded { line(5, "unfold", "Show its tabs") } else { line(5, "fold", "Fold into its name") };
-        let content = json!({ "type": "form", "label": "Name of the group", "name": g.name, "color": g.color, "palette": GROUP_COLORS,
+        let content = json!({ "type": "form", "label": tr("Name of the group"), "name": g.name, "color": g.color, "palette": GROUP_COLORS,
             "groups": [[line(1, "add", "New tab in this group"), fold], [line(2, "ungroup", "Ungroup"), line(3, "close", "Close group")]] });
         self.open_popup(window, anchor, Kind::Group(group), content);
     }
@@ -323,7 +324,7 @@ impl App {
     // The whole profile
 
     pub(super) fn keeps(&self, private: bool) -> engine::Keeps {
-        engine::Keeps { passwords: !private && self.settings.save_passwords(), autofill: !private && self.settings.autofill() }
+        engine::Keeps { autofill: !private && self.settings.autofill() }
     }
 
     pub(super) fn apply_keeps(&mut self) {
@@ -383,7 +384,7 @@ impl App {
             (Cleared::Autofill, true) => "Saved form entries deleted.",
             (_, false) => "They couldn't be deleted. Try again.",
         };
-        self.windows.iter_mut().for_each(|w| w.notice = notice.into());
+        self.windows.iter_mut().for_each(|w| w.notice = tr(notice));
     }
 
     // Extensions
@@ -405,8 +406,8 @@ impl App {
     fn offer_extension(&mut self, window: WindowId, found: Candidate) {
         let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return extensions::throw_away(&self.data_dir, &found.folder) };
         let m = &found.manifest;
-        let powers = if m.powers.is_empty() { "It asks for no special access.".to_owned() } else { format!("It will be able to:\n{}", m.powers.iter().map(|p| format!("\u{2022} {p}")).collect::<Vec<_>>().join("\n")) };
-        let question = format!("Add \"{}\"?\n\n{powers}\n\nOnly add extensions from people you trust.", m.name);
+        let powers = if m.powers.is_empty() { tr("It asks for no special access.") } else { format!("{}\n{}", tr("It will be able to:"), m.powers.iter().map(|p| format!("\u{2022} {}", power(p))).collect::<Vec<_>>().join("\n")) };
+        let question = format!("{}\n\n{powers}\n\n{}", say!("Add \"{0}\"?", m.name), tr("Only add extensions from people you trust."));
         if !self.ask(hwnd, &question, "Add extension") {
             return extensions::throw_away(&self.data_dir, &found.folder);
         }
@@ -432,14 +433,14 @@ impl App {
                 if let Some(at) = self.extensions.iter().position(|e| e.id == id) {
                     extensions::throw_away(&self.data_dir, &self.extensions.remove(at).folder);
                 }
-                self.notice(window, &format!("\"{}\" was added. Reload open pages to use it there.", m.name));
+                self.notice(window, &say!("\"{0}\" was added. Reload open pages to use it there.", m.name));
                 self.extensions.push(extensions::Extension { id, name: m.name, version: m.version, about: m.about, powers: m.powers, options: m.options, popup: m.popup, on: true, folder, store });
                 self.save_extensions();
                 self.send_extension_pictures();
             }
             Err(problem) => {
                 extensions::throw_away(&self.data_dir, &folder);
-                self.notice(window, &format!("\"{}\" couldn't be added. {problem}", m.name));
+                self.notice(window, &say!("\"{0}\" couldn't be added. {1~}", m.name, problem));
             }
         }
     }
@@ -469,7 +470,7 @@ impl App {
     pub(super) fn remove_extension(&mut self, window: WindowId, id: String) {
         let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
         let Some(name) = self.extensions.iter().find(|e| e.id == id).map(|e| e.name.clone()) else { return };
-        if self.ask(hwnd, &format!("Remove \"{name}\" and what it has saved?"), "Remove") {
+        if self.ask(hwnd, &say!("Remove \"{0}\" and what it has saved?", name), "Remove") {
             self.on_profile(Box::new(move |core| {
                 if engine::change_extension(core, id.clone(), None).is_err() {
                     post(Event::ExtensionRemoved { id, ok: false });
@@ -480,7 +481,7 @@ impl App {
 
     pub(super) fn extension_removed(&mut self, id: &str, ok: bool) {
         if !ok {
-            return self.windows.iter_mut().for_each(|w| w.notice = "The extension couldn't be removed. Try again.".into());
+            return self.windows.iter_mut().for_each(|w| w.notice = tr("The extension couldn't be removed. Try again."));
         }
         if let Some(at) = self.extensions.iter().position(|e| e.id == id) {
             extensions::throw_away(&self.data_dir, &self.extensions.remove(at).folder);
@@ -537,7 +538,7 @@ impl App {
             Err(problem) => self.notice(window, &problem),
             Ok(found) => {
                 if let Some(e) = self.extensions.iter().find(|e| e.id == id && e.version == found.manifest.version) {
-                    let text = format!("\"{}\" is already the newest version.", e.name);
+                    let text = say!("\"{0}\" is already the newest version.", e.name);
                     extensions::throw_away(&self.data_dir, &found.folder);
                     return self.notice(window, &text);
                 }
@@ -558,7 +559,7 @@ impl App {
         let list: Vec<String> = self.extensions.iter().map(|e| e.id.clone()).collect();
         let rows: Vec<_> = self.extensions.iter().enumerate().map(|(i, e)| {
             let picture = extensions::root_of(&self.data_dir, &e.folder).and_then(|r| extensions::picture(&r));
-            json!({ "id": 100 + i, "image": picture, "name": e.name, "reach": reach(&e.powers), "on": e.on, "switch": 3000 + i, "opens": e.on && (e.popup.is_some() || e.options.is_some()),
+            json!({ "id": 100 + i, "image": picture, "name": e.name, "reach": tr(reach(&e.powers)), "on": e.on, "switch": 3000 + i, "opens": e.on && (e.popup.is_some() || e.options.is_some()),
                 "pin": { "id": 1000 + i, "on": self.look.buttons.contains(&format!("ext:{}", e.id)) } })
         }).collect();
         self.open_popup(window, anchor, Kind::Extensions(list), json!({ "type": "extensions", "rows": rows, "all": 4000 }));
@@ -575,11 +576,11 @@ impl App {
     }
 
     /// Opens what the extension has to show.
-    fn press_extension(&mut self, window: WindowId, id: &str) {
+    pub(super) fn press_extension(&mut self, window: WindowId, id: &str) {
         let Some(e) = self.extensions.iter().find(|e| e.id == id) else { return };
         let page = if e.popup.is_some() { ExtensionPage::Popup } else { ExtensionPage::Options };
         if e.popup.is_none() && e.options.is_none() {
-            let text = format!("\"{}\" works by itself and has nothing to open.", e.name);
+            let text = say!("\"{0}\" works by itself and has nothing to open.", e.name);
             return self.notice(window, &text);
         }
         self.open_extension(window, id, page);
@@ -637,10 +638,10 @@ impl App {
         const LINES: [(&str, &str); 13] = [("extension", "Extensions"), ("private", "Private window"), ("history", "History"), ("favorites", "Bookmarks"), ("copyLinkLocation", "Copy link"), ("code", "Developer tools"),
             ("media", "Music and video"), ("downloads", "Downloads"), ("find", "Find in page"), ("print", "Print"), ("focus", "Focus mode"), ("paint", "Customize"), ("person", "Profile")];
         let pin = |id: usize, name: &str| json!({ "id": id, "on": self.look.buttons.iter().any(|b| b == name) });
-        let own: Vec<_> = BUTTONS.iter().zip(LINES).enumerate().map(|(i, (name, (icon, label)))| json!({ "id": 2000 + i, "icon": icon, "label": label, "pin": pin(2000 + i, name) })).collect();
+        let own: Vec<_> = BUTTONS.iter().zip(LINES).enumerate().map(|(i, (name, (icon, label)))| json!({ "id": 2000 + i, "icon": icon, "label": tr(label), "pin": pin(2000 + i, name) })).collect();
         let added: Vec<_> = self.extensions.iter().enumerate().map(|(i, e)| json!({ "id": 1000 + i, "icon": "extension", "label": e.name, "pin": pin(1000 + i, &format!("ext:{}", e.id)) })).collect();
         let groups: Vec<_> = [own, added].into_iter().filter(|g| !g.is_empty()).collect();
-        self.open_popup(window, anchor, Kind::Buttons, json!({ "type": "menu", "title": "Toolbar buttons", "groups": groups }));
+        self.open_popup(window, anchor, Kind::Buttons, json!({ "type": "menu", "title": tr("Toolbar buttons"), "groups": groups }));
     }
 
     /// Pins or unpins what was chosen in a list with pins, and keeps the list open.
@@ -648,7 +649,7 @@ impl App {
         let again = match self.popup.open().map(|o| &o.kind) {
             Some(Kind::Extensions(_)) => Self::extensions_menu,
             Some(Kind::Buttons) => Self::buttons_menu,
-            Some(Kind::Main) => Self::menu,
+            Some(Kind::Main(_)) => Self::menu,
             Some(Kind::Person) => Self::profile_menu,
             _ => return false,
         };
@@ -716,6 +717,7 @@ impl App {
             for t in &mut w.tabs {
                 if let Some(mut tools) = t.tools.take_if(|t| t.inner == hwnd) {
                     tools.release(false);
+                    t.page_width = None;
                     w.last_layout = None;
                 }
             }
@@ -769,7 +771,7 @@ impl App {
         }
     }
 
-    fn change_profiles<T>(&mut self, change: impl FnOnce(&mut Profiles) -> T) -> Option<T> {
+    pub(super) fn change_profiles<T>(&mut self, change: impl FnOnce(&mut Profiles) -> T) -> Option<T> {
         let changed = Profiles::change(&self.root, change);
         self.reload_profiles();
         match changed {
@@ -777,36 +779,6 @@ impl App {
             Err(e) => {
                 self.check(Err(e));
                 None
-            }
-        }
-    }
-
-    pub(super) fn profile_menu(&mut self, window: WindowId, anchor: Anchor) {
-        self.reload_profiles();
-        let me = self.profiles.get(&self.person);
-        let others: Vec<_> = self.profiles.list.iter().enumerate().filter(|(_, p)| p.id != self.person)
-            .map(|(i, p)| json!({ "id": 10 + i, "face": [p.name, p.color], "label": p.name })).collect();
-        let mut groups = vec![vec![line(1, "person", "Manage profiles"), line(2, "add", "Add a profile")], vec![line(3, "key", "Passwords and autofill"), with_pin(line(4, "paint", "Customize Dust"), "customize", &self.look.buttons), line(5, "pin", "Toolbar buttons")]];
-        if !others.is_empty() {
-            groups.insert(0, others);
-        }
-        self.open_popup(window, anchor, Kind::Person, json!({ "type": "menu", "head": me.map(|p| [&p.name, &p.color]), "head_pin": with_pin(json!({}), "profile", &self.look.buttons)["pin"], "groups": groups }));
-    }
-
-    pub(super) fn profile_menu_chosen(&mut self, window: WindowId, id: usize) {
-        match id {
-            1 | 2 => {
-                self.show(window, View::Profiles);
-                if id == 2 && let Some(w) = self.window(window) {
-                    w.focus_ui("profile-name");
-                }
-            }
-            3 => self.show(window, View::Settings),
-            4 => self.set_panel(window, Some(Panel::Customize)),
-            _ => {
-                if let Some(id) = id.checked_sub(10).and_then(|i| self.profiles.list.get(i)).map(|p| p.id.clone()) {
-                    self.open_profile(window, &id);
-                }
             }
         }
     }
@@ -828,18 +800,26 @@ impl App {
     /// Every profile runs as a Dust of its own, so nothing can pass from one to another.
     pub(super) fn open_profile(&mut self, window: WindowId, id: &str) {
         self.reload_profiles();
-        let started = self.profiles.get(id).is_some()
+        let started = (id == profiles::GUEST || self.profiles.get(id).is_some())
             && std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("--data-dir").arg(&self.root).arg("--profile").arg(id).spawn()).is_ok();
         if !started {
             self.notice(window, "The profile couldn't be opened.");
         }
     }
 
+    /// Puts an icon on the desktop that opens Dust with this profile.
+    pub(super) fn profile_shortcut(&mut self, window: WindowId, id: &str) {
+        self.reload_profiles();
+        let Some(name) = self.profiles.get(id).map(|p| p.name.clone()) else { return };
+        let made = window::desktop_link(&format!("Dust - {name}"), &format!("--data-dir \"{}\" --profile {id}", self.root.display()), window::in_background().then_some(&self.root));
+        self.notice(window, &if made { say!("\"{0}\" is on your desktop now.", format!("Dust - {name}")) } else { tr("The shortcut couldn't be made.") });
+    }
+
     pub(super) fn delete_profile(&mut self, window: WindowId, id: &str) {
         self.reload_profiles();
         let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
         let Some((name, folder)) = self.profiles.get(id).map(|p| p.name.clone()).zip(self.profiles.folder(&self.root, id)) else { return };
-        let question = format!("Delete the profile \"{name}\"?\n\nIts bookmarks, history, passwords and everything else in it will be gone for good. Files it downloaded stay.");
+        let question = format!("{}\n\n{}", say!("Delete the profile \"{0}\"?", name), tr("Its bookmarks, history, passwords and everything else in it will be gone for good. Files it downloaded stay."));
         if id == profiles::FIRST || !self.ask(hwnd, &question, "Delete profile") {
             return;
         }

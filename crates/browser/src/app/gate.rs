@@ -1,0 +1,167 @@
+//! What the guard and the person decide together: windows that pages open, visits nobody asked for, and programs that arrive.
+
+use super::*;
+use crate::{guard, lists};
+use browser_core::shield::{Press, Verdict, same_page};
+
+/// A program that waits until the person says whether they want it. The engine has not started to load it.
+pub struct Held {
+    pub id: usize,
+    pub tab: TabId,
+    pub window: WindowId,
+    pub name: String,
+    pub from: String,
+    request: Option<PlaceRequest>,
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        if let Some(request) = self.request.take() {
+            unsafe {
+                let _ = request.args.SetCancel(true);
+            }
+        }
+    }
+}
+
+impl Held {
+    pub fn describe(&self) -> serde_json::Value {
+        json!({ "id": self.id, "name": self.name, "status": say!("From {0}. Keep it only if you trust this site.", self.from), "active": true, "review": true, "done": false, "paused": false,
+                "from": self.from, "at": site::now(), "speed": 0, "missing": false, "received": 0, "total": -1 })
+    }
+}
+
+impl App {
+    // Advertisements and windows
+
+    pub(super) fn set_guard(&self) {
+        guard::set(self.settings.block_ads(), self.settings.ads_on().iter().cloned());
+    }
+
+    pub(super) fn prepare_shield(&mut self, anew: bool) {
+        if self.settings.block_ads() {
+            self.shield_busy = true;
+            lists::prepare(&self.root, dispatcher().0 as isize, anew);
+        }
+    }
+
+    pub(super) fn guard_changed(&mut self) {
+        self.set_guard();
+        let on = self.settings.block_ads();
+        self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.core.as_ref()).for_each(|core| guard::watch_requests(core, on));
+        if on && self.shield_at.is_none() && !self.shield_busy {
+            self.prepare_shield(false);
+        }
+    }
+
+    /// Lets the site that is showing load everything, or no longer.
+    pub(super) fn free_site(&mut self, tab: TabId) {
+        let Some(t) = self.find_tab(tab) else { return };
+        let Some((page, host)) = t.page().and_then(|u| Some((u.clone(), u.host_str()?.to_owned()))) else { return };
+        t.stale = true;
+        let free = guard::works_on(&page);
+        let saved = self.settings.set_ads_on(&host, free);
+        self.check(saved);
+        self.set_guard();
+    }
+
+    pub(super) fn window_wanted(&mut self, tab: TabId, opener: Opener, behind: bool) {
+        let id = self.id();
+        let allowed = self.popup_right(tab) == Some(true);
+        let Some(w) = self.window_of(tab) else { return };
+        let window = w.id;
+        let page = w.tabs.iter().find(|t| t.id == tab).and_then(|t| t.committed.clone());
+        let target = Url::parse(&engine::text(|v| unsafe { opener.args.Uri(v) })).ok();
+        let frame = guard::asking_frame(&opener.args);
+        if let (Some(page), Some(target), false) = (&page, &target, allowed) {
+            match guard::window(tab, target, page, frame.as_ref()) {
+                Verdict::Open => {}
+                Verdict::Drop => return,
+                Verdict::Ask => return self.offer_window(tab, target.clone(), false),
+            }
+        }
+        let press = guard::press(tab);
+        let mut new = Tab::new(id, None, w.policy.for_another_tab());
+        new.view = View::Web;
+        new.from_page = true;
+        new.opener = Some(opener);
+        new.opened_by = Some(tab);
+        // A page opened from a tab in a group belongs there too.
+        new.group = w.tabs.iter().find(|t| t.id == tab).and_then(|t| t.group);
+        let at = w.tabs.iter().position(|t| t.id == tab).map_or(w.tabs.len(), |i| i + 1).max(pinned(&w.tabs));
+        w.tabs.insert(at, new);
+        // It may open empty and only then go where it was meant to go.
+        let chosen = allowed || matches!((&press, &target), (Some(Press::Link(link)), Some(target)) if same_page(link, target));
+        if let Some(target) = target.filter(|_| chosen) {
+            guard::asked(id, &target);
+        }
+        if let Some(page) = page.filter(|_| !allowed) {
+            guard::born(id, guard::Born { page, frame, press });
+        }
+        if behind {
+            self.wake(window, id);
+        } else {
+            self.select(window, id);
+        }
+    }
+
+    /// Tells the person what a page tried, and lets them open it after all.
+    fn offer_window(&mut self, tab: TabId, url: Url, moved: bool) {
+        let id = self.id();
+        if let Some(t) = self.find_tab(tab).filter(|t| !t.prompts.iter().any(|(_, p)| matches!(p, Prompt::Popup { .. }))) {
+            let from = t.committed.as_ref().map(display_host).unwrap_or_default();
+            t.prompts.push_back((id, Prompt::Popup { from, url, moved }));
+        }
+    }
+
+    /// A page was stopped from going somewhere.
+    pub(super) fn astray(&mut self, tab: TabId, url: Url, ask: bool) {
+        let Some(t) = self.find_tab(tab) else { return };
+        t.loading = false;
+        let empty = t.committed.is_none();
+        let opener = t.opened_by.filter(|_| empty);
+        if let Some(opener) = opener {
+            self.close_tab(tab);
+            if ask {
+                self.offer_window(opener, url, false);
+            }
+        } else if ask {
+            self.offer_window(tab, url, true);
+        }
+    }
+
+    // Programs
+
+    pub(super) fn hold(&mut self, tab: TabId, request: PlaceRequest) {
+        let id = self.id();
+        let window = self.window_of(tab).map_or(0, |w| w.id);
+        let from = Url::parse(&engine::text(|v| unsafe { request.operation.Uri(v) })).map(|u| display_host(&u)).unwrap_or_default();
+        let name = std::path::Path::new(&request.path).file_name().unwrap_or_default().to_string_lossy().into_owned();
+        let held = Held { id, tab, window, name, from, request: Some(request) };
+        // Without a window nobody could answer.
+        if window != 0 {
+            self.held.push(held);
+        }
+    }
+
+    pub(super) fn answer_held(&mut self, id: usize, keep: bool) {
+        let Some(at) = self.held.iter().position(|h| h.id == id) else { return };
+        let mut held = self.held.remove(at);
+        let tab = held.tab;
+        if let Some(request) = held.request.take_if(|_| keep) {
+            self.place_download(tab, request, true);
+        }
+        drop(held);
+        if let Some(t) = self.find_tab(tab) {
+            t.settle();
+        }
+        self.close_answered();
+    }
+
+    /// Tabs that only held a download go once nothing in them waits for an answer.
+    pub(super) fn close_answered(&mut self) {
+        let answered: Vec<TabId> = self.windows.iter().filter(|w| w.tabs.len() > 1).flat_map(|w| &w.tabs)
+            .filter(|t| t.closes_when_answered && !self.held.iter().any(|h| h.tab == t.id)).map(|t| t.id).collect();
+        answered.into_iter().for_each(|tab| self.close_tab(tab));
+    }
+}

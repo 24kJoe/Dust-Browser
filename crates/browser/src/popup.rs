@@ -1,25 +1,48 @@
 //! The one small window in which menus, suggestions, the list of tabs and questions are drawn.
 
-use crate::{engine::{self, OwnPage, Profile}, events::*, window};
-use browser_core::{menu_watch::Watch, suggest::Found};
+use crate::{app::PageMenu, engine::{self, OwnPage, Profile}, events::*, window};
+use browser_core::{menu_watch::Watch, suggest::Found, words::{self, Language}};
 use serde_json::{Value, json};
 use std::{cell::RefCell, collections::VecDeque, time::{Duration, Instant}};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::{Foundation::HWND, UI::{Input::KeyboardAndMouse::EnableWindow, WindowsAndMessaging::*}};
 use windows::core::{HSTRING, Result};
 
+/// A page that the main menu offers.
+pub enum Link {
+    /// A tab that was closed, which opens as a tab again.
+    Closed(String),
+    Page(String),
+}
+
+/// A line below what is being typed.
+pub enum Offer {
+    Page(Found),
+    /// Words to search for.
+    Search(String),
+}
+
 pub enum Kind {
-    Main,
+    /// The menu behind the three dots, with the pages it offers.
+    Main(Vec<Link>),
     Tab(TabId),
-    Page(MenuRequest),
-    /// What was typed, and the pages offered below it.
-    Suggestions(String, Vec<Found>),
+    Page(Box<PageMenu>),
+    /// A link as a picture that phones can read.
+    Code(String),
+    /// What was typed, and what is offered below it.
+    Suggestions(String, Vec<Offer>),
     Tabs,
     Question,
     /// The name, colour and tabs of a group.
     Group(usize),
     Bookmark(String),
     Person,
+    /// What is behind the lock of this tab, for this site.
+    Site(TabId, String),
+    /// How a focus session starts, or how it goes.
+    Focus,
+    /// The accounts for the box that was clicked in this tab. The number says which part of the page asked.
+    Accounts { tab: TabId, context: i64, site: String },
     /// The list of extensions, each with a pin.
     Extensions(Vec<String>),
     /// One button of the toolbar.
@@ -28,10 +51,18 @@ pub enum Kind {
     Buttons,
 }
 
+/// Arabic runs from right to left, and the window with it.
+pub fn from_right() -> bool {
+    words::now() == Language::Ar
+}
+
 #[derive(Clone, Copy, PartialEq)]
 pub enum Side {
+    /// Always at the left, as wide as something in a page or the address bar.
     Left,
-    Right,
+    /// Where lines begin, and where they end: the other way round in Arabic.
+    Start,
+    End,
     Center,
 }
 
@@ -49,6 +80,8 @@ pub struct Open {
     pub kind: Kind,
     owner: HWND,
     shown: bool,
+    /// Whether it has the keyboard, or gets it. Some leave it where the person is typing.
+    keyed: bool,
     watch: Watch,
 }
 
@@ -59,6 +92,8 @@ pub struct Popup {
     open: Option<Open>,
     /// Goes up with every change, so an answer to something older is never taken for an answer to this.
     turn: usize,
+    /// The parts of the window that can be seen, when that is not all of it.
+    shape: Vec<[i32; 4]>,
     left: Option<Instant>,
     gave_back: Option<(WindowId, Instant)>,
     started: Instant,
@@ -82,7 +117,7 @@ impl Popup {
     pub fn new(environment: &ICoreWebView2Environment) -> Result<Self> {
         let hwnd = window::create_popup()?;
         engine::create_view(environment, hwnd, Profile::Interface, |result| post(Event::PopupReady(result)))?;
-        Ok(Self { hwnd, view: None, ready: false, open: None, turn: 0, left: None, gave_back: None, started: Instant::now() })
+        Ok(Self { hwnd, view: None, ready: false, open: None, turn: 0, shape: Vec::new(), left: None, gave_back: None, started: Instant::now() })
     }
 
     pub fn view_ready(&mut self, environment: &ICoreWebView2Environment, result: Result<ICoreWebView2Controller>) {
@@ -101,7 +136,7 @@ impl Popup {
         self.ready = true;
     }
 
-    pub fn crashed(&mut self) {
+    pub fn start_again(&mut self) {
         self.close();
         self.ready = false;
         if let Some((_, core)) = &self.view {
@@ -121,7 +156,7 @@ impl Popup {
 
     /// True while the keyboard belongs, or is about to belong, to the popup.
     pub fn takes_keyboard(&self) -> bool {
-        self.open.is_some() && !self.shows_suggestions()
+        self.open.as_ref().is_some_and(|o| o.keyed)
     }
 
     /// The window got the keyboard back because something was chosen, which decides itself where it goes.
@@ -155,8 +190,9 @@ impl Popup {
         self.send(&content);
         let before = self.open.take().filter(|_| same);
         let shown = before.as_ref().is_some_and(|o| o.shown);
-        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Bookmark(_) | Kind::Tabs)), |o| o.watch);
-        self.open = Some(Open { window, anchor, kind, owner, shown, watch });
+        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Bookmark(_) | Kind::Tabs | Kind::Site(..) | Kind::Focus)), |o| o.watch);
+        let keyed = !matches!(kind, Kind::Suggestions(..) | Kind::Accounts { .. });
+        self.open = Some(Open { window, anchor, kind, owner, shown, keyed, watch });
         true
     }
 
@@ -168,15 +204,19 @@ impl Popup {
         }
     }
 
-    pub fn measured(&mut self, turn: usize, width: i32, height: i32) {
+    pub fn measured(&mut self, turn: usize, width: i32, height: i32, shape: Vec<[i32; 4]>) {
         let Some(open) = self.open.as_mut().filter(|_| turn == self.turn) else { return };
-        // Suggestions leave the keyboard in the address bar.
-        let takes_keyboard = !matches!(open.kind, Kind::Suggestions(..));
+        let takes_keyboard = open.keyed;
         let left = match open.anchor.side {
             Side::Left => open.anchor.x,
-            Side::Right => open.anchor.x - width,
+            Side::Start | Side::End if (open.anchor.side == Side::Start) != from_right() => open.anchor.x,
+            Side::Start | Side::End => open.anchor.x - width,
             Side::Center => open.anchor.x - width / 2,
         };
+        if self.shape != shape || !open.shown {
+            window::shape(self.hwnd, &shape);
+            self.shape = shape;
+        }
         window::place_popup(self.hwnd, open.owner, (left, open.anchor.y), (width, height), takes_keyboard && !open.shown);
         if takes_keyboard && !open.shown && !window::in_background() && let Some((controller, _)) = &self.view {
             unsafe {
@@ -185,6 +225,21 @@ impl Popup {
         }
         open.shown = true;
         watch_menu(true);
+    }
+
+    /// Gives the keyboard to what is open without it.
+    pub fn enter(&mut self) {
+        let Some(open) = self.open.as_mut().filter(|o| o.shown && !o.keyed) else { return };
+        open.keyed = true;
+        if window::in_background() {
+            return;
+        }
+        window::take_keyboard(self.hwnd);
+        if let Some((controller, _)) = &self.view {
+            unsafe {
+                let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
+            }
+        }
     }
 
     /// What is open, if this message belongs to it.
@@ -207,7 +262,7 @@ impl Popup {
             return;
         }
         let Some(open) = self.open.as_mut().filter(|o| o.shown) else { return };
-        let Some((distance, pressed, ours)) = window::mouse_around(self.hwnd) else { return };
+        let Some((distance, pressed, ours)) = window::mouse_around(self.hwnd, &self.shape) else { return };
         if open.watch.step(self.started.elapsed().as_millis() as u64, distance * 1000 / window::scaled(self.hwnd, 1000).max(1), pressed, ours) {
             self.left = Some(Instant::now());
             self.close();
@@ -259,7 +314,7 @@ impl Popup {
             }
             while let Some(command) = ANSWERS.with(|a| a.borrow_mut().as_mut().and_then(VecDeque::pop_front)) {
                 match command {
-                    PopupCommand::Size { turn, width, height } => self.measured(turn, width, height),
+                    PopupCommand::Size { turn, width, height, shape } => self.measured(turn, width, height, shape),
                     PopupCommand::Choose { turn, id } if turn == self.turn => answer = Some(id == 1),
                     PopupCommand::Close | PopupCommand::Crashed => answer = Some(false),
                     _ => {}

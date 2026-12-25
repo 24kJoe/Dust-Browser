@@ -1,0 +1,230 @@
+"use strict";
+// The settings: sections on the left, one at a time, and a search that looks through all of them.
+// The page is drawn once; after that every control only follows the state, so nothing jumps and the keyboard stays where it is.
+
+let settingsAt = "look", settingsWords = "", follows = [], rules = null;
+const choose = (name, value) => send("choose", { choice: { [name]: value } });
+const change = (name, value = null) => send("rules", { change: value === null ? name : { [name]: value } });
+const follow = (node, does) => { follows.push(does); does(state.settings); return node; };
+
+/** One line: what it is, what it means, and the control. `words` are other names people may search for. */
+const option = (label, text, control, words = "") => {
+  const node = el("div", { className: "option" }, el("div", { className: "words" }, el("span", { textContent: label }), ...(text ? [el("small", { textContent: text })] : [])), ...[control].flat().filter(Boolean));
+  node.dataset.words = `${label} ${text} ${words}`.toLowerCase();
+  for (const c of node.querySelectorAll("input, select")) c.ariaLabel ||= label;
+  return node;
+};
+const onOff = (label, read, change) => { const node = toggle(label, false, e => change(e.target.checked)); return follow(node, s => { node.checked = read(s); }); };
+const list = (items, read, change, id = "") => {
+  const node = el("select", { className: "box", id, onchange: e => change(e.target.value) });
+  const add = (value, text) => node.append(el("option", { value: String(value), textContent: text }));
+  items.forEach(([value, text]) => add(value, text));
+  // A value from somewhere else, such as a length typed by hand, is shown too.
+  return follow(node, s => { const now = String(read(s)); if (![...node.options].some(o => o.value === now)) add(now, now); node.value = now; });
+};
+const segments = (label, items, read, change) => {
+  const buttons = items.map(([value, text]) => { const b = button(text, () => change(value)); b.dataset.value = value; return b; });
+  const node = el("div", { className: "segments", ariaLabel: label }, ...buttons);
+  node.role = "group";
+  return follow(node, s => { for (const b of buttons) b.ariaPressed = String(b.dataset.value === String(read(s))); });
+};
+const minutesOf = n => n === 60 ? tr("1 hour") : n > 60 && n % 60 === 0 ? tr("{0} hours", n / 60) : tr("{0} minutes", n);
+const levels = { Off: tr("Nothing is held back. Sites can follow you from one to the next."), Basic: tr("Holds back only known harmful trackers."), Balanced: tr("Holds back trackers from sites you haven't visited. Most sites work as usual."), Strict: tr("Holds back most trackers. Some sites may not work properly.") };
+
+const sections = {
+  look: [tr("Appearance"), "\uE790", () => [
+    option(tr("Language"), tr("The language of Dust, and of the pages it translates for you."), list([["", tr("Like Windows")], ["en", "English"], ["ar", "العربية"], ["es", "Español"]], s => s.language ?? "", v => choose("language", v || null), "language"), "language لغة اللغة idioma lengua english arabic spanish translate"),
+    option(tr("Theme"), tr("Private windows are always dark."), segments(tr("Theme"), [["System", tr("Windows")], ["Light", tr("Light")], ["Dark", tr("Dark")]], s => s.theme, theme => send("set_theme", { theme })), "dark mode night light color"),
+    option(tr("Size of pages"), tr("Every page starts at this size. The menu still changes one page."), list([50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200, 250, 300].map(n => [n, `${n}%`]), s => s.zoom, v => choose("zoom", Number(v)), "zoom"), "zoom text larger smaller font"),
+    option(tr("Bookmarks bar"), tr("A row with your bookmarks below the toolbar."), onOff(tr("Bookmarks bar"), () => state.look.bookmarks_bar, on => setLook(l => { l.bookmarks_bar = on; })), "favorites"),
+    option(tr("Colors, letters and toolbar"), tr("Choose colors, corners, a picture, and which buttons you see."), button(tr("Customize"), () => openPanel("customize")), "theme font background wallpaper buttons customize"),
+  ]],
+  home: [tr("Homepage and startup"), "\uE80F", () => [
+    option(tr("Reopen the tabs from last time"), tr("Otherwise Dust starts with the homepage."), onOff(tr("Reopen the tabs from last time"), s => s.restore, on => send("set_restore", { on })), "startup session continue restore"),
+    option(tr("Frequently visited sites"), tr("Shown on the homepage, never in private windows."), onOff(tr("Frequently visited sites"), s => s.frequent, on => send("set_frequent", { on })), "top sites new tab"),
+    option(tr("Bookmarks on the homepage"), "", onOff(tr("Bookmarks on the homepage"), () => state.look.home_bookmarks, on => setLook(l => { l.home_bookmarks = on; })), "favorites new tab"),
+    option(tr("Clock"), "", onOff(tr("Clock"), () => state.look.clock, on => setLook(l => { l.clock = on; })), "time date new tab"),
+  ]],
+  search: [tr("Search"), "\uE721", () => [
+    option(tr("Search engine"), tr("Used by the address bar and the homepage."), list(state.settings.engines.map(n => [n, n]), s => s.engine, name => send("set_search", { name }), "engine"), "google bing duckduckgo brave default"),
+    option(tr("In private windows"), tr("Google often asks new private windows to prove they aren't a robot. Another engine rarely does."), list([["", tr("The same engine")], ...state.settings.engines.map(n => [n, n])], s => s.private_engine ?? "", name => send("set_private_search", { name: name || null }), "private-engine"), "incognito robot captcha engine"),
+    option(tr("Suggest searches while I type"), tr("What you type goes to your search engine without cookies. Addresses, mail addresses and long numbers are not sent, and private windows send nothing. Brave Search gives none."), onOff(tr("Suggest searches while I type"), s => s.live, on => send("set_live_search", { on })), "autocomplete suggestions live"),
+  ]],
+  tabs: [tr("Tabs and memory"), "\uE7C4", () => {
+    const after = list([5, 15, 30, 60, 120, 360].map(n => [n, minutesOf(n)]), s => s.sleep_after, v => choose("sleep_after", Number(v)), "sleep-after");
+    follow(after, s => { after.disabled = !s.sleep; });
+    return [
+      option(tr("Put unused tabs to sleep"), tr("Saves memory and battery. Pinned tabs, and tabs with sound or a download, stay awake."), onOff(tr("Put unused tabs to sleep"), s => s.sleep, on => send("set_sleep", { on })), "memory performance battery ram saver"),
+      option(tr("Sleep after"), tr("Counted from when you last saw the tab. A page that sleeps for half an hour is closed if nothing would be lost, and loads again where you were."), after, "memory performance minutes"),
+    ];
+  }],
+  focus: [tr("Focus mode"), "\uE7B3", () => [
+    option(tr("Usual length"), tr("Each start remembers what you chose last."), list([[15, "15 minutes"], [25, "25 minutes"], [50, "50 minutes"], [90, "90 minutes"], [0, tr("No limit")]], s => s.focus_minutes, v => choose("focus_minutes", Number(v)), "focus-minutes"), "timer pomodoro time concentration"),
+    option(tr("Stay on one site"), tr("Ask before any other site opens."), onOff(tr("Stay on one site"), s => s.focus_stay, on => choose("focus_stay", on)), "block distraction"),
+    option(tr("Mute the other tabs"), tr("Their sound comes back afterwards."), onOff(tr("Mute the other tabs"), s => s.focus_hush, on => choose("focus_hush", on)), "sound silent"),
+    option(tr("Start now"), keyHints["Ctrl+Shift+F"] === "" ? "" : tr("Or press {0} in any tab.", keyHints["Ctrl+Shift+F"] ?? "Ctrl+Shift+F"), button(tr("Focus on this tab"), () => send("shortcut", { name: "focus_mode" }))),
+  ]],
+  downloads: [tr("Downloads"), "\uE896", () => {
+    const place = el("small", { className: "path", dir: "ltr" }), usual = button(tr("Use the usual folder"), () => send("download_folder", { change: false }));
+    follow(place, s => { place.textContent = s.folder ?? ""; usual.hidden = !s.own_folder; });
+    const folder = option(tr("Folder"), "", [usual, button(tr("Change"), () => send("download_folder", { change: true }))], "location save path directory");
+    folder.querySelector(".words").append(place);
+    return [folder,
+      option(tr("Ask where to save each file"), "", onOff(tr("Ask where to save each file"), s => s.ask_download, on => choose("ask_download", on)), "location prompt"),
+      option(tr("Downloaded files"), "", button(tr("Show the list"), () => send("show_downloads")))];
+  }],
+  privacy: [tr("Privacy"), "\uEA18", () => {
+    const about = el("small");
+    const level = option(tr("Tracking prevention"), "", segments(tr("Tracking prevention"), Object.keys(levels).map(n => [n, tr(n)]), s => s.tracking, v => choose("tracking", v)), "trackers ads privacy strict balanced basic");
+    level.classList.add("tall");
+    level.querySelector(".words").append(follow(about, s => { about.textContent = levels[s.tracking]; }));
+    return [level,
+      option(tr("Secure connections"), tr("Always on. Dust asks every site for a secure connection first, and warns you before it opens one without."), null, "https encryption lock ssl"),
+      option(tr("Dangerous sites and files"), tr("Always on. The engine checks them with Microsoft SmartScreen, which receives the addresses it checks."), null, "malware phishing safe browsing smartscreen"),
+      option(tr("What sites may do"), tr("Camera, location, notifications, sound and more."), button(tr("Site permissions"), () => openSection("sites"))),
+      option(tr("What Dust remembers"), tr("History, cookies and files."), button(tr("Delete browsing data"), () => openSection("clear")), "clear")];
+  }],
+  shield: [tr("Ads and unwanted pages"), "\uF140", () => {
+    const made = el("small"), update = button(tr("Update now"), () => { update.disabled = true; send("shield_update"); }), free = el("div", { id: "ads-on" });
+    const lists = option(tr("Lists"), "", update, "easylist filters update");
+    lists.querySelector(".words").append(follow(made, s => { update.disabled = s.shield_busy || !s.block_ads; made.textContent = s.shield_busy ? tr("Fetching the newest lists") : s.shield_at ? tr("EasyList, EasyPrivacy, Liste AR, uBlock and a list of betting sites. Updated {0}.", ago(s.shield_at)) : tr("They couldn't be fetched yet. Dust tries again at the next start."); }));
+    let shown = null;
+    follow(free, s => {
+      if (shown === (shown = s.ads_on.join())) return;
+      free.replaceChildren(...(s.ads_on.length ? [el("h2", { textContent: tr("Sites that may show ads") }), ...s.ads_on.map(host => option(host, "", button(tr("Block again"), () => send("ads_off", { host }))))] : []));
+    });
+    return [
+      option(tr("Block ads and trackers"), tr("Pages load faster and use less memory. The lock in the address bar shows what was stopped, and lets one site show everything."), onOff(tr("Block ads and trackers"), s => s.block_ads, on => choose("block_ads", on)), "adblock advertisement banner tracker"),
+      option(tr("Stop pages from sending you elsewhere"), tr("Part of the same switch. A click on a player opens nothing but the video. Betting sites and advertisers never open by themselves, and Dust asks before it opens a window you may not have wanted."), null, "popup popunder redirect betting gambling casino video"),
+      lists, free];
+  }],
+  sites: [tr("Site permissions"), "\uE8D7", () => {
+    const own = el("div", { id: "site-rules" });
+    change("look");
+    return [
+      ...Object.entries(rights).map(([kind, [name, glyph]]) => {
+        const sound = kind === "Sound";
+        const pick = el("select", { className: "box", onchange: e => change("everywhere", { kind, block: e.target.value === "block" }) }, el("option", { value: "ask", textContent: sound ? tr("On") : kind === "Popups" ? tr("Ask when one is blocked") : tr("Ask first") }), el("option", { value: "block", textContent: sound ? tr("Off") : tr("Block") }));
+        pick.dataset.kind = kind;
+        const node = option(name, "", pick, "permission allow block all sites");
+        node.prepend(el("span", { className: "icon", ariaHidden: "true", textContent: glyph }));
+        return node;
+      }), own];
+  }],
+  passwords: [tr("Passwords and forms"), "\uE72E", () => [
+    option(tr("Offer to save passwords"), tr("Dust asks after you have signed in. Click the box on a site to choose a saved account."), onOff(tr("Offer to save passwords"), s => s.passwords, on => send("set_passwords", { on })), "login autofill sign in"),
+    option(tr("Remember names, addresses and other form entries"), tr("The list that then opens below a box is drawn by the engine, not by Dust."), onOff(tr("Remember form entries"), s => s.autofill, on => send("set_autofill", { on })), "autofill"),
+    option(tr("Saved form entries"), "", button(tr("Delete all"), () => send("forget_autofill")), "remove clear autofill"),
+    option(tr("Bring in passwords"), tr("Choose the CSV file that Chrome, Edge or Firefox writes when you export your passwords there."), button(tr("Choose file"), () => send("passwords_import")), "import csv export chrome edge firefox"),
+    option(tr("Saved passwords"), tr("Sealed with your Windows account and kept in this profile. Windows asks who you are before one is shown."), button(tr("Delete all"), () => send("forget_passwords")), "remove clear list show"),
+    loginList(),
+  ]],
+  clear: [tr("Delete browsing data"), "\uE74D", () => {
+    const what = { history: [tr("History"), tr("Also the tabs you closed, and the icons of visited sites."), true], cookies: [tr("Cookies and site data"), tr("Signs you out of most websites."), true], cache: [tr("Saved website files"), tr("Pages load a little slower the first time."), true],
+      downloads: [tr("List of downloads"), tr("The files themselves stay."), false], rules: [tr("Site permissions"), tr("Everything you allowed or blocked, from all time."), false] };
+    const since = el("select", { id: "clear-hours", className: "box" }, ...[[1, tr("The last hour")], [24, tr("The last 24 hours")], [168, tr("The last 7 days")], [672, tr("The last 4 weeks")], [0, tr("All time")]].map(([v, t]) => el("option", { value: v, textContent: t })));
+    const boxes = Object.entries(what).map(([name, [label, text, on]]) => { const box = toggle(label, on, () => {}); box.dataset.clear = name; return [name, box, option(label, text, box, "clear delete")]; });
+    const go = button(tr("Delete"), () => send("clear_some", { what: { ...Object.fromEntries(boxes.map(([name, box]) => [name, box.checked])), hours: Number(since.value) } }), "primary");
+    go.id = "clear-go";
+    return [option(tr("From"), "", since, "time range clear"), ...boxes.map(b => b[2]), option(tr("Bookmarks, passwords and extensions stay."), "", go, "clear")];
+  }],
+  keys: [tr("Keyboard shortcuts"), "\uE765", () => [option(tr("Every shortcut can have other keys"), tr("Rest on a line and press the pencil. They belong to this profile."), null, "keyboard hotkeys keys change"), keysList()]],
+  about: [tr("About and reset"), "\uE946", () => [
+    option(tr("Dust {0}", state.settings.version), tr("Uses Microsoft Edge WebView2 {0}.", state.settings.engine_version), null, "version update engine"),
+    option(tr("Keyboard shortcuts"), "", button(tr("Change"), () => openSection("keys")), "keys"),
+    option(tr("Extensions"), "", button(tr("Manage"), () => send("show_view", { name: "extensions" })), "addons plugins"),
+    option(tr("Profiles"), "", button(tr("Manage"), () => send("show_view", { name: "profiles" })), "people accounts users"),
+    option(tr("Reset settings"), tr("Your bookmarks, history, passwords, site permissions, colors and extensions stay."), button(tr("Reset"), () => send("reset_settings")), "default restore"),
+  ]],
+};
+/** The saved passwords. They come when asked for, and one is shown only after Windows has made sure who is there. */
+let loginRows = null;
+function loginList() {
+  loginRows = el("div", { id: "logins" });
+  send("passwords");
+  return loginRows;
+}
+function showLogins({ logins, never }) {
+  if (!loginRows?.isConnected) return;
+  const icon = (glyph, label, does) => { const b = button(glyph, does, "icon"); b.title = b.ariaLabel = label; return b; };
+  loginRows.replaceChildren(...(logins.length ? logins.map(l => {
+    const secret = el("span", { className: "secret", textContent: "\u2022".repeat(8) });
+    const show = icon("\uE7B3", tr("Show"), () => { if (secret.dataset.shown) { delete secret.dataset.shown; secret.textContent = "\u2022".repeat(8); show.title = show.ariaLabel = tr("Show"); } else send("password_show", { id: l.id }); });
+    show.classList.add("show");
+    const node = el("div", { className: "login" }, el("span", { className: "face" }, l.icon ? el("img", { src: l.icon, alt: "" }) : [...l.host.replace(/^www\./, "")][0]?.toUpperCase() ?? "?"),
+      el("span", { className: "words" }, el("b", { dir: "auto", textContent: l.host }), el("small", { dir: "auto", textContent: l.user || tr("No name") })), secret, show,
+      icon("\uE8C8", tr("Copy password"), () => send("password_copy", { id: l.id })), icon("\uE74D", tr("Delete"), () => send("password_remove", { id: l.id })));
+    node.dataset.id = l.id;
+    return node;
+  }) : [el("p", { textContent: tr("No passwords yet. Sign in to a site, and Dust offers to remember it.") })]),
+    ...(never.length ? [el("h2", { textContent: tr("Never asked about") }), ...never.map(site => option(site.replace(/^https?:\/\//, ""), "", button(tr("Ask again"), () => send("passwords_again", { site }))))] : []));
+}
+function showSecret({ id, text }) {
+  const node = loginRows?.querySelector(`[data-id="${Number(id)}"]`), secret = node?.querySelector(".secret");
+  if (!secret) return;
+  secret.textContent = text;
+  secret.dataset.shown = "1";
+  const show = node.querySelector(".show");
+  if (show) show.title = show.ariaLabel = tr("Hide");
+}
+const parts = [["look", "home", "search", "tabs", "focus", "downloads", "keys"], ["shield", "privacy", "sites", "passwords", "clear"], ["about"]];
+
+function settingsPage() {
+  const find = el("input", { id: "settings-find", className: "box", type: "search", placeholder: tr("Search settings"), ariaLabel: tr("Search settings"), value: settingsWords, autocomplete: "off", spellcheck: false });
+  find.oninput = () => { settingsWords = find.value; drawSection(); };
+  const nav = el("nav", { ariaLabel: tr("Settings") }, find, ...parts.map(names => el("div", { className: "part" }, ...names.map(name => {
+    const b = button("", () => openSection(name));
+    b.dataset.section = name;
+    b.append(el("span", { className: "icon", ariaHidden: "true", textContent: sections[name][1] }), el("span", { textContent: sections[name][0] }));
+    return b;
+  }))));
+  return el("section", { className: "settings" }, nav, el("div", { id: "options" }));
+}
+function openSection(name, quiet) {
+  settingsAt = name;
+  settingsWords = "";
+  if (!$("options")) return;
+  $("settings-find").value = "";
+  drawSection();
+  $("view").scrollTop = 0;
+  if (!quiet && byMouse()) play($("options"), [{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], 150);
+}
+function drawSection() {
+  follows = [];
+  const words = settingsWords.toLowerCase().split(/\s+/).filter(Boolean), node = $("options");
+  const card = rows => el("div", { className: "card options" }, ...rows);
+  for (const b of document.querySelectorAll("[data-section]")) b.ariaCurrent = !words.length && b.dataset.section === settingsAt ? "page" : null;
+  if (!words.length) {
+    const [title, , make] = sections[settingsAt], rows = make(), own = rows.find(r => r.id === "site-rules");
+    node.replaceChildren(el("h1", { textContent: title }), card(rows.filter(r => r !== own)), ...(own ? [own] : []));
+  } else {
+    const found = Object.values(sections).flatMap(([title, , make]) => {
+      const named = words.every(w => title.toLowerCase().includes(w));
+      const rows = make().filter(r => r.dataset.words && (named || words.every(w => `${title} ${r.dataset.words}`.toLowerCase().includes(w))));
+      return rows.length ? [el("h2", { textContent: title }), card(rows)] : [];
+    });
+    node.replaceChildren(el("h1", { textContent: tr("Search settings") }), ...(found.length ? found : [el("p", { textContent: tr("Nothing here is called \"{0}\". Try another word.", settingsWords) })]));
+  }
+  showRules();
+}
+const followSettings = () => follows.forEach(does => does(state.settings));
+
+/** The rules of single sites, below those for all of them. */
+function showRules(data) {
+  if (data) rules = data;
+  if (!rules) return;
+  for (const pick of document.querySelectorAll("select[data-kind]")) pick.value = rules.blocked.includes(pick.dataset.kind) ? "block" : "ask";
+  const own = $("site-rules");
+  if (!own) return;
+  const rows = rules.sites.map(({ site, host, icon: image, rules: kept }) => {
+    const chips = Object.entries(kept).map(([kind, { allow }]) => {
+      const [name] = rights[kind], b = button("", () => change("site", { site, kind, allow: null }), `rule ${allow ? "yes" : "no"}`);
+      b.append(tr(allow ? "{0~}: allowed" : "{0~}: blocked", name), el("span", { className: "icon", ariaHidden: "true", textContent: "\uE711" }));
+      b.title = b.ariaLabel = tr("Forget \"{0~}\" for {1}", name, host);
+      return b;
+    });
+    return el("div", { className: "option" }, pictureOf(image), el("div", { className: "words" }, el("span", { textContent: host, title: site }), el("div", { className: "chips" }, ...chips)), button(tr("Remove"), () => change("forget", { site })));
+  });
+  own.replaceChildren(el("div", { className: "head" }, el("h2", { textContent: tr("Sites with their own permissions") }), ...(rows.length ? [button(tr("Forget all"), () => change("forget_all"))] : [])),
+    rows.length ? el("div", { className: "card options" }, ...rows) : el("p", { textContent: tr("None yet. When you allow or block something for a site, it shows here. You can also click the lock in the address bar.") }));
+}

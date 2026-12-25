@@ -1,0 +1,83 @@
+//! Loads small files from the web without the engine. Nothing is sent but the address: no cookies, and no name of the person or the profile.
+
+use std::ffi::c_void;
+use windows::Win32::Networking::WinHttp::*;
+use windows::core::{HSTRING, PCWSTR, Result, w};
+
+struct Handle(*mut c_void);
+
+impl Handle {
+    fn new(handle: *mut c_void) -> Result<Self> {
+        if handle.is_null() { Err(windows::core::Error::from_thread()) } else { Ok(Self(handle)) }
+    }
+}
+
+impl Drop for Handle {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = WinHttpCloseHandle(self.0);
+        }
+    }
+}
+
+pub enum Problem {
+    Offline(windows::core::Error),
+    /// The site answered, but not with the file.
+    Refused,
+    TooLarge,
+}
+
+impl From<windows::core::Error> for Problem {
+    fn from(e: windows::core::Error) -> Self {
+        Self::Offline(e)
+    }
+}
+
+pub struct Place<'a> {
+    pub host: &'a str,
+    pub port: u16,
+    pub secure: bool,
+}
+
+/// Connections stay open for the next question as long as this lives.
+pub struct Web(Handle);
+
+impl Web {
+    /// Gives up when a site takes longer than this for one step.
+    pub fn new(patience_ms: i32) -> Result<Self> {
+        unsafe {
+            let session = Handle::new(WinHttpOpen(w!("Dust"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
+            WinHttpSetTimeouts(session.0, patience_ms / 2, patience_ms / 2, patience_ms, patience_ms)?;
+            Ok(Self(session))
+        }
+    }
+
+    /// Windows' own way of loading a file. It follows redirects, but never from https to http, and refuses bad certificates.
+    pub fn get(&self, place: &Place, path: &str, largest: usize) -> std::result::Result<Vec<u8>, Problem> {
+        unsafe {
+            let connection = Handle::new(WinHttpConnect(self.0.0, &HSTRING::from(place.host), place.port, 0))?;
+            let flags = if place.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
+            let request = Handle::new(WinHttpOpenRequest(connection.0, w!("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
+            WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&WINHTTP_DISABLE_COOKIES.to_ne_bytes()))?;
+            WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
+            WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
+            let (mut status, mut size) = (0u32, 4u32);
+            WinHttpQueryHeaders(request.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some((&raw mut status).cast()), &mut size, std::ptr::null_mut())?;
+            if status != 200 {
+                return Err(Problem::Refused);
+            }
+            let (mut file, mut part) = (Vec::new(), vec![0u8; largest.min(256 * 1024)]);
+            loop {
+                let mut read = 0;
+                WinHttpReadData(request.0, part.as_mut_ptr().cast(), part.len() as u32, &mut read)?;
+                if read == 0 {
+                    return Ok(file);
+                }
+                file.extend_from_slice(&part[..read as usize]);
+                if file.len() > largest {
+                    return Err(Problem::TooLarge);
+                }
+            }
+        }
+    }
+}

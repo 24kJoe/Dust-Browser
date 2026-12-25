@@ -1,7 +1,7 @@
 //! Engine and window callbacks only queue events. They are handled one at a time, never nested.
 
 use crate::{extensions::Candidate, shortcuts::Shortcut, tools::ToolsSide};
-use browser_core::{Url, look::Look, media::Media, reader::Article, stores::{PageEntry, Theme}};
+use browser_core::{Url, look::Look, media::Media, reader::Article, stores::{Choice, PageEntry, Theme}};
 use serde::Deserialize;
 use std::{cell::{Cell, RefCell}, collections::VecDeque, sync::Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -41,6 +41,17 @@ pub enum Event {
     BadCertificate { tab: TabId, host: String },
     Permission { tab: TabId, request: PermissionRequest },
     NewWindow { tab: TabId, opener: Opener, behind: bool },
+    /// The guard stopped a page from going there. The person may be asked whether they want to.
+    Astray { tab: TabId, url: Url, ask: bool },
+    /// Someone signed in on a page.
+    Login { tab: TabId, site: String, user: String, secret: String },
+    /// The page has no box for a password.
+    Calm(TabId),
+    /// A box for a name or a password was clicked, at this place inside the page's view.
+    Field { tab: TabId, context: i64, site: String, place: [i32; 4] },
+    /// The list below the box gets the keyboard, or is not wanted any more.
+    FieldKeys,
+    FieldLeft,
     PopupBlocked { tab: TabId, url: String },
     PageClosedItself(TabId),
     Download { tab: TabId, operation: ICoreWebView2DownloadOperation, path: String },
@@ -52,10 +63,12 @@ pub enum Event {
     Icon { tab: TabId, page: String, png: Vec<u8> },
     SavePage { tab: TabId, request: SaveRequest },
     SaveFailed(TabId),
+    /// What a page looks like now, as PNG. Empty when that didn't work.
+    Picture { tab: TabId, png: Vec<u8> },
     PopupReady(Result<ICoreWebView2Controller>),
     Popup(PopupCommand),
     /// A page was right-clicked, at this point inside its view.
-    PageMenu { tab: TabId, request: MenuRequest, items: Vec<MenuItem>, x: i32, y: i32 },
+    PageMenu { tab: TabId, request: MenuRequest, items: Vec<MenuItem>, under: Under, x: i32, y: i32 },
     /// The readable part of a page, to show or only to know that there is one.
     Article { tab: TabId, article: Option<Article>, show: bool },
     /// Time to look for tabs that nobody has used for a while.
@@ -63,6 +76,8 @@ pub enum Event {
     /// Time to look whether an open menu should go.
     MenuTick,
     Slept(TabId),
+    /// Where a page that is about to sleep is scrolled to, if loading it again would lose nothing.
+    CanGo { tab: TabId, place: Option<(i32, i32)> },
     /// A hidden view that belongs to no tab, for work on the whole profile.
     HelperReady(Result<ICoreWebView2Controller>),
     /// Something was deleted from the profile, or not. The text says what it was.
@@ -73,24 +88,48 @@ pub enum Event {
     ExtensionRemoved { id: String, ok: bool },
     /// The button on a page that may be one of Chrome's store was pressed.
     StorePressed(TabId),
-    /// A file from Chrome's store was checked and unpacked, or not.
-    Fetched(std::result::Result<Candidate, String>),
+    Distant(Distant),
+    /// How many cookies the page's site has.
+    Cookies { tab: TabId, count: usize },
+    SiteCleared { tab: TabId, ok: bool },
+    /// A tab in focus mode was about to leave its sites.
+    Strayed { tab: TabId, url: Url },
+    /// The time of a focus session may be up.
+    FocusTick,
+    /// A file waits until the person says where it goes.
+    DownloadPlace { tab: TabId, request: PlaceRequest },
     /// The engine opened or closed a window with developer tools.
     ToolsOpened(HWND),
     ToolsClosed(HWND),
 }
 
-static FETCHED: Mutex<Vec<std::result::Result<Candidate, String>>> = Mutex::new(Vec::new());
+/// What work beside the program found out.
+pub enum Distant {
+    /// A file from Chrome's store was checked and unpacked, or not.
+    Fetched(std::result::Result<Candidate, String>),
+    /// What the search engine with this address thinks someone may be typing.
+    Guessed { prefix: String, text: String, words: Vec<String> },
+    /// The rules against advertisements, and when they were made. None if they could not be fetched.
+    Shield { shield: Option<std::sync::Arc<browser_core::shield::Shield>>, at: Option<u64> },
+    /// Whether Windows knows the person. None if it cannot tell.
+    Owner(Option<bool>),
+}
+
+static FROM_AFAR: Mutex<VecDeque<Distant>> = Mutex::new(VecDeque::new());
+
+/// Tells the program something from another thread, where its own queue cannot be reached.
+pub fn tell_from_afar(window: isize, news: Distant) {
+    FROM_AFAR.lock().unwrap_or_else(|e| e.into_inner()).push_back(news);
+    unsafe {
+        let _ = PostMessageW(Some(HWND(window as _)), WM_DRAIN, WPARAM(0), LPARAM(0));
+    }
+}
 
 /// Runs slow work beside the program, which carries on meanwhile. The answer comes back as an event.
 pub fn fetch(work: impl FnOnce() -> std::result::Result<Candidate, String> + Send + 'static) {
     let window = dispatcher().0 as isize;
     std::thread::spawn(move || {
-        let answer = work();
-        FETCHED.lock().unwrap_or_else(|e| e.into_inner()).push(answer);
-        unsafe {
-            let _ = PostMessageW(Some(HWND(window as _)), WM_DRAIN, WPARAM(0), LPARAM(0));
-        }
+        tell_from_afar(window, Distant::Fetched(work()));
     });
 }
 
@@ -107,15 +146,47 @@ pub struct SaveRequest {
     pub deferral: ICoreWebView2Deferral,
 }
 
+/// Held while the person chooses where one file goes.
+pub struct PlaceRequest {
+    pub args: ICoreWebView2DownloadStartingEventArgs,
+    pub operation: ICoreWebView2DownloadOperation,
+    pub path: String,
+    pub deferral: ICoreWebView2Deferral,
+}
+
+impl Drop for PlaceRequest {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.deferral.Complete();
+        }
+    }
+}
+
 /// One line of the engine's own menu for a page. Without a number it is a line between groups.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MenuItem {
     pub id: i32,
     pub name: String,
     pub label: String,
-    pub keys: String,
     pub enabled: bool,
     pub checked: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum UnderKind {
+    Page,
+    Picture,
+    Sound,
+    Video,
+}
+
+/// What is under the mouse where a menu opens.
+pub struct Under {
+    pub kind: UnderKind,
+    pub link: Option<String>,
+    pub source: Option<String>,
+    pub selection: Option<String>,
+    pub editable: bool,
 }
 
 /// Held while the menu is open. Dropping it without a choice does nothing to the page.
@@ -145,10 +216,19 @@ impl Drop for MenuRequest {
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum PopupCommand {
     Ready,
-    Size { turn: usize, width: i32, height: i32 },
+    Size {
+        turn: usize,
+        width: i32,
+        height: i32,
+        /// Left, top, right and bottom of each part that is drawn. Without any, all of it is.
+        #[serde(default)]
+        shape: Vec<[i32; 4]>,
+    },
     Choose { turn: usize, id: usize },
     /// The name or colour in the popup changed.
     Edit { turn: usize, name: String, color: String },
+    /// A focus session starts.
+    Focus { turn: usize, goal: String, minutes: u32, stay: bool, hush: bool },
     Close,
     /// The keyboard went to another window.
     #[serde(skip)]
@@ -233,6 +313,34 @@ pub enum Command {
     SetPasswords { on: bool },
     SetAutofill { on: bool },
     ForgetPasswords,
+    /// Keys are being pressed for the list of shortcuts, so they do nothing else.
+    KeyListen { on: bool },
+    KeySet {
+        name: String,
+        key: u32,
+        ctrl: bool,
+        shift: bool,
+        alt: bool,
+        /// Also if another shortcut has these keys.
+        #[serde(default)]
+        take: bool,
+    },
+    KeyClear { name: String },
+    /// Without a name, every one of them.
+    KeyReset { name: Option<String> },
+    Keys,
+    /// The settings show the saved passwords.
+    Passwords,
+    PasswordShow { id: usize },
+    PasswordCopy { id: usize },
+    PasswordRemove { id: usize },
+    PasswordsImport,
+    /// Offers again to save passwords for this site.
+    PasswordsAgain { site: String },
+    /// Fetches the lists against advertisements now.
+    ShieldUpdate,
+    /// Blocks advertisements again on this site.
+    AdsOff { host: String },
     ForgetAutofill,
     ExtensionAdd { folder: bool },
     /// Adds the extension whose page in Chrome's store is showing.
@@ -247,6 +355,8 @@ pub enum Command {
     ToolsSize { size: i32 },
     ToolsSide { side: ToolsSide },
     ToolsClose,
+    /// Shows the page as narrow as on a phone or a tablet while its developer tools are open, or as wide as there is room.
+    PageWidth { width: Option<i32> },
     ExtensionOn { id: String, on: bool },
     ExtensionRemove { id: String },
     ExtensionOpen { id: String, page: ExtensionPage },
@@ -256,6 +366,7 @@ pub enum Command {
     ProfileOpen { id: String },
     ProfileStart { id: String },
     ProfileDelete { id: String },
+    ProfileShortcut { id: String },
     Go {
         text: String,
         #[serde(default)]
@@ -278,8 +389,27 @@ pub enum Command {
     /// The reader view wants its text.
     Article,
     SetSleep { on: bool },
-    /// Opens or closes the details behind the lock.
-    Connection,
+    SetLiveSearch { on: bool },
+    /// The engine for private windows, or none to use the same one.
+    SetPrivateSearch { name: Option<String> },
+    /// The engine that is showing wants proof that no robot is searching, so another one is asked.
+    SearchElsewhere { name: String },
+    /// Adds a site to the homepage, or changes the one that had the address `old`.
+    SitePut { old: Option<String>, name: String, url: String },
+    SiteRemove { url: String },
+    /// Opens what is behind the lock.
+    SiteMenu { x: i32, y: i32 },
+    /// Asks for the rules of all sites, or changes one.
+    Rules { change: RuleChange },
+    Choose { choice: Choice },
+    /// Another folder for downloads, or the usual one again.
+    DownloadFolder { change: bool },
+    ClearSome { what: Clearing },
+    ResetSettings,
+    /// What the running focus session is about.
+    FocusMenu { x: i32, y: i32 },
+    FocusMore { minutes: u32 },
+    FocusStray { answer: StrayAnswer },
     NewTab,
     CloseTab { id: TabId },
     SelectTab { id: TabId },
@@ -293,7 +423,13 @@ pub enum Command {
     CloseView,
     InsecureBack,
     InsecureContinue { url: String },
-    Answer { id: usize, allow: bool },
+    Answer {
+        id: usize,
+        allow: bool,
+        /// From now on, not only in this tab.
+        #[serde(default)]
+        always: bool,
+    },
     Find { text: String },
     FindNext,
     FindPrevious,
@@ -308,7 +444,8 @@ pub enum Command {
     ClearData,
     ShowDownloads,
     DownloadCancel { id: usize },
-    DownloadReview { id: usize },
+    /// Whether a program that waits is wanted.
+    DownloadKeep { id: usize, keep: bool },
     DownloadOpen { id: usize },
     DownloadShow { id: usize },
     DownloadPause { id: usize },
@@ -330,6 +467,35 @@ pub enum TabAction {
     Close,
     CloseOthers,
     CloseRight,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleChange {
+    Look,
+    Everywhere { kind: String, block: bool },
+    Site { site: String, kind: String, allow: Option<bool> },
+    Forget { site: String },
+    ForgetAll,
+}
+
+/// What to delete, and how many hours back. None at all means everything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Clearing {
+    pub history: bool,
+    pub cookies: bool,
+    pub cache: bool,
+    pub downloads: bool,
+    pub rules: bool,
+    pub hours: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StrayAnswer {
+    Stay,
+    Later,
+    Allow,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -395,13 +561,30 @@ pub fn post(event: Event) {
 }
 
 pub fn next() -> Option<Event> {
-    if let Some(answer) = FETCHED.lock().unwrap_or_else(|e| e.into_inner()).pop() {
-        return Some(Event::Fetched(answer));
+    if let Some(news) = FROM_AFAR.lock().unwrap_or_else(|e| e.into_inner()).pop_front() {
+        return Some(Event::Distant(news));
     }
     QUEUE.with_borrow_mut(VecDeque::pop_front)
 }
 
 pub const MENU_TIMER: usize = usize::MAX - 1;
+
+pub const FOCUS_TIMER: usize = usize::MAX - 2;
+
+/// Wakes us once after this many milliseconds, or not at all.
+pub fn focus_timer(after: Option<u64>) {
+    use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+    unsafe {
+        match after {
+            Some(ms) => {
+                SetTimer(Some(dispatcher()), FOCUS_TIMER, ms.clamp(10, 24 * 3_600_000) as u32, None);
+            }
+            None => {
+                let _ = KillTimer(Some(dispatcher()), FOCUS_TIMER);
+            }
+        }
+    }
+}
 
 /// Starts or stops looking after an open menu, so that nothing runs without one.
 pub fn watch_menu(on: bool) {

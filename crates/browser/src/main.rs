@@ -8,15 +8,20 @@ mod downloads;
 mod engine;
 mod events;
 mod extensions;
+mod guard;
+mod guesses;
+mod lists;
 mod popup;
+mod seal;
 mod shortcuts;
 mod store;
 mod tab;
 mod tools;
+mod web;
 mod window;
 
 use app::{App, Data};
-use browser_core::{profiles::Profiles, rename::adopt_old_data};
+use browser_core::{profiles::{self, Profiles}, rename::adopt_old_data, say, words::{self, tr}};
 use events::*;
 use std::{cell::RefCell, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}, thread::sleep, time::Duration};
 use windows::Win32::{
@@ -52,6 +57,7 @@ fn run() -> std::result::Result<(), String> {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
+    words::set(window::ui_language());
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let (mut data_dir, mut person) = (None, None);
     let (mut restarted, mut private) = (false, false);
@@ -70,34 +76,52 @@ fn run() -> std::result::Result<(), String> {
     let data_dir = match data_dir {
         Some(dir) => dir,
         None => {
-            let local = local.ok_or("The folder for Dust's data couldn't be found.")?;
+            let local = local.ok_or(tr("The folder for Dust's data couldn't be found."))?;
             adopt_old_data(&local.join("Browser"), &local.join("Dust")).map_err(|e| {
-                format!("Your history and favorites are still in use by the old Browser. Close all of its windows, then open Dust again.\n\nDetails: {e}")
+                failed("Your history and favorites are still in use by the old Browser. Close all of its windows, then open Dust again.", &e)
             })?;
             local.join("Dust")
         }
     };
-    std::fs::create_dir_all(&data_dir).map_err(|e| format!("Dust's data folder couldn't be created: {e}"))?;
+    std::fs::create_dir_all(&data_dir).map_err(|e| say!("Dust's data folder couldn't be created: {0}", e))?;
     let data_dir = std::fs::canonicalize(&data_dir).unwrap_or(data_dir);
     // The engine does not accept the \\?\ form.
     let root = PathBuf::from(data_dir.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
-    let profiles = Profiles::load(&root).map_err(|e| format!("The list of profiles couldn't be read. Try again in a moment.\n\nDetails: {e}"))?;
+    let profiles = Profiles::load(&root).map_err(|e| failed("The list of profiles couldn't be read. Try again in a moment.", &e))?;
     // A profile that was deleted meanwhile gives way to the usual one.
-    let person = person.filter(|p| profiles.get(p).is_some()).unwrap_or(profiles.start.clone());
-    let data_dir = profiles.folder(&root, &person).ok_or("The profile couldn't be found.")?;
-    std::fs::create_dir_all(&data_dir).map_err(|e| format!("The profile's folder couldn't be created: {e}"))?;
+    let guest = person.as_deref() == Some(profiles::GUEST);
+    let person = person.filter(|p| guest || profiles.get(p).is_some()).unwrap_or(profiles.start.clone());
+    let data_dir = if guest { profiles::guest_folder(&root) } else { profiles.folder(&root, &person).ok_or_else(|| tr("The profile couldn't be found."))? };
+    std::fs::create_dir_all(&data_dir).map_err(|e| say!("The profile's folder couldn't be created: {0}", e))?;
 
     let name = instance_name(&data_dir);
     let Some(_only_copy) = claim(&name, if restarted { 100 } else { 1 }) else {
         wake_existing(&name, private);
         return Ok(());
     };
+    if guest {
+        // A guest must never see what the one before did.
+        profiles::forget_guest(&root, 50).and_then(|()| std::fs::create_dir_all(&data_dir))
+            .map_err(|e| failed("The last guest profile is still closing. Try again in a moment.", &e))?;
+    } else if !is_open(&profiles::guest_folder(&root)) {
+        // What a guest left when Windows shut down, for example.
+        let _ = profiles::forget_guest(&root, 1);
+    }
     tools::prepare(&data_dir);
-    let data = Data::open(&data_dir, root, person)
-        .map_err(|e| format!("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.\n\nDetails: {e}"))?;
-    start(&name, data, private).map_err(|e| {
-        format!("Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.\n\nDetails: {e}")
-    })
+    let data = Data::open(&data_dir, root.clone(), person)
+        .map_err(|e| failed("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.", &e))?;
+    let ended = start(&name, data, private).map_err(|e| {
+        failed("Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.", &e)
+    });
+    if guest {
+        let _ = profiles::forget_guest(&root, 100);
+    }
+    ended
+}
+
+/// What went wrong, and below it what Windows says about it.
+fn failed(text: &str, details: &dyn std::fmt::Display) -> String {
+    format!("{}\n\n{}", tr(text), say!("Details: {0}", details))
 }
 
 /// The same for every copy of Dust that uses this folder.
@@ -194,6 +218,12 @@ unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPAR
         WM_ACTIVATE_EXISTING => post(Event::SecondLaunch { private: wparam.0 == 1 }),
         WM_TIMER if wparam.0 == NAP_TIMER => post(Event::Nap),
         WM_TIMER if wparam.0 == MENU_TIMER => post(Event::MenuTick),
+        WM_TIMER if wparam.0 == FOCUS_TIMER => {
+            unsafe {
+                let _ = KillTimer(Some(hwnd), wparam.0);
+            }
+            post(Event::FocusTick);
+        }
         WM_TIMER => {
             unsafe {
                 let _ = KillTimer(Some(hwnd), wparam.0);

@@ -1,18 +1,19 @@
 //! The native window: a normal Windows frame without a title bar.
 
 use crate::events::*;
+use browser_core::words::{Language, tr};
 use serde::{Deserialize, Serialize};
 use std::{cell::RefCell, collections::HashMap, ffi::c_void, path::{Path, PathBuf}};
 use windows::Win32::{
     Foundation::{COLORREF, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
-        Dwm::{DWMWA_CLOAKED, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute, DwmSetWindowAttribute},
+        Dwm::{DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWCP_DONOTROUND, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::{
-            ClientToScreen, CreateSolidBrush, DeleteObject, FillRect, GetMonitorInfoW, HDC, HMONITOR, InvalidateRect,
+            ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, CreateSolidBrush, RGN_OR, SetWindowRgn, DeleteObject, FillRect, GetMonitorInfoW, HDC, HMONITOR, InvalidateRect,
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
         },
     },
-    System::{DataExchange::{CloseClipboard, EmptyClipboard, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
+    System::{DataExchange::{CloseClipboard, RegisterClipboardFormatW, EmptyClipboard, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
     UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{Common::COMDLG_FILTERSPEC, FOLDERID_Downloads, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
@@ -162,6 +163,13 @@ pub fn in_background() -> bool {
 }
 
 /// A number that only automated tests of debug builds can set.
+/// Whether Windows itself says that little memory is left for all programs together.
+pub fn memory_is_short() -> bool {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut now = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { GlobalMemoryStatusEx(&mut now).is_ok() && now.dwMemoryLoad >= 85 }
+}
+
 pub fn test_setting(name: &str) -> Option<u64> {
     if in_background() { std::env::var(name).ok()?.parse().ok() } else { None }
 }
@@ -190,13 +198,17 @@ pub fn confirm(hwnd: HWND, question: &str) -> bool {
 
 /// Asks where to save a page. Returns the path and, for web pages, which of the three ways was chosen (from 1).
 pub fn save_dialog(hwnd: HWND, suggested: &Path, html: bool) -> Option<(String, u32)> {
+    if in_background() && !html {
+        return std::env::var("BROWSER_TEST_SAVE").ok().map(|path| (path, 0));
+    }
     let name = if html { suggested.file_stem() } else { suggested.file_name() };
+    let names = ["Web page, one file", "Web page with a folder for its pictures", "Web page, text only", "All files"].map(|n| HSTRING::from(tr(n)));
     let ways = [
-        COMDLG_FILTERSPEC { pszName: w!("Web page, one file"), pszSpec: w!("*.mhtml") },
-        COMDLG_FILTERSPEC { pszName: w!("Web page with a folder for its pictures"), pszSpec: w!("*.html") },
-        COMDLG_FILTERSPEC { pszName: w!("Web page, text only"), pszSpec: w!("*.html") },
+        COMDLG_FILTERSPEC { pszName: PCWSTR(names[0].as_ptr()), pszSpec: w!("*.mhtml") },
+        COMDLG_FILTERSPEC { pszName: PCWSTR(names[1].as_ptr()), pszSpec: w!("*.html") },
+        COMDLG_FILTERSPEC { pszName: PCWSTR(names[2].as_ptr()), pszSpec: w!("*.html") },
     ];
-    let any = [COMDLG_FILTERSPEC { pszName: w!("All files"), pszSpec: w!("*.*") }];
+    let any = [COMDLG_FILTERSPEC { pszName: PCWSTR(names[3].as_ptr()), pszSpec: w!("*.*") }];
     unsafe {
         let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
         dialog.SetFileTypes(if html { &ways } else { &any }).ok()?;
@@ -219,10 +231,10 @@ pub fn choose(hwnd: HWND, title: &str, kinds: Option<(&str, &str)>) -> Option<Pa
     }
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        dialog.SetTitle(&HSTRING::from(title)).ok()?;
+        dialog.SetTitle(&HSTRING::from(tr(title))).ok()?;
         match kinds {
             Some((name, pattern)) => {
-                let (name, pattern) = (HSTRING::from(name), HSTRING::from(pattern));
+                let (name, pattern) = (HSTRING::from(tr(name)), HSTRING::from(pattern));
                 dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(name.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) }]).ok()?;
             }
             None => dialog.SetOptions(dialog.GetOptions().ok()? | FOS_PICKFOLDERS).ok()?,
@@ -237,23 +249,43 @@ pub fn choose(hwnd: HWND, title: &str, kinds: Option<(&str, &str)>) -> Option<Pa
 
 pub fn copy_text(hwnd: HWND, text: &str) -> bool {
     const UNICODE_TEXT: u32 = 13;
+    copy(hwnd, UNICODE_TEXT, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>())
+}
+
+/// Copies a password. Programs that keep a history of what was copied, such as Windows itself, are told to leave it out.
+pub fn copy_secret(hwnd: HWND, text: &str) -> bool {
+    copy_text(hwnd, text) && (in_background() || unsafe {
+        let mark = RegisterClipboardFormatW(w!("ExcludeClipboardContentFromMonitorProcessing"));
+        OpenClipboard(Some(hwnd)).is_ok() && {
+            let marked = GlobalAlloc(GMEM_MOVEABLE, 1).and_then(|memory| SetClipboardData(mark, Some(HANDLE(memory.0))));
+            let _ = CloseClipboard();
+            marked.is_ok()
+        }
+    })
+}
+
+/// Copies a PNG the way browsers look for one.
+pub fn copy_picture(hwnd: HWND, png: &[u8]) -> bool {
+    copy(hwnd, unsafe { RegisterClipboardFormatW(w!("PNG")) }, png)
+}
+
+fn copy(hwnd: HWND, format: u32, bytes: &[u8]) -> bool {
     if in_background() {
         return true; // tests must not replace what the person has copied
     }
-    let wide: Vec<u16> = text.encode_utf16().chain([0]).collect();
     unsafe {
         if OpenClipboard(Some(hwnd)).is_err() {
             return false;
         }
         let copied = EmptyClipboard().and_then(|()| {
-            let memory = GlobalAlloc(GMEM_MOVEABLE, wide.len() * 2)?;
-            let place = GlobalLock(memory).cast::<u16>();
+            let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
+            let place = GlobalLock(memory).cast::<u8>();
             if place.is_null() {
                 return Err(windows::core::Error::from_thread());
             }
-            std::ptr::copy_nonoverlapping(wide.as_ptr(), place, wide.len());
+            std::ptr::copy_nonoverlapping(bytes.as_ptr(), place, bytes.len());
             let _ = GlobalUnlock(memory);
-            SetClipboardData(UNICODE_TEXT, Some(HANDLE(memory.0))) // from here on Windows owns the memory
+            SetClipboardData(format, Some(HANDLE(memory.0))) // from here on Windows owns the memory
         });
         let _ = CloseClipboard();
         copied.is_ok()
@@ -275,6 +307,17 @@ pub fn child_of_size(hwnd: HWND, size: (i32, i32)) -> Option<HWND> {
     }
 }
 
+/// Lights up the window's button in the taskbar until somebody looks.
+pub fn flash(hwnd: HWND) {
+    if in_background() {
+        return;
+    }
+    let info = FLASHWINFO { cbSize: size_of::<FLASHWINFO>() as u32, hwnd, dwFlags: FLASHW_TRAY | FLASHW_TIMERNOFG, uCount: 3, dwTimeout: 0 };
+    unsafe {
+        let _ = FlashWindowEx(&info);
+    }
+}
+
 /// Puts one view behind the others in the same window.
 pub fn send_behind(child: HWND) {
     unsafe {
@@ -284,7 +327,7 @@ pub fn send_behind(child: HWND) {
 
 pub fn tell(hwnd: Option<HWND>, message: &str) {
     unsafe {
-        MessageBoxW(hwnd, &HSTRING::from(message), w!("Dust"), MB_OK | MB_ICONERROR);
+        MessageBoxW(hwnd, &HSTRING::from(tr(message)), w!("Dust"), MB_OK | MB_ICONERROR);
     }
 }
 
@@ -337,8 +380,62 @@ pub fn place_popup(popup: HWND, owner: HWND, (x, y): (i32, i32), (width, height)
     }
 }
 
+/// What Windows would write instead of this word. The engine only says that there is something, not what.
+pub fn spelling(word: &str) -> Vec<String> {
+    use windows::Win32::{Globalization::{ISpellCheckerFactory, SpellCheckerFactory}, System::Com::*};
+    let word = HSTRING::from(word);
+    let ask = |language: &str| -> Result<Vec<String>> {
+        unsafe {
+            let factory: ISpellCheckerFactory = CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER)?;
+            let found = factory.CreateSpellChecker(&HSTRING::from(language))?.Suggest(&word)?;
+            let mut words = Vec::new();
+            let mut next = [windows::core::PWSTR::null()];
+            while words.len() < 4 && found.Next(&mut next, None).is_ok() && !next[0].is_null() {
+                words.push(next[0].to_string().unwrap_or_default());
+                CoTaskMemFree(Some(next[0].0.cast()));
+                next[0] = windows::core::PWSTR::null();
+            }
+            Ok(words)
+        }
+    };
+    let own = language();
+    [own.as_str(), "en-US"].iter().find_map(|l| ask(l).ok().filter(|w| !w.is_empty())).unwrap_or_default().into_iter().filter(|w| word != w.as_str()).collect()
+}
+
+/// Makes a file on the desktop that starts this program. Tests put it in a folder of their own.
+pub fn desktop_link(name: &str, with: &str, folder: Option<&std::path::Path>) -> bool {
+    use windows::{core::Interface, Win32::{System::Com::*, UI::Shell::{FOLDERID_Desktop, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink}}};
+    let name: String = name.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { ' ' } else { c }).collect();
+    let make = || -> Result<()> {
+        unsafe {
+            let folder = match folder {
+                Some(folder) => folder.to_owned(),
+                None => {
+                    let found = SHGetKnownFolderPath(&FOLDERID_Desktop, KF_FLAG_DEFAULT, None)?;
+                    let path = found.to_string().unwrap_or_default();
+                    CoTaskMemFree(Some(found.0.cast()));
+                    path.into()
+                }
+            };
+            let program = HSTRING::from(std::env::current_exe().unwrap_or_default().as_os_str());
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&program)?;
+            link.SetArguments(&HSTRING::from(with))?;
+            link.SetIconLocation(&program, 0)?;
+            link.cast::<IPersistFile>()?.Save(&HSTRING::from(folder.join(format!("{}.lnk", name.trim())).as_os_str()), true)
+        }
+    };
+    make().is_ok()
+}
+
+pub fn take_keyboard(hwnd: HWND) {
+    unsafe {
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
 /// How far the mouse is outside a menu, whether a button is held, and whether a window of ours is in front.
-pub fn mouse_around(popup: HWND) -> Option<(i32, bool, bool)> {
+pub fn mouse_around(popup: HWND, shape: &[[i32; 4]]) -> Option<(i32, bool, bool)> {
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
     unsafe {
         let (mut r, mut at) = (RECT::default(), POINT::default());
@@ -357,7 +454,31 @@ pub fn mouse_around(popup: HWND) -> Option<(i32, bool, bool)> {
             ([VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().filter(|key| GetAsyncKeyState(key.0.into()) != 0).count() > 0, process == 0 || process == std::process::id())
         };
         let outside = |at: i32, from: i32, to: i32| (from - at).max(at - to + 1).max(0);
-        Some((outside(at.x, r.left, r.right).max(outside(at.y, r.top, r.bottom)), pressed, ours))
+        let from = |r: RECT| outside(at.x, r.left, r.right).max(outside(at.y, r.top, r.bottom));
+        let parts = shape.iter().map(|[left, top, right, bottom]| from(RECT { left: r.left + left, top: r.top + top, right: r.left + right, bottom: r.top + bottom }));
+        Some((parts.min().unwrap_or_else(|| from(r)), pressed, ours))
+    }
+}
+
+/// Lets only these parts of a popup be seen and clicked. Without any, the whole window is.
+pub fn shape(popup: HWND, parts: &[[i32; 4]]) {
+    unsafe {
+        // Windows' own frame goes around the whole window, also where nothing of it can be seen.
+        let (corners, border) = if parts.is_empty() { (DWMWCP_ROUND, DWMWA_COLOR_DEFAULT) } else { (DWMWCP_DONOTROUND, DWMWA_COLOR_NONE) };
+        let _ = DwmSetWindowAttribute(popup, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const corners).cast(), 4);
+        let _ = DwmSetWindowAttribute(popup, DWMWA_BORDER_COLOR, (&raw const border).cast(), 4);
+        if parts.is_empty() {
+            SetWindowRgn(popup, None, true);
+            return;
+        }
+        let round = scaled(popup, 24);
+        let whole = CreateRectRgn(0, 0, 0, 0);
+        for [left, top, right, bottom] in parts {
+            let part = CreateRoundRectRgn(*left, *top, right + 1, bottom + 1, round, round);
+            CombineRgn(Some(whole), Some(whole), Some(part), RGN_OR);
+            let _ = DeleteObject(part.into());
+        }
+        SetWindowRgn(popup, Some(whole), true); // from here on Windows owns it
     }
 }
 
@@ -487,12 +608,49 @@ pub fn open_file(hwnd: HWND, path: &Path) -> bool {
     unsafe { ShellExecuteW(Some(hwnd), w!("open"), &HSTRING::from(path.as_os_str()), None, None, SW_SHOWNORMAL).0 as usize > 32 }
 }
 
-pub fn open_downloads(hwnd: HWND) {
+/// Opens Windows' own list of screens to send the picture to.
+pub fn cast(hwnd: HWND) -> bool {
+    in_background() || unsafe { ShellExecuteW(Some(hwnd), w!("open"), w!("ms-settings-connectabledevices:devicediscovery"), None, None, SW_SHOWNORMAL).0 as usize > 32 }
+}
+
+/// The language in which Windows itself speaks, if Dust speaks it too. Tests ask for one by name.
+pub fn ui_language() -> Language {
+    if in_background() {
+        return std::env::var("BROWSER_TEST_LANGUAGE").ok().and_then(|l| Language::named(&l)).unwrap_or_default();
+    }
+    // The low ten bits are the language, the others the country.
+    match unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF {
+        0x01 => Language::Ar,
+        0x0A => Language::Es,
+        _ => Language::En,
+    }
+}
+
+/// The language of Windows' dates and numbers, such as "ar" or "en".
+pub fn language() -> String {
+    let mut name = [0; 85];
+    let length = unsafe { windows::Win32::Globalization::GetUserDefaultLocaleName(&mut name) }.max(1) as usize;
+    let name = String::from_utf16_lossy(&name[..length - 1]);
+    match name.split('-').next().unwrap_or_default() {
+        "" => "en".into(),
+        "zh" => name, // written in two ways
+        language => language.into(),
+    }
+}
+
+/// The Downloads folder of Windows, wherever the person has put it.
+pub fn downloads_folder() -> Option<PathBuf> {
     unsafe {
-        if let Ok(path) = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) {
-            ShellExecuteW(Some(hwnd), w!("explore"), PCWSTR(path.0), None, None, SW_SHOWNORMAL);
-            CoTaskMemFree(Some(path.0.cast()));
-        }
+        let path = SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None).ok()?;
+        let folder = path.to_string().ok().map(PathBuf::from);
+        CoTaskMemFree(Some(path.0.cast()));
+        folder
+    }
+}
+
+pub fn open_folder(hwnd: HWND, folder: &Path) {
+    unsafe {
+        ShellExecuteW(Some(hwnd), w!("explore"), &HSTRING::from(folder.as_os_str()), None, None, SW_SHOWNORMAL);
     }
 }
 

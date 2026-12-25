@@ -81,10 +81,10 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 
 - Menus, address suggestions, tab search and questions are drawn by Dust in one small window of its own (`popup.rs`, `ui/menu.*`), used again for each. It has the same locked-down page as the toolbar. Every content has a number, so a late answer to an older one is ignored. Suggestions never take the keyboard. A question waits in its own message loop, and only a clear yes counts.
 - A page's right-click menu shows the engine's own commands, without Edge's extras. In focus mode it does not offer to open links elsewhere.
-- Suggestions come only from open tabs, favorites and history on this computer; nothing typed is sent anywhere before Enter. Private windows offer no history and never see the tabs of normal windows, or the other way round.
+- Suggestions come from open tabs, favorites and history on this computer, and since "ideas while typing" below also from the search engine, unless that is switched off. Private windows offer no history and never see the tabs of normal windows, or the other way round.
 - Reader view (F9): `ui/reader.js` picks the article inside the website's page. Its answer is untrusted, so it is limited in size and shown only as plain text, without pictures or links.
 - Hidden tabs sleep after 5 minutes (30 before 0.9) (`TrySuspend`), except pinned ones and ones with sound or a download. A setting turns it off.
-- `node tests/all.mjs` runs the browser tests in three parts at the same time.
+- `node tests/all.mjs` runs the parts of the browser tests, four at the same time. `DUST_EXE` tests another copy of the program.
 - Looked at and left out: AI, VPN, sidebars, vertical tabs and split view, to stay simple.
 - Alt on its own (`SC_KEYMENU`) is ignored by our windows. It would open an invisible menu in which pages freeze until the next key. Only `node tests/drive.mjs --keys` can catch this: windows that are not in front never do it.
 - 0.6.1: a tab carried over another window's row opens a gap there and shows its place, and the carried window turns see-through. Within 20 px of the row counts. Esc cancels.
@@ -116,3 +116,75 @@ Asked for: everything reachable without shortcuts, full control over colors, a b
 - **Extensions list** like Chrome's. The engine can only switch an extension everywhere, not per website, so there is no switch for one site.
 - **Memory**: tabs sleep after 5 minutes, and a minimized window hides its page. Six heavy test pages: 436 MB awake, 254 MB resting.
 - Task Manager: Windows does know that the engine belongs to Dust (`\Work Unit(*)\App Owner Process ID`). It shows them apart while its list is searched or not sorted by name.
+
+## After 0.9: a menu like Chrome's (2026-12-25)
+
+- **Main menu** (`app/main_menu.rs`): laid out like Chrome's, with a list of its own beside most lines. All lists come with the menu, so they open at once. The popup window always has room for both columns, and `window::shape` lets only what is drawn be seen and clicked; so the menu never moves. Every line has one number, with the same meaning in the main menu and in the profile menu.
+- **Pins** in this menu show when the mouse or keyboard is on their line.
+- **Guest** (`--profile guest`): an empty profile in `.dust-guest`, deleted before it starts and after it closes. It is on no list and sees no other profile.
+- **Search results**: the address bar shows the words and the engine, but only on that engine's own results page and with a secure connection. Everywhere else it shows the host.
+- **Google Lens** takes pictures only from the person, so Dust copies a picture of the page to paste there. **Translate** sends the page's address to Google, only when chosen, and never for pages of this computer.
+- Left out: "Sign in on your phone" and Chrome's sign-in and sync, which are closed to other browsers.
+- WebView2 158 no longer reads its environment variable for arguments. The tests use `BROWSER_TEST_ARGUMENTS`, which only debug builds of Dust read.
+
+## After 0.9: ideas while typing, own sites, less memory
+
+**Ideas while typing.** Dust asks the chosen engine what the words may become, after a pause of 110 ms and one question at a time, on a thread of its own (`guesses.rs`). Open tabs, bookmarks and visited pages come first, at most four, and the engine's words fill the rest. Nothing goes out for addresses, mail addresses, more than eight digits, or in private windows, and a setting switches it off. No cookies are sent. A late answer never opens a closed list, and never moves lines while the arrow keys are on one. Brave Search refuses such questions from Dust, so it is not asked.
+
+**Own sites on the homepage.** A name and an address, kept in `sites.json`, at most 24, separate from bookmarks. "Add" is the last tile; the pencil on a tile changes or removes it.
+
+**Memory.** Suspending a page frees almost nothing (465 of 477 MB stayed in a test with six heavy pages). So a page that has slept for 30 minutes, or 5 when Windows reports 85 % of its memory in use, is closed and loaded again, at the same scroll position, when its tab is opened. In the same test this left 210 MB. It is only done when nothing is lost: `rest.js` looks for typed text, changed boxes, editors, frames in use, session storage and a page that asks before it closes, and pages with a way back or forward, pinned ones, private ones and ones with sound, a download or developer tools stay.
+
+**Developer tools.** Copilot, the welcome page and the editor themes are switched off with engine flags. The engine has no setting that removes the smaller tabs beside Styles. Our own line above the tools shows the page as wide as a phone or a tablet, and reloads without the cache.
+
+**Google's check for robots.** It comes from Google's view of the network and of a private window without cookies. Dust does not get around it. It offers the same words to another engine, and private windows can have an engine of their own.
+
+**Movement.** A list beside the menu, a new site and its dialog come in with opacity and transform in under 200 ms. From the keyboard, and with reduced motion, they appear at once.
+
+## After 0.9: the site's menu, focus mode with a goal, settings in sections
+
+**What others get wrong.** People complain that settings are one long page, that an option sits under a name nobody expects, and that the search in settings misses things. Tools that block everything raise output, but for people with less self-control longer work without breaks also raised stress (Microsoft Research, 32 people). So Dust has short sections, a search that knows other names for things, and a focus mode that asks instead of locking.
+
+**The lock** opens a menu of the site (`app/site.rs`, `shows.site` in `ui/menu.js`): the connection, only the permissions that were set or used, cookies with their number, and tracking prevention. The rest is one step further, in the same menu.
+
+- Rules live in `site-rules.json` (`site_rules.rs`), one per site and kind. "Always allow" is offered only over a secure connection or for this computer, never in private windows, which forget with the tab. A rule for all sites can only block.
+- The engine never stores permissions itself. Every request comes to Dust, which answers from its own rules. A page that already has something keeps it until it is loaded again, so the menu offers that.
+- Limits of the engine: tracking prevention holds for a whole profile, not for one site, and it doesn't say how many trackers it held back. The menu shows the level and leads to the settings.
+
+**Focus mode** (`focus.rs`, `app/work.rs`) starts from a card: a goal, a length, staying on the site, muting other tabs. The bar shows whole minutes and counts seconds only in the last one.
+
+- With "stay on this site", another site is stopped before it is asked for, and the person chooses: stay, open it afterwards, or allow it. Links that would open a new tab are saved too, 20 at most, and wait in unloaded tabs after leaving.
+- When time is up nothing closes. A line suggests a short break and offers five more minutes.
+
+**Settings** (`ui/settings.js`): sections on the left, one shown at a time. The controls are drawn once and then follow the state, so changing one never moves the page or takes the keyboard away. New: page size, sleep delay, download folder, asking where to save, tracking prevention, permissions for all sites, deleting by time and kind, defaults of focus mode, and a reset that keeps everything personal. Ctrl+Shift+Delete opens the choices instead of a question about everything.
+
+
+## After 0.9: Dust's own menus, ads and betting sites, passwords, keys, backgrounds
+
+**Ads and unwanted pages** (`shield.rs`, `lists.rs`, `guard.rs`, `app/gate.rs`). Requests are checked against public lists, kept ready on this computer for all profiles. A new window is judged by what was pressed: an advertiser or betting site never opens, a link opens what it names, and anything else asks. A page that sends itself to a betting site is stopped. The shield can be off for one site, from the lock.
+
+- Limits: in a frame of another site Dust can't see what was pressed, so it asks. A new betting address that is on no list and has no telling name can get through.
+
+**Programs.** A download that would have been stopped with its new tab is now kept, and a program waits for "Keep" or "Discard".
+
+**Passwords** (`passwords.rs`, `seal.rs`, `app/keeper.rs`). Dust asks, stores and fills them itself, locked with the Windows account. Showing or copying one asks Windows who is there. Passwords the engine saved before can't be read from it, but can be imported from a file.
+
+**The right-click menu** (`app/page_menu.rs`) is built from what was clicked. Round buttons for the usual things, then only lines that do something here. The engine names a wrong word but not what to write, so better words come from the Windows spelling checker. The engine also says now and then that a picture has no address when it has one; only the address counts.
+
+**The account line** follows the search engine. DuckDuckGo and Brave Search have no account, so theirs opens the search settings.
+
+**Keys** (`shortcuts.rs`, `ui/keys.js`) live in `shortcuts.json` of each profile. Keys that are taken say by what, and can be moved in one click.
+
+**Profiles** show a name and a face. The pencil appears on hover and with the keyboard, and opens the rest. A profile can have an icon on the desktop.
+
+**Customize** has four parts. Eight backgrounds (`ui/scenes.js`) are painted by a shader once, kept as a picture, and the graphics card is let go, so an open homepage does no work.
+
+## Languages: English, Arabic and Spanish
+
+**One list** (`browser-core/words.txt`, read by `words.rs`) holds every text as `English | Arabic | Spanish`. The program and its pages use the same list, and the English text is the key, so the code stays readable. A test reads the code and fails when a text is missing from the list. A text that isn't there is shown in English.
+
+**The choice** is the first line of Settings > Appearance, for each profile. Without one Dust follows Windows, and uses English when Windows speaks another language. Changing it draws the interface again; open pages are not touched. "Translate" on a page goes to the same language.
+
+**Arabic** runs from right to left: tabs, toolbar, menus and panel are mirrored, and so are the window buttons, as in other browsers. The style sheets say "start" and "end" instead of left and right, and dragging counts from the edge where the row starts. Addresses, keys and names of websites keep their own direction. The engine's developer tools stay at the right.
+
+**To add a language**: a column in `words.txt`, a line in `Language`, and one in the chooser in `ui/settings.js`.

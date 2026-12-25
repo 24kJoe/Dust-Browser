@@ -2,6 +2,36 @@
 
 use crate::stores::PageEntry;
 
+const LONGEST: usize = 100;
+
+/// Whether these words may be sent to the search engine while they are still being typed.
+/// What looks like an address for mail, a card or a phone number waits until the person really searches for it.
+pub fn may_ask(text: &str) -> bool {
+    let text = text.trim();
+    !text.is_empty() && text.chars().count() <= LONGEST && !text.contains(['@', '\\']) && !text.contains("://")
+        && text.chars().filter(|c| c.is_numeric()).count() <= 8 && !text.contains(char::is_control)
+}
+
+/// Reads the engine's answer, `["typed", ["one", "two"], ...]`. It comes from outside, so anything odd in it is left out.
+pub fn guesses(answer: &[u8], typed: &str, limit: usize) -> Vec<String> {
+    let Ok(answer) = serde_json::from_slice::<serde_json::Value>(answer) else { return Vec::new() };
+    let mut seen = vec![typed.trim().to_lowercase()];
+    let mut found = Vec::new();
+    for words in answer[1].as_array().into_iter().flatten().filter_map(|w| w.as_str()) {
+        let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+        let odd = |c: char| c.is_control() || matches!(c, '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}');
+        if words.is_empty() || words.chars().count() > LONGEST || words.contains(odd) || seen.contains(&words.to_lowercase()) {
+            continue;
+        }
+        seen.push(words.to_lowercase());
+        found.push(words);
+        if found.len() == limit {
+            break;
+        }
+    }
+    found
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
     Tab(usize),
