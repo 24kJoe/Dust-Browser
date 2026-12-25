@@ -1,6 +1,6 @@
 //! What the browser remembers, kept as small files on this computer.
 
-use crate::{address::display_host, json_file};
+use crate::{address::display_host, groups::Group, json_file, look::short};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, HashMap}, io, path::{Path, PathBuf}};
 use url::Url;
@@ -32,6 +32,11 @@ pub struct Session {
     /// How many tabs at the start are pinned.
     #[serde(default)]
     pub pinned: usize,
+    #[serde(default)]
+    pub groups: Vec<Group>,
+    /// For each address, its place in the list of groups.
+    #[serde(default)]
+    pub grouped: Vec<Option<usize>>,
 }
 
 fn matching<'a>(items: &'a [PageEntry], text: &str) -> Vec<&'a PageEntry> {
@@ -126,6 +131,17 @@ impl FavoritesStore {
     }
 }
 
+impl FavoritesStore {
+    pub fn rename(&mut self, url: &str, title: &str) -> io::Result<()> {
+        let title = short(title, 200);
+        match self.items.iter_mut().find(|p| p.url == url) {
+            Some(p) if !title.is_empty() => p.title = title,
+            _ => return Ok(()),
+        }
+        json_file::save(&self.path, &self.items)
+    }
+}
+
 /// Small pictures of sites, by host, for the homepage.
 pub struct IconStore {
     path: PathBuf,
@@ -168,11 +184,13 @@ struct Settings {
     restore_tabs: bool,
     show_frequent: bool,
     sleep_tabs: bool,
+    save_passwords: bool,
+    autofill: bool,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true, sleep_tabs: true }
+        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true, sleep_tabs: true, save_passwords: true, autofill: true }
     }
 }
 
@@ -206,6 +224,25 @@ impl SettingsStore {
 
     pub fn sleep_tabs(&self) -> bool {
         self.data.sleep_tabs
+    }
+
+    pub fn save_passwords(&self) -> bool {
+        self.data.save_passwords
+    }
+
+    pub fn set_save_passwords(&mut self, value: bool) -> io::Result<()> {
+        self.data.save_passwords = value;
+        json_file::save(&self.path, &self.data)
+    }
+
+    /// Whether names and addresses typed into forms are offered again.
+    pub fn autofill(&self) -> bool {
+        self.data.autofill
+    }
+
+    pub fn set_autofill(&mut self, value: bool) -> io::Result<()> {
+        self.data.autofill = value;
+        json_file::save(&self.path, &self.data)
     }
 
     pub fn set_sleep_tabs(&mut self, value: bool) -> io::Result<()> {
@@ -251,6 +288,9 @@ impl SessionStore {
         let mut session: Session = json_file::load(&self.path)?;
         session.active = session.active.min(session.urls.len().saturating_sub(1));
         session.pinned = session.pinned.min(session.urls.len());
+        session.grouped.resize(session.urls.len(), None);
+        let groups = session.groups.len();
+        session.grouped.iter_mut().for_each(|g| *g = g.filter(|g| *g < groups));
         Ok(session)
     }
 }

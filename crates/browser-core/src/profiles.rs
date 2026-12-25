@@ -1,0 +1,101 @@
+//! Several people, or several sides of one person, each with their own bookmarks, history, passwords and look.
+//! The first profile lives where Dust always kept its data; every other one has a folder in "Profiles".
+
+use crate::{groups::GROUP_COLORS, json_file, look::short};
+use serde::{Deserialize, Serialize};
+use std::{collections::hash_map::RandomState, fs, hash::BuildHasher, io, path::{Path, PathBuf}};
+
+pub const FIRST: &str = "first";
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+    pub color: String,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Profiles {
+    pub list: Vec<Person>,
+    /// The one that Dust opens with.
+    pub start: String,
+}
+
+fn is_id(id: &str) -> bool {
+    (1..=32).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+}
+
+fn color(name: &str) -> String {
+    GROUP_COLORS.iter().find(|c| **c == name).unwrap_or(&"blue").to_string()
+}
+
+impl Profiles {
+    pub fn load(root: &Path) -> io::Result<Self> {
+        let mut p: Self = json_file::load(&root.join("profiles.json"))?;
+        p.list.retain(|x| is_id(&x.id));
+        if p.get(FIRST).is_none() {
+            p.list.insert(0, Person { id: FIRST.into(), name: "Me".into(), color: "teal".into() });
+        }
+        if p.get(&p.start).is_none() {
+            p.start = FIRST.into();
+        }
+        Ok(p)
+    }
+
+    /// Reads the list again first: another profile's Dust may have changed it.
+    pub fn change<T>(root: &Path, change: impl FnOnce(&mut Self) -> T) -> io::Result<T> {
+        let mut p = Self::load(root)?;
+        let result = change(&mut p);
+        json_file::save(&root.join("profiles.json"), &p)?;
+        Ok(result)
+    }
+
+    pub fn get(&self, id: &str) -> Option<&Person> {
+        self.list.iter().find(|p| p.id == id)
+    }
+
+    pub fn add(&mut self, name: &str, wanted: &str) -> String {
+        let id = loop {
+            let id = format!("p{:x}", RandomState::new().hash_one(self.list.len()));
+            if self.get(&id).is_none() {
+                break id;
+            }
+        };
+        let name = Some(short(name, 40)).filter(|n| !n.is_empty()).unwrap_or_else(|| format!("Profile {}", self.list.len() + 1));
+        self.list.push(Person { id: id.clone(), name, color: color(wanted) });
+        id
+    }
+
+    pub fn edit(&mut self, id: &str, name: &str, wanted: &str) {
+        if let Some(p) = self.list.iter_mut().find(|p| p.id == id) {
+            let name = short(name, 40);
+            if !name.is_empty() {
+                p.name = name;
+            }
+            p.color = color(wanted);
+        }
+    }
+
+    pub fn folder(&self, root: &Path, id: &str) -> Option<PathBuf> {
+        let known = self.get(id)?;
+        Some(if known.id == FIRST { root.to_owned() } else { root.join("Profiles").join(&known.id) })
+    }
+}
+
+/// Takes a profile off the list and deletes its folder. Only for one that is not open.
+pub fn delete(root: &Path, id: &str) -> io::Result<()> {
+    let p = Profiles::load(root)?;
+    let folder = p.folder(root, id).filter(|_| id != FIRST).ok_or_else(|| io::Error::other("This profile can't be deleted."))?;
+    // The data goes first: a list without the profile would leave its passwords behind unseen.
+    match fs::remove_dir_all(&folder) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
+    Profiles::change(root, |p| {
+        p.list.retain(|x| x.id != id);
+        if p.start == id {
+            p.start = FIRST.into();
+        }
+    })
+}

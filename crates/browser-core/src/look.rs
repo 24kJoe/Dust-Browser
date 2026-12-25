@@ -1,0 +1,248 @@
+//! How Dust looks: colours, shapes, and what is where. Everything the person chooses is checked, and text stays readable on any colour.
+
+use crate::json_file;
+use serde::{Deserialize, Serialize};
+use std::{collections::BTreeMap, io, path::Path};
+
+/// Colours by name, as the pages use them.
+pub type Palette = BTreeMap<&'static str, String>;
+type Rgb = [f64; 3];
+
+/// The colours Dust offers. Everything else is mixed from the one that is chosen; the first is Dust's own look.
+pub const SWATCHES: [(&str, &str); 14] = [
+    ("Dust", ""), ("Graphite", "#6b6b6b"), ("Slate", "#5d6f86"), ("Blue", "#3b6fd4"), ("Sky", "#2f9bd8"), ("Teal", "#1f8a84"), ("Green", "#3c8a46"),
+    ("Olive", "#7c8a2e"), ("Gold", "#c99a1a"), ("Orange", "#d46a2a"), ("Red", "#c7403c"), ("Pink", "#cf4f86"), ("Purple", "#8250c4"), ("Lavender", "#8f82d8"),
+];
+/// What can have a colour of its own.
+pub const PARTS: [&str; 8] = ["strip", "bar", "field", "page", "text", "accent", "line", "mote"];
+pub const FONTS: [&str; 5] = ["system", "rounded", "classic", "book", "mono"];
+pub const DENSITIES: [&str; 3] = ["compact", "normal", "roomy"];
+/// Every button that can be in the toolbar, besides the menu.
+pub const BUTTONS: [&str; 13] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile"];
+const BUTTONS_AT_FIRST: [&str; 8] = ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"];
+const SAVED_LIMIT: usize = 50;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Style {
+    /// The one colour the rest is mixed from.
+    pub color: Option<String>,
+    /// Parts with a colour of their own, separately for the light and the dark look.
+    pub light: BTreeMap<String, String>,
+    pub dark: BTreeMap<String, String>,
+    pub corners: u16,
+    pub font: String,
+}
+
+impl Default for Style {
+    fn default() -> Self {
+        Self { color: None, light: BTreeMap::new(), dark: BTreeMap::new(), corners: 9, font: "system".into() }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Saved {
+    pub name: String,
+    pub style: Style,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Look {
+    pub style: Style,
+    pub saved: Vec<Saved>,
+    pub density: String,
+    pub buttons: Vec<String>,
+    pub address_left: bool,
+    pub bookmarks_bar: bool,
+    pub clock: bool,
+    pub motes: bool,
+    pub home_bookmarks: bool,
+    /// Whether the homepage shows the person's own picture, and how much it is darkened.
+    pub picture: bool,
+    pub dim: u16,
+}
+
+impl Default for Look {
+    fn default() -> Self {
+        Self {
+            style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false,
+            bookmarks_bar: true, clock: true, motes: true, home_bookmarks: true, picture: false, dim: 30,
+        }
+    }
+}
+
+impl Style {
+    fn clean(&mut self) {
+        self.color = self.color.take().and_then(|c| tidy(&c));
+        for own in [&mut self.light, &mut self.dark] {
+            *own = std::mem::take(own).into_iter().filter(|(part, _)| PARTS.contains(&part.as_str())).filter_map(|(part, c)| Some((part, tidy(&c)?))).collect();
+        }
+        self.corners = self.corners.min(20);
+        if !FONTS.contains(&self.font.as_str()) {
+            self.font = "system".into();
+        }
+    }
+}
+
+impl Look {
+    pub fn load(dir: &Path) -> io::Result<Self> {
+        let mut look: Self = json_file::load(&dir.join("look.json"))?;
+        look.clean();
+        Ok(look)
+    }
+
+    pub fn save(&self, dir: &Path) -> io::Result<()> {
+        json_file::save(&dir.join("look.json"), self)
+    }
+
+    /// Drops everything that is not one of the choices.
+    pub fn clean(&mut self) {
+        self.style.clean();
+        self.saved.truncate(SAVED_LIMIT);
+        for saved in &mut self.saved {
+            saved.style.clean();
+            saved.name = short(&saved.name, 40);
+        }
+        self.saved.retain(|s| !s.name.is_empty());
+        if !DENSITIES.contains(&self.density.as_str()) {
+            self.density = "normal".into();
+        }
+        let mut seen = Vec::new();
+        self.buttons.retain(|b| BUTTONS.contains(&b.as_str()) && !seen.contains(b) && { seen.push(b.clone()); true });
+        self.dim = self.dim.min(90);
+    }
+}
+
+/// The start of a text the person typed, without space around it.
+pub fn short(text: &str, limit: usize) -> String {
+    text.trim().chars().filter(|c| !c.is_control()).take(limit).collect::<String>().trim_end().to_owned()
+}
+
+/// A picture that can be shown as it is, and nothing that could mean something else to the page.
+pub fn is_picture(address: &str) -> bool {
+    ["jpeg", "png", "webp"].iter().filter_map(|kind| address.strip_prefix(&format!("data:image/{kind};base64,")))
+        .any(|data| !data.is_empty() && data.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'+' | b'/' | b'=')))
+}
+
+fn tidy(color: &str) -> Option<String> {
+    parse(color).map(hex)
+}
+
+fn parse(color: &str) -> Option<Rgb> {
+    let digits = color.strip_prefix('#').filter(|d| d.len() == 6 && d.bytes().all(|b| b.is_ascii_hexdigit()))?;
+    let part = |i: usize| u8::from_str_radix(&digits[i..i + 2], 16).ok().map(|v| f64::from(v) / 255.0);
+    Some([part(0)?, part(2)?, part(4)?])
+}
+
+fn hex(c: Rgb) -> String {
+    let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+fn luminance(c: Rgb) -> f64 {
+    let [r, g, b] = c.map(|v| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) });
+    0.2126 * r + 0.7152 * g + 0.0722 * b
+}
+
+fn between(a: Rgb, b: Rgb) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+
+/// How well two colours can be told apart, from 1 to 21. Text needs 4.5.
+pub fn contrast(a: &str, b: &str) -> f64 {
+    parse(a).zip(parse(b)).map_or(1.0, |(a, b)| between(a, b))
+}
+
+fn mix(a: Rgb, b: Rgb, share: f64) -> Rgb {
+    std::array::from_fn(|i| a[i] + (b[i] - a[i]) * share)
+}
+
+fn hsl(h: f64, s: f64, l: f64) -> Rgb {
+    let a = s * l.min(1.0 - l);
+    [0.0, 8.0, 4.0].map(|n| {
+        let k = (n + h * 12.0) % 12.0;
+        l - a * (k - 3.0).min(9.0 - k).clamp(-1.0, 1.0)
+    })
+}
+
+fn hue_and_strength([r, g, b]: Rgb) -> (f64, f64) {
+    let (max, min) = (r.max(g).max(b), r.min(g).min(b));
+    let (d, l) = (max - min, (max + min) / 2.0);
+    if d < 1e-6 {
+        return (0.0, 0.0);
+    }
+    let h = if max == r { (g - b) / d + if g < b { 6.0 } else { 0.0 } } else if max == g { (b - r) / d + 2.0 } else { (r - g) / d + 4.0 };
+    (h / 6.0, d / (1.0 - (2.0 * l - 1.0).abs()).max(1e-6))
+}
+
+/// The nearest colour to the wanted one that can be read on this background.
+fn readable(wanted: Rgb, on: Rgb) -> Rgb {
+    let goal = if between([0.0; 3], on) > between([1.0; 3], on) { [0.0; 3] } else { [1.0; 3] };
+    // Rounding to whole steps must not take it below the limit.
+    (0..=20).map(|i| mix(wanted, goal, f64::from(i) / 20.0)).find(|c| between(*c, on) >= 4.55).unwrap_or(goal)
+}
+
+struct Base {
+    strip: Rgb, bar: Rgb, field: Rgb, page: Rgb, text: Rgb, muted: Rgb, line: Rgb, accent: Rgb, mote: Rgb, danger: Rgb,
+}
+
+fn known(c: &str) -> Rgb {
+    parse(c).unwrap_or_default()
+}
+
+fn base(color: Option<Rgb>, dark: bool) -> Base {
+    let danger = known(if dark { "#ff9d94" } else { "#b3261e" });
+    let Some(color) = color else {
+        let c = if dark { ["#161514", "#262422", "#353230", "#1c1b1a", "#f2eeea", "#b5ada6", "#393532", "#8cc9d8", "#e9b562"] }
+            else { ["#e7e4e0", "#f7f5f3", "#ebe8e4", "#fcfbfa", "#24211f", "#67605a", "#dcd7d1", "#1d6478", "#b98a3e"] }.map(known);
+        return Base { strip: c[0], bar: c[1], field: c[2], page: c[3], text: c[4], muted: c[5], line: c[6], accent: c[7], mote: c[8], danger };
+    };
+    let (h, s) = hue_and_strength(color);
+    let tone = |share: f64, l: f64| hsl(h, (s * share).min(share), l);
+    if dark {
+        Base { strip: tone(0.45, 0.085), bar: tone(0.34, 0.155), field: tone(0.3, 0.225), page: tone(0.36, 0.115), text: tone(0.25, 0.94), muted: tone(0.2, 0.72),
+            line: tone(0.25, 0.25), accent: tone(0.8, 0.72), mote: tone(0.9, 0.68), danger }
+    } else {
+        Base { strip: tone(0.55, 0.855), bar: tone(0.6, 0.955), field: tone(0.5, 0.905), page: tone(0.6, 0.98), text: tone(0.3, 0.12), muted: tone(0.2, 0.36),
+            line: tone(0.35, 0.83), accent: tone(0.8, 0.36), mote: tone(0.8, 0.5), danger }
+    }
+}
+
+pub fn palette(style: &Style, dark: bool) -> Palette {
+    let own = if dark { &style.dark } else { &style.light };
+    let chosen = |part: &str| own.get(part).and_then(|c| parse(c));
+    derive(base(style.color.as_deref().and_then(parse), dark), chosen)
+}
+
+/// Private windows look different at a glance, so they keep their own colours.
+pub fn private_palette() -> Palette {
+    let c = ["#17132a", "#29233f", "#3a3256", "#1b1729", "#f2eeea", "#b5ada6", "#40385c", "#c3b2f7", "#b9a5f0", "#ff9d94"].map(known);
+    derive(Base { strip: c[0], bar: c[1], field: c[2], page: c[3], text: c[4], muted: c[5], line: c[6], accent: c[7], mote: c[8], danger: c[9] }, |_| None)
+}
+
+fn derive(b: Base, own: impl Fn(&str) -> Option<Rgb>) -> Palette {
+    const NAMES: [[&str; 5]; 4] = [
+        ["strip", "strip-text", "strip-muted", "strip-ink", "strip-danger"], ["bar", "bar-text", "bar-muted", "bar-ink", "bar-danger"],
+        ["field", "field-text", "field-muted", "field-ink", "field-danger"], ["page", "page-text", "page-muted", "page-ink", "page-danger"],
+    ];
+    let mut p = Palette::new();
+    let accent = own("accent").unwrap_or(b.accent);
+    let bar = own("bar").unwrap_or(b.bar);
+    // Boxes follow a bar with its own colour, so they never look forgotten.
+    let field = own("field").unwrap_or_else(|| if own("bar").is_some() { mix(bar, readable(b.text, bar), 0.09) } else { b.field });
+    for (names, ground) in NAMES.iter().zip([own("strip").unwrap_or(b.strip), bar, field, own("page").unwrap_or(b.page)]) {
+        // The person's own text colour is used wherever it can be read.
+        let text = own("text").filter(|c| between(*c, ground) >= 4.5).unwrap_or_else(|| readable(b.text, ground));
+        let muted = if own("text").is_some() { mix(text, ground, 0.3) } else { b.muted };
+        for (name, color) in names.iter().zip([ground, text, if between(muted, ground) >= 4.5 { muted } else { readable(mix(text, ground, 0.35), ground) }, readable(accent, ground), readable(b.danger, ground)]) {
+            p.insert(name, hex(color));
+        }
+    }
+    p.insert("line", hex(own("line").unwrap_or_else(|| if own("bar").is_some() { mix(bar, readable(b.text, bar), 0.15) } else { b.line })));
+    p.insert("accent", hex(accent));
+    p.insert("on-accent", hex(if between([1.0; 3], accent) >= 4.5 { [1.0; 3] } else { [0.0; 3] }));
+    p.insert("mote", hex(own("mote").unwrap_or(b.mote)));
+    p
+}

@@ -3,10 +3,16 @@
 pub mod connection;
 pub mod address;
 pub mod closed_tabs;
+pub mod download_log;
 pub mod download_risk;
+pub mod extension;
+pub mod groups;
 pub mod https_policy;
 pub mod json_file;
+pub mod look;
+pub mod media;
 pub mod permission;
+pub mod profiles;
 pub mod reader;
 pub mod rename;
 pub mod stores;

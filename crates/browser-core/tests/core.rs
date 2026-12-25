@@ -240,7 +240,7 @@ fn a_search_address_that_is_not_https_falls_back_to_the_default() {
 #[test]
 fn session_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let session = Session { urls: vec!["https://one.test/".into(), "https://two.test/".into()], active: 1, pinned: 1 };
+    let session = Session { urls: vec!["https://one.test/".into(), "https://two.test/".into()], active: 1, pinned: 1, grouped: vec![None, None], ..Default::default() };
     SessionStore::open(dir.path()).save(&session).unwrap();
     assert_eq!(SessionStore::open(dir.path()).load().unwrap(), session);
 }
