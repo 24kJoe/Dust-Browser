@@ -319,6 +319,13 @@ pub fn setup_site(
                 let Some(args) = args else { return Ok(()) };
                 let id = get(|v| args.NavigationId(v));
                 let url = Url::parse(&text(|v| args.Uri(v))).ok();
+                // What the button in Chrome's store leads to. Any page could say this, so it is only a hint.
+                if url.as_ref().is_some_and(|u| u.scheme() == "dust-add") {
+                    if flag(|v| args.IsUserInitiated(v)) {
+                        post(Event::StorePressed(tab));
+                    }
+                    return args.SetCancel(true);
+                }
                 let Some(url) = url else {
                     post(Event::Started { tab, id, url: None });
                     return Ok(());
@@ -510,7 +517,7 @@ pub fn setup_site(
 
 /// The engine's own lines for what was right-clicked, without the ones that belong to Edge.
 fn menu_items(found: &ICoreWebView2ContextMenuItemCollection) -> Result<Vec<MenuItem>> {
-    const LEFT_OUT: [&str; 7] = ["share", "webCapture", "inspectElement", "createQrCode", "webSelect", "readAloud", "openLinkInEdge"];
+    const LEFT_OUT: [&str; 6] = ["share", "webCapture", "createQrCode", "webSelect", "readAloud", "openLinkInEdge"];
     let mut items = Vec::new();
     unsafe {
         for i in 0..get(|v| found.Count(v)) {
@@ -525,7 +532,7 @@ fn menu_items(found: &ICoreWebView2ContextMenuItemCollection) -> Result<Vec<Menu
             let label = text(|v| item.Label(v)).replace("&&", "\u{1}").replace('&', "").replace('\u{1}', "&");
             items.push(MenuItem {
                 id: if line { 0 } else { get(|v| item.CommandId(v)) },
-                label: if name == "openLinkInNewWindow" { "Open link in new tab".into() } else { label },
+                label: match name.as_str() { "openLinkInNewWindow" => "Open link in new tab".into(), "inspectElement" => "Inspect".into(), _ => label },
                 name,
                 keys: text(|v| item.ShortcutKeyDescription(v)),
                 enabled: flag(|v| item.IsEnabled(v)),
@@ -543,6 +550,12 @@ pub fn read_article(core: &ICoreWebView2, tab: TabId, show: bool) -> Result<()> 
         Ok(())
     }));
     unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/reader.js")), &done) }
+}
+
+/// Lets the button of a page in Chrome's store work.
+pub fn help_store(core: &ICoreWebView2) -> Result<()> {
+    let done = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/store.js")), &done) }
 }
 
 /// Lets a hidden page rest. The engine wakes it when it is shown, and refuses when the page is still busy.
@@ -797,4 +810,9 @@ pub fn start_find(environment: &ICoreWebView2Environment, find: &ICoreWebView2Fi
         options.SetSuppressDefaultFindDialog(true)?;
         find.Start(&options, &FindStartCompletedHandler::create(Box::new(move |_| { post(Event::FindChanged); Ok(()) })))
     }
+}
+
+/// The number of the engine's own process.
+pub fn process(core: &ICoreWebView2) -> u32 {
+    get(|v| unsafe { core.BrowserProcessId(v) })
 }

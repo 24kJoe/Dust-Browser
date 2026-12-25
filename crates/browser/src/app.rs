@@ -2,7 +2,7 @@
 
 mod features;
 
-use crate::{downloads::{Download, describe_logged}, engine::{self, OwnPage, Profile}, events::*, popup::{Anchor, Kind, Popup, Side}, shortcuts::Shortcut, tab::*, window};
+use crate::{downloads::{Download, describe_logged}, engine::{self, OwnPage, Profile}, events::*, popup::{Anchor, Kind, Popup, Side}, shortcuts::Shortcut, tab::*, tools::{EDGE, HEAD, Place, Tools, ToolsSide}, window};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use browser_core::connection::Connection;
 use browser_core::{
@@ -88,6 +88,7 @@ struct Window {
     hwnd: HWND,
     private: bool,
     ui: Option<(ICoreWebView2Controller, ICoreWebView2)>,
+    ui_window: Option<HWND>,
     ready: bool,
     chrome_height: i32,
     panel: Option<Panel>,
@@ -111,7 +112,9 @@ struct Window {
     /// Focus mode: the one tab that may show. Nothing else opens until it is left.
     only: Option<TabId>,
     last_state: String,
-    last_layout: Option<(RECT, RECT, TabId, bool)>,
+    last_layout: Option<(RECT, RECT, TabId, bool, Option<RECT>)>,
+    /// Where the developer tools are, with their edge and the line above them.
+    tools: Option<RECT>,
 }
 
 impl Window {
@@ -184,6 +187,11 @@ pub struct App {
     look: Look,
     log: DownloadLog,
     extensions: Vec<crate::extensions::Extension>,
+    /// The extension that is being fetched from the store, and the window it was asked for in.
+    fetching: Option<(WindowId, String)>,
+    tools: Place,
+    /// The tab whose developer tools are just opening.
+    tools_for: Option<TabId>,
     /// An extension the engine is just being given.
     candidate: Option<(WindowId, crate::extensions::Candidate)>,
     /// Whether the engine was asked if it still has them all.
@@ -212,14 +220,17 @@ impl App {
             icons: data.icons,
             saved_session: data.session,
             sessions: data.sessions,
-            data_dir: data.dir,
-            placement: data.placement,
-            helper: features::Helper::default(),
+            tools: Place::load(&data.dir),
+            tools_for: None,
+            fetching: None,
             look: data.look,
             log: data.log,
             extensions: data.extensions,
             candidate: None,
             extensions_checked: false,
+            data_dir: data.dir,
+            placement: data.placement,
+            helper: features::Helper::default(),
             root: data.root,
             person: data.person,
             profiles: data.profiles,
@@ -274,10 +285,10 @@ impl App {
         }
         let active = tabs[selected.min(tabs.len() - 1)].id;
         self.windows.push(Window {
-            id, hwnd, private, ui: None, ready: false, chrome_height: 0, panel: None, panel_width: 0, groups, tabs, active, policy, focus: None,
+            id, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: 0, panel: None, panel_width: 0, groups, tabs, active, policy, focus: None,
             maximize: first && self.placement.is_some_and(|p| p.maximized),
             bad_hosts: HashSet::new(), details: None, find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false, only: None, last_state: String::new(),
-            last_layout: None,
+            last_layout: None, tools: None,
         });
         engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result)))
     }
@@ -287,7 +298,7 @@ impl App {
         let Some(w) = self.window(window).filter(|w| w.tabs.iter().any(|t| t.id == id)) else { return Ok(()) };
         let (old, private) = (w.hwnd, w.private);
         if w.tabs.len() == 1 || w.only.is_some() {
-            self.carried = Some(window).filter(|_| w.only.is_none());
+            self.carried = w.only.is_none().then_some(window);
             window::drag(old, x, y);
             return Ok(());
         }
@@ -295,9 +306,9 @@ impl App {
         let hwnd = window::create(new, self.dark(private), &self.colors(private)["strip"], window::placement(old))?;
         let Some(w) = self.window(window) else { return Ok(()) };
         let window_like_it = Window {
-            id: new, hwnd, private, ui: None, ready: false, chrome_height: w.chrome_height, panel: None, panel_width: 0, groups: Vec::new(), tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
+            id: new, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: w.chrome_height, panel: None, panel_width: 0, groups: Vec::new(), tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
             focus: None, maximize: false, bad_hosts: HashSet::new(), details: None, find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false,
-            only: None, last_state: String::new(), last_layout: None,
+            only: None, last_state: String::new(), last_layout: None, tools: None,
         };
         self.windows.push(window_like_it);
         self.hand_over(id, new);
@@ -332,6 +343,9 @@ impl App {
             unsafe {
                 let _ = controller.SetParentWindow(w.hwnd);
             }
+        }
+        if let Some(tools) = &tab.tools {
+            tools.move_to(w.hwnd);
         }
         w.tabs.push(tab);
         w.bad_hosts.extend(bad_hosts);
@@ -448,7 +462,10 @@ impl App {
                 if self.popup.takes_keyboard() || self.popup.gave_back(id) {
                     return;
                 }
-                if let Some(w) = self.window(id) {
+                // A click in the developer tools gives them the keyboard.
+                if let Some(w) = self.window(id)
+                    && w.tab().and_then(|t| t.tools.as_ref()).is_none_or(|t| !t.under_mouse())
+                {
                     w.focus_page();
                 }
                 // Another profile may have changed them meanwhile.
@@ -686,6 +703,15 @@ impl App {
             Event::Media { tab, media } => self.media_answer(tab, media),
             Event::ExtensionAdded(result) => self.extension_added(result),
             Event::ExtensionRemoved { id, ok } => self.extension_removed(&id, ok),
+            Event::StorePressed(tab) => {
+                if let Some(w) = self.window_of(tab).filter(|w| w.active == tab) {
+                    let window = w.id;
+                    self.add_from_store(window, None);
+                }
+            }
+            Event::Fetched(result) => self.fetched(result),
+            Event::ToolsOpened(hwnd) => self.tools_opened(hwnd),
+            Event::ToolsClosed(hwnd) => self.tools_closed(hwnd),
         }
         self.refresh();
     }
@@ -713,9 +739,7 @@ impl App {
                 unsafe {
                     let _ = ui.0.SetBounds(RECT { left: 0, top: 0, right: UNUSUAL.0, bottom: UNUSUAL.1 });
                 }
-                if let Some(child) = window::child_of_size(w.hwnd, UNUSUAL) {
-                    window::send_behind(child);
-                }
+                w.ui_window = window::child_of_size(w.hwnd, UNUSUAL);
                 w.last_layout = None;
                 w.ui = Some(ui);
             }
@@ -804,6 +828,9 @@ impl App {
         if ok {
             if let Some(core) = &t.core {
                 let _ = engine::read_article(core, tab, false);
+                if t.committed.as_ref().is_some_and(crate::store::is_store) {
+                    let _ = engine::help_store(core);
+                }
             }
             let Some(url) = t.committed.clone() else { return };
             let title = t.title.clone();
@@ -1118,6 +1145,7 @@ impl App {
         let next = w.tabs[at.min(w.tabs.len() - 1)].id;
         let was_active = w.active == id;
         tab.set_upgrade(None);
+        Self::drop_tools(&mut tab);
         if let (false, Some(url)) = (private, tab.page()) {
             self.closed.push(url.to_string());
         }
@@ -1171,6 +1199,7 @@ impl App {
         unsafe {
             for tab in &mut w.tabs {
                 tab.set_upgrade(None);
+                Self::drop_tools(tab);
                 if let Some(controller) = tab.controller.take() {
                     let _ = controller.Close();
                 }
@@ -1338,9 +1367,7 @@ impl App {
                     }
                 });
             }
-            Shortcut::DevTools => self.web_page(id, |core| unsafe {
-                let _ = core.OpenDevToolsWindow();
-            }),
+            Shortcut::DevTools => self.toggle_tools(id),
             Shortcut::Favorites => self.show(id, View::Favorites),
             Shortcut::Settings => self.show(id, View::Settings),
             Shortcut::Help => self.show(id, View::Shortcuts),
@@ -1475,6 +1502,10 @@ impl App {
                     self.menu_chosen(window, id);
                     return self.menu(window, anchor);
                 }
+                // Pins can be set one after the other.
+                if self.pinned_in_menu(id) {
+                    return;
+                }
                 let Some(open) = self.popup.chosen(turn) else { return };
                 // Back to the page, unless what was chosen wants it elsewhere. Copy and paste need it there first.
                 if let Some(w) = self.window(open.window).filter(|_| !matches!((&open.kind, id), (Kind::Suggestions(..), _) | (Kind::Main, 4 | 11))) {
@@ -1489,7 +1520,14 @@ impl App {
                     Kind::Group(group) => self.group_menu_chosen(open.window, group, id),
                     Kind::Bookmark(url) => self.favorite_menu_chosen(open.window, url, id),
                     Kind::Person => self.profile_menu_chosen(open.window, id),
-                    Kind::Page(request) => request.choose(id as i32),
+                    Kind::Page(request) => {
+                        // One of its lines opens the developer tools.
+                        self.expect_tools(open.window);
+                        request.choose(id as i32);
+                    }
+                    Kind::Extensions(list) => self.extensions_menu_chosen(open.window, &list, id),
+                    Kind::Button(name) => self.button_menu_chosen(open.window, &name, id, open.anchor),
+                    Kind::Buttons => {}
                     Kind::Suggestions(typed, found) => self.pick(open.window, &typed, &found, id),
                     Kind::Tabs => self.go_to_tab(id),
                     Kind::Question => {}
@@ -1646,6 +1684,7 @@ impl App {
                 self.refresh();
                 tabs.into_iter().for_each(|tab| self.send_icon(tab));
                 self.send_bookmarks();
+                self.send_extension_pictures();
                 window::show(hwnd, maximize);
                 self.select(id, active);
             }
@@ -1709,6 +1748,33 @@ impl App {
                 }
             }
             Command::ExtensionAdd { folder } => self.add_extension(id, folder),
+            Command::StoreAdd => self.add_from_store(id, None),
+            Command::ExtensionUpdate { id: extension } => self.add_from_store(id, Some(extension)),
+            Command::OpenStore => self.new_tab(id, Url::parse("https://chromewebstore.google.com/category/extensions").ok()),
+            Command::ExtensionsMenu { x, y } => {
+                if !self.popup.just_left() {
+                    self.extensions_menu(id, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Right });
+                }
+            }
+            Command::ToolbarMenu { name, x, y } => {
+                let anchor = Anchor { x, y: y + window::top_strip(hwnd), side: Side::Left };
+                match name {
+                    Some(name) => self.button_menu(id, name, anchor),
+                    None => self.buttons_menu(id, anchor),
+                }
+            }
+            Command::PlaceButton { name, to } => {
+                let mut look = self.look.clone();
+                look.place(&name, to);
+                self.set_look(look);
+            }
+            Command::ToolsSize { size } => self.size_tools(id, size),
+            Command::ToolsSide { side } => self.place_tools(id, side),
+            Command::ToolsClose => {
+                if let Some(tools) = w.tab().and_then(|t| t.tools.as_ref()) {
+                    tools.close();
+                }
+            }
             Command::ExtensionOn { id: extension, on } => self.switch_extension(extension, on),
             Command::ExtensionRemove { id: extension } => self.remove_extension(id, extension),
             Command::ExtensionOpen { id: extension, page } => self.open_extension(id, &extension, page),
@@ -2054,6 +2120,7 @@ impl App {
     }
 
     fn layout(&mut self, i: usize, color: COREWEBVIEW2_COLOR) {
+        let place = self.tools;
         let w = &mut self.windows[i];
         let wants_fullscreen = w.wants_fullscreen || w.tab().is_some_and(|t| t.wants_fullscreen());
         match (&w.fullscreen, wants_fullscreen) {
@@ -2070,11 +2137,28 @@ impl App {
         let split = (top + chrome).min(height);
         // The interface needs the whole window until it has measured its own toolbar.
         let panel = if w.panel.is_some() && w.fullscreen.is_none() { w.panel_width.min(width / 2) } else { 0 };
-        // It lies behind the website, so with a side panel it can fill the window.
-        let ui_bottom = if web && w.chrome_height > 0 && panel == 0 { split } else { height };
+        let docked = web && w.fullscreen.is_none() && w.tab().and_then(|t| t.tools.as_ref()).is_some_and(Tools::is_docked);
+        // The page always keeps some room of its own.
+        let tools = docked.then(|| match place.side {
+            ToolsSide::Bottom => {
+                let size = window::scaled(w.hwnd, place.height).min(height - split - window::scaled(w.hwnd, 120)).max(window::scaled(w.hwnd, 120));
+                RECT { left: 0, top: (height - size).max(split), right: width - panel, bottom: height }
+            }
+            _ => {
+                let size = window::scaled(w.hwnd, place.width).min(width - panel - window::scaled(w.hwnd, 220)).max(window::scaled(w.hwnd, 200));
+                RECT { left: (width - panel - size).max(0), top: split, right: width - panel, bottom: height }
+            }
+        });
+        // It lies behind the website, so with a side panel or tools it can fill the window.
+        let ui_bottom = if web && w.chrome_height > 0 && panel == 0 && tools.is_none() { split } else { height };
         let ui = RECT { left: 0, top, right: width, bottom: ui_bottom };
-        let site = RECT { left: 0, top: split, right: width - panel, bottom: height };
-        let layout = (ui, site, w.active, web);
+        let site = match (tools, place.side) {
+            (Some(t), ToolsSide::Bottom) => RECT { left: 0, top: split, right: width - panel, bottom: t.top },
+            (Some(t), _) => RECT { left: 0, top: split, right: t.left, bottom: height },
+            _ => RECT { left: 0, top: split, right: width - panel, bottom: height },
+        };
+        w.tools = tools.map(|t| RECT { top: t.top - top, bottom: t.bottom - top, ..t });
+        let layout = (ui, site, w.active, web, tools);
         if w.last_layout == Some(layout) || width == 0 {
             return;
         }
@@ -2088,7 +2172,16 @@ impl App {
                 let _ = controller.SetBounds(ui);
                 let _ = controller.SetIsVisible(w.fullscreen.is_none() || !web);
             }
+            // The engine puts every new view behind the others, but ours must stay the last.
+            if let Some(ui) = w.ui_window {
+                window::send_behind(ui);
+            }
+            let (head, edge) = (window::scaled(w.hwnd, HEAD), window::scaled(w.hwnd, EDGE));
+            let inside = tools.map(|t| if place.side == ToolsSide::Bottom { RECT { top: t.top + edge + head, ..t } } else { RECT { left: t.left + edge, top: t.top + head, ..t } });
             for t in &mut w.tabs {
+                if let Some(tools) = &t.tools {
+                    tools.show(inside.filter(|_| t.id == w.active));
+                }
                 if let Some(controller) = &t.controller {
                     let front = web && t.id == w.active;
                     if front {
@@ -2157,8 +2250,11 @@ impl App {
             "focus": w.only.is_some(), "panel": w.panel, "colors": colors, "look": self.look,
             "groups": w.groups.iter().filter(|_| w.only.is_none()).map(|(id, g)| json!({ "id": id, "name": g.name, "color": g.color, "folded": g.folded })).collect::<Vec<_>>(),
             "profile": self.profiles.get(&self.person), "profiles": self.profiles.list, "start": self.profiles.start,
+            "tools": w.tools.map(|r| json!({ "side": self.tools.side, "left": r.left, "top": r.top, "width": r.right - r.left, "height": r.bottom - r.top })),
+            "store": self.in_store(t).filter(|_| !w.private).map(|id| json!({ "added": self.extensions.iter().any(|e| e.id == id), "busy": self.fetching.is_some() || self.candidate.is_some() })),
+            "updating": self.fetching.as_ref().map(|(_, id)| id),
             "playing": self.tabs_for(w.id).iter().any(|t| t.playing),
-            "extensions": self.extensions.iter().map(|e| json!({ "id": e.id, "name": e.name, "version": e.version, "about": e.about, "powers": e.powers, "on": e.on, "options": e.options.is_some(), "popup": e.popup.is_some() })).collect::<Vec<_>>(),
+            "extensions": self.extensions.iter().map(|e| json!({ "id": e.id, "name": e.name, "version": e.version, "about": e.about, "powers": e.powers, "on": e.on, "store": e.store, "options": e.options.is_some(), "popup": e.popup.is_some() })).collect::<Vec<_>>(),
             "log": if t.view == View::Downloads && !w.private { self.earlier(w.id).into_iter().map(describe_logged).collect() } else { Vec::new() },
             "tabs": w.tabs.iter().filter(|t| w.only.is_none_or(|only| only == t.id)).map(|t| json!({ "id": t.id, "title": t.label(), "loading": t.loading, "asleep": t.asleep,
                 "pinned": t.pinned, "group": t.group.filter(|_| w.only.is_none()), "playing": t.playing, "muted": t.muted, "web": t.is_web(), "private": w.private })).collect::<Vec<_>>(),

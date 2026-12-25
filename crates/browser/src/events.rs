@@ -1,9 +1,9 @@
 //! Engine and window callbacks only queue events. They are handled one at a time, never nested.
 
-use crate::shortcuts::Shortcut;
+use crate::{extensions::Candidate, shortcuts::Shortcut, tools::ToolsSide};
 use browser_core::{Url, look::Look, media::Media, reader::Article, stores::{PageEntry, Theme}};
 use serde::Deserialize;
-use std::{cell::{Cell, RefCell}, collections::VecDeque};
+use std::{cell::{Cell, RefCell}, collections::VecDeque, sync::Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::{Foundation::{HWND, LPARAM, WPARAM}, UI::WindowsAndMessaging::{PostMessageW, WM_APP}};
 use windows::core::Result;
@@ -69,6 +69,27 @@ pub enum Event {
     /// The engine accepted an extension under this number, or said why not.
     ExtensionAdded(std::result::Result<String, String>),
     ExtensionRemoved { id: String, ok: bool },
+    /// The button on a page that may be one of Chrome's store was pressed.
+    StorePressed(TabId),
+    /// A file from Chrome's store was checked and unpacked, or not.
+    Fetched(std::result::Result<Candidate, String>),
+    /// The engine opened or closed a window with developer tools.
+    ToolsOpened(HWND),
+    ToolsClosed(HWND),
+}
+
+static FETCHED: Mutex<Vec<std::result::Result<Candidate, String>>> = Mutex::new(Vec::new());
+
+/// Runs slow work beside the program, which carries on meanwhile. The answer comes back as an event.
+pub fn fetch(work: impl FnOnce() -> std::result::Result<Candidate, String> + Send + 'static) {
+    let window = dispatcher().0 as isize;
+    std::thread::spawn(move || {
+        let answer = work();
+        FETCHED.lock().unwrap_or_else(|e| e.into_inner()).push(answer);
+        unsafe {
+            let _ = PostMessageW(Some(HWND(window as _)), WM_DRAIN, WPARAM(0), LPARAM(0));
+        }
+    });
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -212,6 +233,18 @@ pub enum Command {
     ForgetPasswords,
     ForgetAutofill,
     ExtensionAdd { folder: bool },
+    /// Adds the extension whose page in Chrome's store is showing.
+    StoreAdd,
+    OpenStore,
+    ExtensionUpdate { id: String },
+    ExtensionsMenu { x: i32, y: i32 },
+    /// A button of the toolbar was right-clicked, or the toolbar itself.
+    ToolbarMenu { name: Option<String>, x: i32, y: i32 },
+    PlaceButton { name: String, to: usize },
+    /// The edge of the developer tools was moved, in screen pixels.
+    ToolsSize { size: i32 },
+    ToolsSide { side: ToolsSide },
+    ToolsClose,
     ExtensionOn { id: String, on: bool },
     ExtensionRemove { id: String },
     ExtensionOpen { id: String, page: ExtensionPage },
@@ -359,5 +392,8 @@ pub fn post(event: Event) {
 }
 
 pub fn next() -> Option<Event> {
+    if let Some(answer) = FETCHED.lock().unwrap_or_else(|e| e.into_inner()).pop() {
+        return Some(Event::Fetched(answer));
+    }
     QUEUE.with_borrow_mut(VecDeque::pop_front)
 }

@@ -552,6 +552,15 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
     }
 }
 
+pub fn bring_forward(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(hwnd);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -563,14 +572,5 @@ mod tests {
         assert_eq!(fit(tall, area), RECT { left: 0, top: 0, right: 1920, bottom: 1032 });
         let fine = RECT { left: 10, top: 20, right: 900, bottom: 700 };
         assert_eq!(fit(fine, area), fine);
-    }
-}
-
-pub fn bring_forward(hwnd: HWND) {
-    unsafe {
-        if IsIconic(hwnd).as_bool() {
-            let _ = ShowWindow(hwnd, SW_RESTORE);
-        }
-        let _ = SetForegroundWindow(hwnd);
     }
 }

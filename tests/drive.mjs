@@ -1,11 +1,12 @@
 // Drives the real browser through its debugging port, against a server on this computer.
-// Usage: node tests/drive.mjs [--keys] [--part=1|2|3|4|5] (the parts do not need each other and can run at the same time)
+// Usage: node tests/drive.mjs [--keys] [--part=1|2|3|4|5|6] (the parts do not need each other and can run at the same time)
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createHash, generateKeyPairSync, sign } from "node:crypto";
 
 const withKeys = process.argv.includes("--keys"); // takes over the screen and keyboard
 const exe = path.resolve("target/debug/dust.exe");
@@ -28,7 +29,31 @@ const pages = {
 };
 // Twenty seconds of a very quiet tone.
 const tone = (n => { const b = Buffer.alloc(44 + n * 2); b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(40 * Math.sin(i / 4)), 44 + i * 2); return b; })(160000);
+// A store on this computer, whose files are signed like those of Chrome's store.
+const crxFiles = new Map(), storeRequests = [];
+function makeCrx(files, { spoil = false } = {}) {
+  const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const key = publicKey.export({ type: "spki", format: "der" }), hash = createHash("sha256").update(key).digest().subarray(0, 16);
+  const id = [...hash].flatMap(b => [b >> 4, b & 15]).map(n => String.fromCharCode(97 + n)).join("");
+  const own = fs.mkdtempSync(path.join(dir, "crx-")), zip = own + ".zip";
+  for (const [name, text] of Object.entries(files)) { fs.mkdirSync(path.dirname(path.join(own, name)), { recursive: true }); fs.writeFileSync(path.join(own, name), text); }
+  execFileSync("C:/Windows/System32/tar.exe", ["-a", "-cf", zip, "-C", own, ...new Set(Object.keys(files).map(n => n.split("/")[0]))]);
+  const field = (n, data) => { const out = []; for (let v of [n * 8 + 2, data.length]) { while (v >= 128) { out.push(v % 128 + 128); v = Math.floor(v / 128); } out.push(v); } return Buffer.concat([Buffer.from(out), data]); };
+  const size = n => { const b = Buffer.alloc(4); b.writeUInt32LE(n); return b; };
+  const archive = fs.readFileSync(zip), about = field(1, hash);
+  const signature = sign("sha256", Buffer.concat([Buffer.from("CRX3 SignedData\0"), size(about.length), about, archive]), privateKey);
+  const header = Buffer.concat([field(2, Buffer.concat([field(1, key), field(2, signature)])), field(10000, about)]);
+  if (spoil) archive[archive.length - 1] ^= 1;
+  return { id, file: Buffer.concat([Buffer.from("Cr24"), size(3), size(header.length), header, archive]) };
+}
 const server = createServer((req, res) => {
+  if (req.url.startsWith("/service/update2/crx")) {
+    storeRequests.push(req.url);
+    const file = crxFiles.get(/id%3D([a-p]{32})/.exec(req.url)?.[1]);
+    res.writeHead(file ? 200 : 404);
+    return res.end(file);
+  }
+  if (req.url.startsWith("/detail/")) { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<title>In the store</title><button style='position:fixed;left:40px;top:40px'>Add to Chrome</button>"); }
   if (!req.headers.host.startsWith("127.")) plainRequests.push(req.headers.host + req.url);
   if (req.url.startsWith("/file/")) {
     res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${req.url.slice(6)}"` });
@@ -54,7 +79,7 @@ const wantedPart = Number(process.argv.find(a => a.startsWith("--part="))?.slice
 let debugPort, child;
 async function launch(...more) {
   debugPort = 9400 + 100 * (wantedPart || 0) + Math.floor(Math.random() * 100); // parts run at the same time
-  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_STORE: base, BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP *.test 127.0.0.1:${port}"` } });
   const mine = child;
   mine.stderr.on("data", d => console.log(`      browser: ${d}`));
@@ -796,7 +821,7 @@ if (withKeys) {
     const right = async () => { for (const type of ["mousePressed", "mouseReleased"]) await cdp(await site("/link"), "Input.dispatchMouseEvent", { type, x: 100, y: 100, button: "right", clickCount: 1 }); };
     await right();
     const text = await popupOpen("Open link in new tab");
-    if (/new window|Inspect/i.test(text)) throw new Error(text);
+    if (/new window/i.test(text) || !text.includes("Inspect")) throw new Error(text);
     await pick("Open link in new tab"); await popupGone();
     await until("link opened", async () => (await state()).tabs.length === n + 1);
     await send("close_tab", { id: (await state()).tabs.find(t => !s.tabs.some(o => o.id === t.id)).id });
@@ -1150,6 +1175,128 @@ if (withKeys) {
     await click(".customize"); await until("customize", async () => (await state()).panel === "customize"); await send("panel", { name: null });
     await setLook("look.clock = false"); await seen("no clock", `!document.querySelector(".clock")`);
     await setLook("look.clock = true; look.picture = false"); await seen("no picture", `!document.querySelector(".backdrop") && !!document.querySelector(".clock")`);
+  });
+  part = 6;
+  const toolsPage = async () => (await targets()).find(t => t.url.startsWith("devtools://"));
+  const inner = async (part, what) => run(await site(part), what);
+  // Sizes alone say nothing about what covers what.
+  const pageInFront = async part => {
+    const [w, h, scale] = await inner(part, "[innerWidth, innerHeight, devicePixelRatio]");
+    const front = execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "front.ps1"), "-ProcessId", child.pid, "-X", 60, "-Y", 300]).toString().trim();
+    const [a, b] = front.split("x").map(Number);
+    if (Math.abs(a - w * scale) > 3 || Math.abs(b - h * scale) > 3) throw new Error(`in front is ${front}, not the page of ${[w * scale, h * scale]}`);
+  };
+  await test("a page stays in front of the browser's own view next to a side panel and tools", async () => {
+    for (const tab of [false, true]) {
+      await send("go", { text: base + "/second", new_tab: tab }); await until("page", async () => { const s = await state(); return s.tabs.length === (tab ? 2 : 1) && s.view === "web" && !s.loading; });
+      await send("panel", { name: "history" }); await until("panel", async () => (await state()).panel); await sleep(300);
+      if (tab) await send("select_tab", { id: (await state()).tabs[0].id });
+      await sleep(300); await pageInFront("/second"); await send("panel", { name: null });
+    }
+    await send("close_tab", { id: (await state()).tabs[1].id }); await until("one tab", async () => (await state()).tabs.length === 1);
+    await send("shortcut", { name: "dev_tools" }); await until("tools", async () => (await state()).tools, 15000); await sleep(500); await pageInFront("/second");
+    await send("tools_close"); await until("closed", async () => !(await state()).tools && !(await toolsPage()));
+  });
+  await test("developer tools open beside the page on its elements, change size and place, and close", async () => {
+    await go(base + "/link", "Link");
+    const wide = await inner("/link", "innerWidth"), tall = await inner("/link", "innerHeight");
+    await click('[data-button="devtools"]');
+    const t = await until("tools in the window", async () => (await state()).tools, 15000);
+    same(t.side, "right", "side");
+    const scale = await run(await ui(), "devicePixelRatio");
+    await until("a narrower page", async () => Math.abs(await inner("/link", "innerWidth") + t.width / scale - wide) < 3);
+    const tools = await until("their page", toolsPage, 15000);
+    // Exactly as large as the room for them, so its own title bar is cut off and nothing of it is missing.
+    const fits = async () => { const [w, h] = await run(tools, "[innerWidth, innerHeight]"), now = (await state()).tools; const want = now.side === "right" ? [now.width / scale - 5, now.height / scale - 32] : [now.width / scale, now.height / scale - 37]; if (Math.abs(w - want[0]) > 2 || Math.abs(h - want[1]) > 2) throw new Error(`${[w, h]} is not ${want}`); return true; };
+    await until("fits", fits);
+    const names = async () => run(tools, `(() => { const o = []; const w = n => { for (const c of n.children ?? []) { if (c.getAttribute?.("role") === "tab") o.push([c.innerText.trim(), c.ariaSelected]); w(c); if (c.shadowRoot) w(c.shadowRoot); } }; w(document); return o; })()`);
+    let seen; const tabs = await until("its tabs", async () => { seen = await names(); if (!seen.some(t => t[0] === "Elements")) throw new Error(JSON.stringify([seen, await run(tools, "[innerWidth, document.readyState, document.body?.innerText.slice(0, 200)]")])); return seen; }, 15000);
+    if (!tabs.some(t => t[0] === "Elements" && t[1] === "true") || !["Console", "Sources"].every(n => tabs.some(t => t[0] === n)) || tabs.some(t => t[0] === "Welcome")) throw new Error(JSON.stringify(tabs));
+    await send("tools_size", { size: Math.round(420 * scale) }); await until("smaller", async () => Math.abs((await state()).tools.width - 420 * scale) < 3); await until("fits again", fits);
+    await click("#tools-bottom"); await until("below", async () => (await state()).tools.side === "bottom" && await inner("/link", "innerWidth") === wide && await inner("/link", "innerHeight") < tall - 100); await until("fits below", fits);
+    await click("#tools-right"); await until("beside", async () => (await state()).tools.side === "right");
+    await send("panel", { name: "history" }); await until("next to a panel", async () => await run(await ui(), `Math.abs($("tools").getBoundingClientRect().right - $("panel").getBoundingClientRect().left) < 2`)); await send("panel", { name: null });
+    await send("new_tab"); await until("only in their tab", async () => !(await state()).tools);
+    await send("close_tab", { id: (await state()).active }); await until("back", async () => (await state()).tools);
+    await click("#tools-close"); await until("closed", async () => !(await state()).tools && !(await toolsPage()) && await inner("/link", "innerWidth") === wide);
+    await send("shortcut", { name: "dev_tools" }); await until("open again", async () => (await state()).tools);
+    await send("shortcut", { name: "dev_tools" }); await until("closed again", async () => !(await state()).tools && !(await toolsPage()));
+  });
+  await test("developer tools are never empty, however often they open", async () => {
+    await go(base + "/link", "Link");
+    for (let i = 0; i < 8; i++) {
+      await send("shortcut", { name: "dev_tools" }); const t = await until("their page", toolsPage, 15000);
+      const drawn = when => until(`drawn ${when}, time ${i + 1}`, async () => run(t, "document.visibilityState === 'visible' && !!document.querySelector('.root-view') && new Promise(ok => { requestAnimationFrame(() => ok(true)); setTimeout(() => ok(false), 1000); })"), 6000);
+      await drawn("at first");
+      if (i % 3 === 0) { await send("new_tab"); await until("hidden", async () => !(await state()).tools); await sleep(400); await send("close_tab", { id: (await state()).active }); await until("back", async () => (await state()).tools); await sleep(300); await drawn("after another tab"); }
+      await send("shortcut", { name: "dev_tools" }); await until("closed", async () => !(await state()).tools && !(await toolsPage())); await sleep(300);
+    }
+  });
+  await test("closing a tab closes its developer tools too", async () => {
+    await send("go", { text: base + "/second", new_tab: true }); await until("page", async () => (await state()).tabs.length === 2 && !(await state()).loading);
+    await send("shortcut", { name: "dev_tools" }); await until("open", async () => (await state()).tools && await toolsPage(), 15000);
+    await send("close_tab", { id: (await state()).active }); await until("gone", async () => (await state()).tabs.length === 1 && !(await toolsPage()));
+  });
+  await test("Inspect in a page's menu opens the developer tools beside it", async () => {
+    await go(base + "/link", "Link"); const t = await site("/link");
+    for (const type of ["mousePressed", "mouseReleased"]) await cdp(t, "Input.dispatchMouseEvent", { type, x: 200, y: 300, button: "right", clickCount: 1 });
+    await popupOpen("Inspect"); await sleep(400); await pick("Inspect"); await until("open", async () => (await state()).tools, 15000); await send("tools_close"); await until("closed", async () => !(await toolsPage()));
+  });
+  await test("developer tools can have their own window, and come back", async () => {
+    await go(base + "/link", "Link"); await send("shortcut", { name: "dev_tools" }); await until("open", async () => (await state()).tools, 15000);
+    await click("#tools-window"); await until("own window", async () => !(await state()).tools && await toolsPage());
+    await send("tools_side", { side: "right" }); await until("back", async () => (await state()).tools);
+    await send("tools_close"); await until("closed", async () => !(await toolsPage()));
+  });
+  const manifest = more => JSON.stringify({ manifest_version: 3, name: "From the store", version: "1.0", content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["c.js"] }], action: { default_popup: "p.html" }, icons: { 48: "i.png" }, ...more });
+  const dot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YSNCEmIY1TCqYfhqAACQMxgQN89sbgAAAABJRU5ErkJggg==", "base64");
+  const files = { "manifest.json": manifest(), "c.js": "document.documentElement.dataset.store = 'here'", "p.html": "<title>Its popup</title>popup", "i.png": dot, "_metadata/verified_contents.json": "[]" };
+  await test("an extension is added straight from its page in Chrome's store, and keeps its number", async () => {
+    const good = makeCrx(files); crxFiles.set(good.id, good.file);
+    await go(base, "Home"); await seen("no offer elsewhere", `$("store").hidden`);
+    await go(`${base}/detail/from-the-store/${good.id}`, "In the store"); await seen("offered", `!$("store").hidden && $("store-add").textContent === "Add to Dust"`);
+    await click("#store-add"); const text = await popupOpen("From the store"); if (!text.includes("http://127.0.0.1/*")) throw new Error(text);
+    await sleep(500); await pick("Add extension");
+    const e = await until("listed", async () => (await state()).extensions[0], 15000);
+    same([e.id, e.store], [good.id, true], "number"); await seen("said so", `$("store-text").textContent === "You have this extension."`);
+    await seen("its button, with its picture", `!!document.querySelector('#buttons [data-button="ext:${good.id}"] img')`);
+    const runs = async () => { await go(base + "/second", "Second"); await go(base, "Home"); return await run(await site(base + "/"), "document.documentElement.dataset.store ?? null") === "here"; };
+    await until("runs", runs); await stop(); await launch(); await go(base, "Home"); await until("still runs after a restart", runs);
+    await click(`[data-button="ext:${good.id}"]`); await until("its popup", async () => { const s = await state(); return s.tabs.find(t => t.id === s.active).title === "Its popup"; });
+    await send("close_tab", { id: (await state()).active });
+    await send("extension_update", { id: good.id }); await until("nothing newer", async () => (await state()).notice.includes("already the newest"));
+    same(fs.readdirSync(path.join(dir, "Extensions")).length, 1, "copies");
+  });
+  await test("the store page's own button adds too, but no other site can ask for that", async () => {
+    const press = async part => { const t = await site(part); for (const type of ["mousePressed", "mouseReleased"]) await cdp(t, "Input.dispatchMouseEvent", { type, x: 60, y: 50, button: "left", buttons: 1, clickCount: 1 }); };
+    const id = (await state()).extensions[0].id, asked = storeRequests.length;
+    await go(`${base}/detail/x/${id}`, "In the store"); await send("notice_done"); await press("/detail/"); await until("asked the store", () => storeRequests.length === asked + 1); await until("answered", async () => (await state()).notice.includes("already the newest"));
+    await go(base + "/second", "Second"); await run(await site("/second"), 'document.body.innerHTML = "<a href=dust-add: style=position:fixed;left:40px;top:40px;font-size:30px>press</a>"'); await press("/second"); await sleep(600);
+    same([storeRequests.length, (await state()).address.includes("/second")], [asked + 1, true], "another site");
+  });
+  await test("a file from the store that was changed, or is another one, is refused", async () => {
+    const before = storeRequests.length, bad = makeCrx(files, { spoil: true }), other = makeCrx(files); crxFiles.set(bad.id, bad.file); crxFiles.set("a".repeat(32), other.file);
+    for (const id of [bad.id, "a".repeat(32)]) { await go(`${base}/detail/x/${id}`, "In the store"); await send("notice_done"); await click("#store-add"); await until("refused", async () => (await state()).notice.includes("security check")); }
+    await go(`${base}/detail/x/${"b".repeat(32)}`, "In the store"); await click("#store-add"); await until("not there", async () => (await state()).notice.includes("no file"));
+    same([storeRequests.length - before, (await state()).extensions.length, fs.readdirSync(path.join(dir, "Extensions")).length], [3, 1, 1], "nothing added");
+  });
+  await test("toolbar buttons are pinned, unpinned and moved by hand", async () => {
+    await go(base, "Home"); const e = (await state()).extensions[0], own = "ext:" + e.id;
+    const names = async () => run(await ui(), `[...$("buttons").children].map(b => b.dataset.button)`), has = async (name, on) => until(`${name} ${on}`, async () => (await names()).includes(name) === on);
+    const right = async name => run(await ui(), `document.querySelector('[data-button="${name}"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 900, clientY: 60 }))`);
+    await has("print", false); await right("media"); await popupOpen("Unpin from toolbar"); await pick("Unpin from toolbar"); await popupGone(); await has("media", false);
+    await run(await ui(), `$("home").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 100, clientY: 60 }))`);
+    await popupOpen("Toolbar buttons"); await pick("Print"); await has("print", true); await popupOpen("Toolbar buttons"); await pick("Music and video"); await has("media", true); await popupOpen("Toolbar buttons"); await popupKey("Escape", 27); await popupGone();
+    await click('[data-button="extensions"]'); await popupOpen("From the store"); await run(await popup(), `document.querySelector(".pair .pin").click()`); await has(own, false);
+    await popupOpen("From the store"); await run(await popup(), `document.querySelector(".pair .pin").click()`); await has(own, true); await popupKey("Escape", 27); await popupGone();
+    const place = async name => run(await ui(), `(r => [r.left + r.width / 2, r.top + r.height / 2])(document.querySelector('[data-button="${name}"]').getBoundingClientRect())`);
+    const mouse = async (type, [x, y], buttons) => cdp(await ui(), "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
+    const before = await names(), from = await place(before[2]), to = await place(before[0]), known = (await state()).panel;
+    await mouse("mouseMoved", from, 0); await mouse("mousePressed", from, 1); for (const part of [0.3, 0.7, 1.1]) await mouse("mouseMoved", [from[0] + (to[0] - from[0]) * part, from[1]], 1);
+    await mouse("mouseReleased", [to[0] + (to[0] - from[0]) * 0.1, from[1]], 0);
+    await until("carried to the front", async () => { const now = (await state()).look.buttons; return now[0] === before[2] && now[1] === before[0]; }); same((await state()).panel, known, "a carried button is not pressed");
+    await stop(); await launch(); same((await names())[0], before[2], "after a restart");
+    send("extension_remove", { id: e.id }); await popupOpen("Remove"); await sleep(500); await pick("Remove"); await has(own, false); same((await state()).look.buttons.includes(own), false, "its button");
   });
 }
 } catch (e) { failed++; console.log(e.message); } finally {

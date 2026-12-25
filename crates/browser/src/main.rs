@@ -10,7 +10,9 @@ mod events;
 mod extensions;
 mod popup;
 mod shortcuts;
+mod store;
 mod tab;
+mod tools;
 mod window;
 
 use app::{App, Data};
@@ -90,6 +92,7 @@ fn run() -> std::result::Result<(), String> {
         wake_existing(&name, private);
         return Ok(());
     };
+    tools::prepare(&data_dir);
     let data = Data::open(&data_dir, root, person)
         .map_err(|e| format!("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.\n\nDetails: {e}"))?;
     start(&name, data, private).map_err(|e| {
@@ -139,6 +142,7 @@ fn start(name: &HSTRING, data: Data, private: bool) -> webview2_com::Result<()> 
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let instance = window::register_classes()?;
+        tools::register_class(instance);
         let dispatcher = create_dispatcher(instance, name)?;
         set_dispatcher(dispatcher);
         SetTimer(Some(dispatcher), NAP_TIMER, if window::test_setting("BROWSER_TEST_SLEEP_MS").is_some() { 300 } else { 60_000 }, None);

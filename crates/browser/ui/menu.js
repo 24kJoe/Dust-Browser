@@ -9,7 +9,7 @@ const glyphs = {
   add: "\uE710", window: "\uE78B", private: "\uE727", focus: "\uE7B3", search: "\uE721", favorite: "\uE734", favorite_on: "\uE735", favorites: "\uE728",
   history: "\uE81C", downloads: "\uE896", reader: "\uE736", find: "\uE773", print: "\uE749", save: "\uE74E", settings: "\uE713", keyboard: "\uE765",
   fullscreen: "\uE740", zoom: "\uE71E", reload: "\uE72C", duplicate: "\uE7C4", pin: "\uE718", unpin: "\uE77A", mute: "\uE74F", unmute: "\uE767",
-  code: "\uE943", media: "\uEC4F", extension: "\uEA86", paint: "\uE790", person: "\uE77B", key: "\uE8D7", group: "\uE8EC", ungroup: "\uE8A7", fold: "\uE70E", unfold: "\uE70D", remove: "\uE74D",
+  code: "\uE943", inspectElement: "\uE943", dockRight: "\uE90D", dockBottom: "\uE90E", media: "\uEC4F", extension: "\uEA86", paint: "\uE790", person: "\uE77B", key: "\uE8D7", group: "\uE8EC", ungroup: "\uE8A7", fold: "\uE70E", unfold: "\uE70D", remove: "\uE74D",
   close: "\uE711", undo: "\uE7A7", tab: "\uE737", globe: "\uE774",
   back: "\uE72B", forward: "\uE72A", saveAs: "\uE74E", copy: "\uE8C8", cut: "\uE8C6", paste: "\uE77F", pasteAndMatchStyle: "\uE77F", redo: "\uE7A6",
   selectAll: "\uE8B3", openLinkInNewWindow: "\uE8A7", copyLinkLocation: "\uE71B", saveLinkAs: "\uE74E", saveImageAs: "\uE74E", copyImage: "\uE8B9",
@@ -21,10 +21,17 @@ let turn = 0, space = [1600, 900], openedAt = 0;
 const choose = id => send("choose", { turn, id });
 
 const person = ([name, color]) => { const node = el("span", { className: "person", textContent: [...name][0]?.toUpperCase() ?? "?" }); node.dataset.color = color; return node; };
-const line = ({ id, icon: name, label, keys, disabled, checked, face }) => {
-  const node = el("button", { className: "item", disabled: !!disabled, onclick: () => choose(id) }, face ? person(face) : icon(checked ? "" : name), el("span", { textContent: label }), el("kbd", { textContent: keys ?? "" }));
+const line = ({ id, icon: name, label, keys, disabled, checked, face, image, pin }) => {
+  if (pin && pin.id !== id) {
+    // Two buttons in one row: the thing itself, and its pin.
+    const pinned = el("button", { className: "icon pin", title: pin.on ? "Unpin from toolbar" : "Pin to toolbar", onclick: () => choose(pin.id), textContent: pin.on ? "\uE841" : "\uE718" });
+    pinned.ariaLabel = `${pinned.title}: ${label}`; pinned.ariaPressed = String(pin.on);
+    return el("div", { className: "pair" }, line({ id, icon: name, label, keys, disabled, image }), pinned);
+  }
+  const node = el("button", { className: "item", disabled: !!disabled, onclick: () => choose(id) }, face ? person(face) : image ? el("span", { className: "icon" }, el("img", { src: image, alt: "" })) : icon(checked ? "" : name), el("span", { textContent: label }), el("kbd", { textContent: keys ?? "" }));
   node.role = "menuitem";
   if (checked) node.firstChild.textContent = "\uE73E";
+  if (pin) { node.lastChild.className = "icon"; node.lastChild.textContent = pin.on ? "\uE841" : "\uE718"; node.ariaLabel = label; node.role = "menuitemcheckbox"; node.ariaChecked = String(pin.on); }
   return node;
 };
 const big = ({ id, icon: name, label, keys }) => {
@@ -35,10 +42,11 @@ const big = ({ id, icon: name, label, keys }) => {
 const picture = ({ image, icon: name }) => el("span", { className: "pic" }, image ? el("img", { src: image, alt: "" }) : icon(name));
 
 const shows = {
-  menu({ top = [], groups, zoom, bottom = [], head }) {
+  menu({ top = [], groups, zoom, bottom = [], head, title }) {
     root.role = "menu";
     const parts = groups.map(items => el("div", { className: "group" }, ...items.map(line)));
     if (head) parts.unshift(el("div", { className: "head" }, person(head), head[0]));
+    if (title) parts.unshift(el("div", { className: "title", textContent: title }));
     if (top.length) parts.unshift(el("div", { className: "top" }, ...top.map(big)));
     if (zoom) {
       const step = (id, text, label) => el("button", { className: text.length > 1 ? "" : "icon", textContent: text, title: label, ariaLabel: label, onclick: () => choose(id) });

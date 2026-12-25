@@ -109,9 +109,30 @@ impl Look {
             self.density = "normal".into();
         }
         let mut seen = Vec::new();
-        self.buttons.retain(|b| BUTTONS.contains(&b.as_str()) && !seen.contains(b) && { seen.push(b.clone()); true });
+        self.buttons.retain(|b| can_be_button(b) && !seen.contains(b) && { seen.push(b.clone()); true });
         self.dim = self.dim.min(90);
     }
+
+    /// Puts a button at the end of the toolbar, or takes it away.
+    pub fn pin(&mut self, button: &str, on: bool) {
+        if !on {
+            self.buttons.retain(|b| b != button);
+        } else if can_be_button(button) && !self.buttons.iter().any(|b| b == button) {
+            self.buttons.push(button.to_owned());
+        }
+    }
+
+    pub fn place(&mut self, button: &str, to: usize) {
+        if let Some(from) = self.buttons.iter().position(|b| b == button) {
+            let moved = self.buttons.remove(from);
+            self.buttons.insert(to.min(self.buttons.len()), moved);
+        }
+    }
+}
+
+/// One of Dust's own, or "ext:" and the number of an extension.
+fn can_be_button(name: &str) -> bool {
+    BUTTONS.contains(&name) || name.strip_prefix("ext:").is_some_and(crate::extension::is_id)
 }
 
 /// The start of a text the person typed, without space around it.

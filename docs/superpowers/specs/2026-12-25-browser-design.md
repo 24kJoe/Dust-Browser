@@ -98,4 +98,12 @@ Asked for: everything reachable without shortcuts, full control over colors, a b
 - **Tab groups** belong to a window and come back with its tabs. **Downloads** are remembered (200 at most), never those of private windows.
 - **Extensions** are unpacked into the profile and only added after showing what they can do. Their own pages open only in tabs Dust opened for them. At start the engine's list is compared with Dust's own.
 - **Profiles** are separate data folders, each run by its own Dust process. There is no online account, since that needs a server.
-- Limits of the engine: saved passwords can be switched off and deleted, but not listed; Chrome's store cannot install.
+- Limit of the engine: saved passwords can be switched off and deleted, but not listed.
+
+## 0.8: tools beside the page, Chrome's store, pins (2026-12-25)
+
+- **Developer tools** (`tools.rs`): the engine only opens them as a window of their own. Dust notices that window, moves it into a holder in its own window and cuts off its title bar. They sit beside or below the page, or stay a window; side and size are remembered. The holder must be visible before the tools move in, or the engine never draws them. `tools::prepare` sets the first tabs once, in the engine's own settings file, while no engine runs.
+- **Chrome's store** (`store.rs`): on an extension's page a bar offers "Add to Dust", and the page's own button does the same through the address `dust-add:`, which is only a hint: Dust reads the extension's number from the real address of the tab. The file comes over https from Google. Its number must be the hash of the signing key, and the signature must fit, before anything is unpacked. Then comes the usual question about what it can do. There are no automatic updates; "Update" fetches again.
+- **Toolbar**: right-click a button to unpin or move it, right-click the bar for all buttons with pins, or drag. Extensions have buttons of their own with their pictures.
+- Every new view of the engine goes behind the others, so our own view is sent to the back again at every change of layout. Before 0.8 a side panel could hide the page.
+- **Google account**: not built. Google refuses sign-in inside embedded engines and Chrome's sync is closed to other browsers. What is possible: sign-in through the default browser with a client ID that the owner registers, then keeping bookmarks, look, settings and the list of extensions in the app folder of their Google Drive. Not passwords.

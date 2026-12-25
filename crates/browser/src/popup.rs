@@ -20,6 +20,12 @@ pub enum Kind {
     Group(usize),
     Bookmark(String),
     Person,
+    /// The list of extensions, each with a pin.
+    Extensions(Vec<String>),
+    /// One button of the toolbar.
+    Button(String),
+    /// Every button the toolbar can have.
+    Buttons,
 }
 
 #[derive(Clone, Copy, PartialEq)]

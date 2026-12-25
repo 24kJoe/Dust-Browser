@@ -1,6 +1,7 @@
 //! Reads what an extension says about itself before it is allowed in.
 
 use serde_json::Value;
+use url::Url;
 use std::{fs, path::{Path, PathBuf}};
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -12,6 +13,8 @@ pub struct Manifest {
     pub powers: Vec<String>,
     pub options: Option<String>,
     pub popup: Option<String>,
+    /// Its picture, about as large as a button.
+    pub icon: Option<String>,
 }
 
 const EVERYWHERE: &str = "Read and change everything on all websites";
@@ -84,7 +87,7 @@ impl Manifest {
         Ok(Self {
             name: Some(words("name")).filter(|n| !n.is_empty()).unwrap_or_else(|| "Unnamed extension".into()),
             version: m["version"].as_str().unwrap_or_default().chars().take(30).collect(), about: words("description"), powers,
-            options: own_page(&m["options_page"]).or_else(|| own_page(&m["options_ui"]["page"])), popup: action,
+            options: own_page(&m["options_page"]).or_else(|| own_page(&m["options_ui"]["page"])), popup: action, icon: picture(&m["icons"]),
         })
     }
 }
@@ -99,6 +102,13 @@ fn translate(dir: &Path, locale: &str, raw: &str) -> Option<String> {
         let all: Value = serde_json::from_str(&read(&dir.join("_locales").join(l).join("messages.json"))?).ok()?;
         all.as_object()?.iter().find(|(k, _)| k.eq_ignore_ascii_case(key))?.1["message"].as_str().map(str::to_owned)
     })
+}
+
+/// The smallest picture that is still sharp on a button, or else the largest.
+fn picture(icons: &Value) -> Option<String> {
+    let mut sizes: Vec<(u32, String)> = icons.as_object()?.iter().filter_map(|(size, path)| Some((size.parse().ok()?, own_page(path)?))).collect();
+    sizes.sort();
+    sizes.iter().find(|(size, _)| *size >= 32).or(sizes.last()).map(|(_, path)| path.clone())
 }
 
 /// The folder with the manifest: this one, or the only one inside it, as in many archives.
@@ -123,4 +133,104 @@ pub fn zip_part(file: &[u8]) -> Option<&[u8]> {
         file
     };
     rest.starts_with(b"PK").then_some(rest)
+}
+
+/// The number of the extension whose page in Chrome's store this is.
+pub fn store_id(page: &Url) -> Option<String> {
+    if page.scheme() != "https" || page.port().is_some() {
+        return None;
+    }
+    let mut parts = page.path_segments()?;
+    match page.host_str()? {
+        "chromewebstore.google.com" => {}
+        "chrome.google.com" if parts.next() == Some("webstore") => {}
+        _ => return None,
+    }
+    if parts.next() != Some("detail") {
+        return None;
+    }
+    // The name before it may be missing.
+    parts.take(2).find(|p| is_id(p)).map(str::to_owned)
+}
+
+pub fn is_id(text: &str) -> bool {
+    text.len() == 32 && text.bytes().all(|b| (b'a'..=b'p').contains(&b))
+}
+
+/// Extensions' numbers are written with the letters a to p.
+pub fn letters(id: &[u8; 16]) -> String {
+    id.iter().flat_map(|b| [b >> 4, b & 15]).map(|n| (b'a' + n) as char).collect()
+}
+
+/// A file from Chrome's store, taken apart but not yet checked.
+pub struct Crx<'a> {
+    pub id: [u8; 16],
+    /// Public keys, each with what it signed the file with.
+    pub proofs: Vec<(&'a [u8], &'a [u8])>,
+    pub archive: &'a [u8],
+    statement: &'a [u8],
+}
+
+impl<'a> Crx<'a> {
+    pub fn read(file: &'a [u8]) -> Option<Self> {
+        let rest = file.strip_prefix(b"Cr24\x03\0\0\0")?;
+        let (size, rest) = rest.split_first_chunk::<4>()?;
+        let (header, archive) = rest.split_at_checked(u32::from_le_bytes(*size) as usize)?;
+        let header = fields(header)?;
+        let statement = header.iter().find(|(n, _)| *n == 10_000)?.1;
+        let id = fields(statement)?.iter().find(|(n, _)| *n == 1)?.1.try_into().ok()?;
+        // Number 2 is the kind of signature that makers of extensions have.
+        let proofs = header.iter().filter(|(n, _)| *n == 2).map(|(_, proof)| {
+            let proof = fields(proof)?;
+            let part = |number| proof.iter().find(|(n, _)| *n == number).map(|(_, data)| *data);
+            Some((part(1)?, part(2)?))
+        }).collect::<Option<_>>()?;
+        archive.starts_with(b"PK").then_some(Self { id, proofs, archive, statement })
+    }
+
+    /// Exactly what the signatures are about.
+    pub fn signed(&self) -> Vec<u8> {
+        [&b"CRX3 SignedData\0"[..], &(self.statement.len() as u32).to_le_bytes(), self.statement, self.archive].concat()
+    }
+}
+
+/// The parts of a message in Google's format. All of ours are plain bytes, so anything else means damage.
+fn fields(mut data: &[u8]) -> Option<Vec<(u64, &[u8])>> {
+    fn number(data: &mut &[u8]) -> Option<u64> {
+        let mut value = 0;
+        for shift in (0..35).step_by(7) {
+            let (first, rest) = data.split_first()?;
+            *data = rest;
+            value |= u64::from(first & 0x7f) << shift;
+            if first & 0x80 == 0 {
+                return Some(value);
+            }
+        }
+        None
+    }
+    let mut found = Vec::new();
+    while !data.is_empty() {
+        let tag = number(&mut data)?;
+        if tag & 7 != 2 {
+            return None;
+        }
+        let size = usize::try_from(number(&mut data)?).ok()?;
+        let (value, rest) = data.split_at_checked(size)?;
+        found.push((tag >> 3, value));
+        data = rest;
+    }
+    Some(found)
+}
+
+/// Makes an unpacked extension from the store one that the engine loads under the same number.
+pub fn prepare(dir: &Path, key: &str) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("The extension couldn't be prepared: {e}");
+    let own = dir.join("_metadata");
+    if own.is_dir() {
+        fs::remove_dir_all(own).map_err(failed)?;
+    }
+    let file = dir.join("manifest.json");
+    let mut m: Value = read(&file).and_then(|text| serde_json::from_str(&text).ok()).filter(Value::is_object).ok_or("The extension's manifest.json couldn't be read.")?;
+    m["key"] = key.into();
+    fs::write(file, m.to_string()).map_err(failed)
 }

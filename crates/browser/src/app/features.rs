@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::extensions::{self, Candidate};
-use browser_core::{download_log::Logged, groups::{GROUP_COLORS, Group}, look, media::Media, profiles};
+use browser_core::{download_log::Logged, extension::store_id, groups::{GROUP_COLORS, Group}, look, media::Media, profiles};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 
 /// Work on the whole profile, which needs any one of its views.
@@ -395,10 +395,15 @@ impl App {
         }
         let kinds = (!folder).then_some(("Extensions (*.zip, *.crx)", "*.zip;*.crx"));
         let Some(from) = window::choose(hwnd, if folder { "Choose the extension's folder" } else { "Choose the extension's file" }, kinds) else { return };
-        let found = match extensions::bring_in(&self.data_dir, &from) {
-            Ok(found) => found,
-            Err(problem) => return self.notice(window, &problem),
-        };
+        match extensions::bring_in(&self.data_dir, &from) {
+            Ok(found) => self.offer_extension(window, found),
+            Err(problem) => self.notice(window, &problem),
+        }
+    }
+
+    /// Says what the extension could do, and gives it to the engine if that is fine.
+    fn offer_extension(&mut self, window: WindowId, found: Candidate) {
+        let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return extensions::throw_away(&self.data_dir, &found.folder) };
         let m = &found.manifest;
         let powers = if m.powers.is_empty() { "It asks for no special access.".to_owned() } else { format!("It will be able to:\n{}", m.powers.iter().map(|p| format!("\u{2022} {p}")).collect::<Vec<_>>().join("\n")) };
         let question = format!("Add \"{}\"?\n\n{powers}\n\nOnly add extensions from people you trust.", m.name);
@@ -415,16 +420,22 @@ impl App {
     }
 
     pub(super) fn extension_added(&mut self, result: std::result::Result<String, String>) {
-        let Some((window, Candidate { manifest: m, folder, .. })) = self.candidate.take() else { return };
+        let Some((window, Candidate { manifest: m, folder, store, .. })) = self.candidate.take() else { return };
         match result {
             Ok(id) => {
+                // One that opens something gets a button at once, unless it was here before.
+                if m.popup.is_some() && !self.extensions.iter().any(|e| e.id == id) {
+                    self.look.pin(&format!("ext:{id}"), true);
+                    self.save_look();
+                }
                 // The same one again replaces the old copy.
                 if let Some(at) = self.extensions.iter().position(|e| e.id == id) {
                     extensions::throw_away(&self.data_dir, &self.extensions.remove(at).folder);
                 }
                 self.notice(window, &format!("\"{}\" was added. Reload open pages to use it there.", m.name));
-                self.extensions.push(extensions::Extension { id, name: m.name, version: m.version, about: m.about, powers: m.powers, options: m.options, popup: m.popup, on: true, folder });
+                self.extensions.push(extensions::Extension { id, name: m.name, version: m.version, about: m.about, powers: m.powers, options: m.options, popup: m.popup, on: true, folder, store });
                 self.save_extensions();
+                self.send_extension_pictures();
             }
             Err(problem) => {
                 extensions::throw_away(&self.data_dir, &folder);
@@ -474,6 +485,8 @@ impl App {
         if let Some(at) = self.extensions.iter().position(|e| e.id == id) {
             extensions::throw_away(&self.data_dir, &self.extensions.remove(at).folder);
             self.save_extensions();
+            self.look.pin(&format!("ext:{id}"), false);
+            self.save_look();
         }
     }
 
@@ -490,6 +503,255 @@ impl App {
         if let Some(w) = self.window(window) {
             w.tabs.push(Tab::new(tab, Some(url), w.policy.for_another_tab()));
             self.select(window, tab);
+        }
+    }
+
+    /// The number of the extension whose page in the store this tab shows.
+    pub(super) fn in_store(&self, t: &Tab) -> Option<String> {
+        let page = t.committed.as_ref().filter(|_| t.is_web() && !t.error_page)?;
+        match crate::store::test_store().filter(|own| own.origin() == page.origin()) {
+            Some(_) => store_id(&Url::parse("https://chromewebstore.google.com").ok()?.join(page.path()).ok()?),
+            None => store_id(page),
+        }
+    }
+
+    /// Fetches the one that is showing in the store, or a newer copy of one that is here.
+    pub(super) fn add_from_store(&mut self, window: WindowId, known: Option<String>) {
+        if self.fetching.is_some() || self.candidate.is_some() {
+            return;
+        }
+        let Some(w) = self.windows.iter().find(|w| w.id == window && !w.private) else { return };
+        let id = match known {
+            Some(id) => self.extensions.iter().find(|e| e.id == id && e.store).map(|e| e.id.clone()),
+            None => w.tabs.iter().find(|t| t.id == w.active).and_then(|t| self.in_store(t)),
+        };
+        let Some(id) = id else { return };
+        self.fetching = Some((window, id.clone()));
+        let (data, version) = (self.data_dir.clone(), self.engine_version.clone());
+        fetch(move || extensions::from_store(&data, &id, &version));
+    }
+
+    pub(super) fn fetched(&mut self, result: std::result::Result<Candidate, String>) {
+        let Some((window, id)) = self.fetching.take() else { return };
+        match result {
+            Err(problem) => self.notice(window, &problem),
+            Ok(found) => {
+                if let Some(e) = self.extensions.iter().find(|e| e.id == id && e.version == found.manifest.version) {
+                    let text = format!("\"{}\" is already the newest version.", e.name);
+                    extensions::throw_away(&self.data_dir, &found.folder);
+                    return self.notice(window, &text);
+                }
+                self.offer_extension(window, found);
+            }
+        }
+    }
+
+    pub(super) fn send_extension_pictures(&self) {
+        let pictures: std::collections::BTreeMap<_, _> = self.extensions.iter().filter_map(|e| Some((&e.id, extensions::picture(&extensions::root_of(&self.data_dir, &e.folder)?)?))).collect();
+        let message = json!({ "type": "extension_pictures", "pictures": pictures });
+        self.windows.iter().for_each(|w| w.send(&message));
+    }
+
+    // The toolbar
+
+    pub(super) fn extensions_menu(&mut self, window: WindowId, anchor: Anchor) {
+        let list: Vec<String> = self.extensions.iter().map(|e| e.id.clone()).collect();
+        let rows: Vec<_> = self.extensions.iter().enumerate().map(|(i, e)| {
+            let picture = extensions::root_of(&self.data_dir, &e.folder).and_then(|r| extensions::picture(&r));
+            json!({ "id": 100 + i, "icon": "extension", "image": picture, "label": e.name, "keys": if e.on { "" } else { "Off" }, "disabled": !e.on,
+                "pin": { "id": 1000 + i, "on": self.look.buttons.contains(&format!("ext:{}", e.id)) } })
+        }).collect();
+        let mut groups = vec![vec![line(1, "add", "Get extensions from Chrome's store"), line(2, "extension", "Manage extensions"), line(3, "paint", "Choose toolbar buttons")]];
+        if !rows.is_empty() {
+            groups.insert(0, rows);
+        }
+        self.open_popup(window, anchor, Kind::Extensions(list), json!({ "type": "menu", "title": "Extensions", "groups": groups }));
+    }
+
+    pub(super) fn extensions_menu_chosen(&mut self, window: WindowId, list: &[String], id: usize) {
+        match id {
+            1 => self.command(window, Command::OpenStore),
+            2 => self.show(window, View::Extensions),
+            3 => {
+                if let Some(w) = self.window(window) {
+                    let (x, y) = (window::client_size(w.hwnd).0 - window::scaled(w.hwnd, 12), w.chrome_height);
+                    self.buttons_menu(window, Anchor { x, y, side: Side::Right });
+                }
+            }
+            _ => if let Some(extension) = id.checked_sub(100).and_then(|i| list.get(i)) {
+                self.press_extension(window, extension);
+            },
+        }
+    }
+
+    /// Opens what the extension has to show.
+    fn press_extension(&mut self, window: WindowId, id: &str) {
+        let Some(e) = self.extensions.iter().find(|e| e.id == id) else { return };
+        let page = if e.popup.is_some() { ExtensionPage::Popup } else { ExtensionPage::Options };
+        if e.popup.is_none() && e.options.is_none() {
+            let text = format!("\"{}\" works by itself and has nothing to open.", e.name);
+            return self.notice(window, &text);
+        }
+        self.open_extension(window, id, page);
+    }
+
+    pub(super) fn button_menu(&mut self, window: WindowId, name: String, anchor: Anchor) {
+        let Some(at) = self.look.buttons.iter().position(|b| *b == name) else { return };
+        let extension = name.strip_prefix("ext:").and_then(|id| self.extensions.iter().find(|e| e.id == id));
+        let mut first = vec![line(1, "unpin", "Unpin from toolbar")];
+        if at > 0 {
+            first.push(line(2, "back", "Move left"));
+        }
+        if at + 1 < self.look.buttons.len() {
+            first.push(line(3, "forward", "Move right"));
+        }
+        let mut groups = vec![first];
+        if let Some(e) = extension {
+            let mut own = Vec::new();
+            if e.options.is_some() {
+                own.push(line(6, "settings", "Options"));
+            }
+            own.push(line(7, "remove", "Remove from Dust"));
+            groups.push(own);
+        }
+        if name == "devtools" {
+            let place = |id, icon, label, side| { let mut row = line(id, icon, label); row["checked"] = (self.tools.side == side).into(); row };
+            groups.push(vec![place(8, "dockRight", "Open beside the page", ToolsSide::Right), place(9, "dockBottom", "Open below the page", ToolsSide::Bottom), place(10, "window", "Open in their own window", ToolsSide::Window)]);
+        }
+        groups.push(vec![line(4, "pin", "Choose toolbar buttons"), line(5, "paint", "Customize Dust")]);
+        self.open_popup(window, anchor, Kind::Button(name), json!({ "type": "menu", "groups": groups }));
+    }
+
+    pub(super) fn button_menu_chosen(&mut self, window: WindowId, name: &str, id: usize, anchor: Anchor) {
+        let mut look = self.look.clone();
+        let Some(at) = look.buttons.iter().position(|b| b == name) else { return };
+        let extension = name.strip_prefix("ext:").map(str::to_owned);
+        match (id, extension) {
+            (1, _) => look.pin(name, false),
+            (2, _) => look.place(name, at.saturating_sub(1)),
+            (3, _) => look.place(name, at + 1),
+            (4, _) => return self.buttons_menu(window, anchor),
+            (5, _) => return self.set_panel(window, Some(Panel::Customize)),
+            (8, None) => return self.place_tools(window, ToolsSide::Right),
+            (9, None) => return self.place_tools(window, ToolsSide::Bottom),
+            (10, None) => return self.place_tools(window, ToolsSide::Window),
+            (6, Some(e)) => return self.open_extension(window, &e, ExtensionPage::Options),
+            (7, Some(e)) => return self.remove_extension(window, e),
+            _ => return,
+        }
+        self.set_look(look);
+    }
+
+    /// Everything the toolbar can have, with a tick at what it has.
+    pub(super) fn buttons_menu(&mut self, window: WindowId, anchor: Anchor) {
+        const LINES: [(&str, &str); 13] = [("extension", "Extensions"), ("private", "Private window"), ("history", "History"), ("favorites", "Bookmarks"), ("copyLinkLocation", "Copy link"), ("code", "Developer tools"),
+            ("media", "Music and video"), ("downloads", "Downloads"), ("find", "Find in page"), ("print", "Print"), ("focus", "Focus mode"), ("paint", "Customize"), ("person", "Profile")];
+        let pin = |id: usize, name: &str| json!({ "id": id, "on": self.look.buttons.iter().any(|b| b == name) });
+        let own: Vec<_> = BUTTONS.iter().zip(LINES).enumerate().map(|(i, (name, (icon, label)))| json!({ "id": 2000 + i, "icon": icon, "label": label, "pin": pin(2000 + i, name) })).collect();
+        let added: Vec<_> = self.extensions.iter().enumerate().map(|(i, e)| json!({ "id": 1000 + i, "icon": "extension", "label": e.name, "pin": pin(1000 + i, &format!("ext:{}", e.id)) })).collect();
+        let groups: Vec<_> = [own, added].into_iter().filter(|g| !g.is_empty()).collect();
+        self.open_popup(window, anchor, Kind::Buttons, json!({ "type": "menu", "title": "Toolbar buttons", "groups": groups }));
+    }
+
+    /// Pins or unpins what was chosen in a list with pins, and keeps the list open.
+    pub(super) fn pinned_in_menu(&mut self, id: usize) -> bool {
+        let Some(open) = self.popup.open().filter(|o| matches!(o.kind, Kind::Extensions(_) | Kind::Buttons)) else { return false };
+        let (window, anchor, all) = (open.window, open.anchor, matches!(open.kind, Kind::Buttons));
+        let name = match id {
+            2000.. => BUTTONS.get(id - 2000).map(|b| b.to_string()),
+            1000.. => self.extensions.get(id - 1000).map(|e| format!("ext:{}", e.id)),
+            _ => return false,
+        };
+        let Some(name) = name else { return false };
+        let mut look = self.look.clone();
+        let on = !look.buttons.contains(&name);
+        look.pin(&name, on);
+        self.set_look(look);
+        if all { self.buttons_menu(window, anchor) } else { self.extensions_menu(window, anchor) }
+        true
+    }
+
+    // Developer tools
+
+    /// The next window with tools belongs to the page in front here.
+    pub(super) fn expect_tools(&mut self, window: WindowId) {
+        let Some(t) = self.window(window).and_then(Window::tab) else { return };
+        let (tab, process) = (t.id, t.core.as_ref().map_or(0, engine::process));
+        crate::tools::watch(process);
+        self.tools_for = Some(tab);
+    }
+
+    pub(super) fn toggle_tools(&mut self, window: WindowId) {
+        let Some(t) = self.window(window).and_then(Window::tab).filter(|t| t.is_web()) else { return };
+        if let Some(tools) = &t.tools {
+            return tools.close();
+        }
+        self.expect_tools(window);
+        self.web_page(window, |core| unsafe {
+            let _ = core.OpenDevToolsWindow();
+        });
+    }
+
+    pub(super) fn tools_opened(&mut self, hwnd: HWND) {
+        let (docked, tab) = (self.tools.side != ToolsSide::Window, self.tools_for.take());
+        let Some(w) = tab.and_then(|t| self.window_of(t)) else { return };
+        let parent = w.hwnd;
+        w.last_layout = None;
+        let Some(t) = w.tabs.iter_mut().find(|t| Some(t.id) == tab).filter(|t| t.tools.is_none()) else { return };
+        let mut tools = Tools::new(hwnd);
+        if docked {
+            let _ = tools.dock(parent);
+        }
+        t.tools = Some(tools);
+    }
+
+    pub(super) fn tools_closed(&mut self, hwnd: HWND) {
+        for w in &mut self.windows {
+            for t in &mut w.tabs {
+                if let Some(mut tools) = t.tools.take_if(|t| t.inner == hwnd) {
+                    tools.release(false);
+                    w.last_layout = None;
+                }
+            }
+        }
+    }
+
+    /// The tab goes, and its tools with it.
+    pub(super) fn drop_tools(tab: &mut Tab) {
+        if let Some(mut tools) = tab.tools.take() {
+            tools.release(false);
+            tools.close();
+        }
+    }
+
+    pub(super) fn size_tools(&mut self, window: WindowId, size: i32) {
+        let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
+        let (width, height) = window::client_size(hwnd);
+        let plain = |size: i32| size * 1000 / window::scaled(hwnd, 1000).max(1);
+        match self.tools.side {
+            ToolsSide::Bottom => self.tools.height = plain(size.min(height)).max(120),
+            _ => self.tools.width = plain(size.min(width)).max(200),
+        }
+        let saved = self.tools.save(&self.data_dir);
+        self.check(saved);
+    }
+
+    pub(super) fn place_tools(&mut self, window: WindowId, side: ToolsSide) {
+        self.tools.side = side;
+        let saved = self.tools.save(&self.data_dir);
+        self.check(saved);
+        for w in &mut self.windows {
+            w.last_layout = None;
+            for tools in w.tabs.iter_mut().filter_map(|t| t.tools.as_mut()) {
+                if side == ToolsSide::Window {
+                    tools.release(true);
+                } else {
+                    let _ = tools.dock(w.hwnd);
+                }
+            }
+        }
+        if side != ToolsSide::Window && let Some(w) = self.window(window) {
+            w.focus_page();
         }
     }
 

@@ -48,3 +48,10 @@ body { display: block; background: var(--bar); }
 .question p { margin: 0 0 18px; color: var(--text); font-size: 14px; white-space: pre-line; }
 .question .actions { justify-content: flex-end; }
 .question button { min-width: 88px; height: 32px; }
+.title { padding: 8px 10px 8px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.item img { width: 16px; height: 16px; object-fit: contain; vertical-align: middle; }
+.pair { display: flex; align-items: center; }
+.pair .item { flex: 1; }
+.pin { width: 34px; height: 34px; padding: 0; border-radius: var(--small); font-size: 14px; color: var(--muted); }
+.pin[aria-pressed=true], .item[aria-checked=true] > :last-child { color: var(--ink); }
+.item > .icon:last-child { background: transparent; }

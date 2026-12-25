@@ -582,7 +582,7 @@ function showView() {
   const { look } = state;
   const key = JSON.stringify([state.active, state.view, state.private,
     { start: [state.favorites, state.settings.engine, state.settings.frequent, state.colors.mote, look.clock, look.motes, look.home_bookmarks, look.picture, look.dim],
-      insecure: state.address, settings: state.settings, extensions: state.extensions, profiles: [state.profiles, state.start] }[state.view]]);
+      insecure: state.address, settings: state.settings, extensions: [state.extensions, state.updating], profiles: [state.profiles, state.start] }[state.view]]);
   if (key === shownView) { if (state.view === "downloads") showFiles(); return; }
   shownView = key;
   const place = `${state.active} ${state.view}`, entering = place !== shownPlace;
@@ -602,6 +602,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "home") return showHome(data);
   if (data.type === "bookmarks") { bookmarks = data.items; return state && showBookmarks(); }
   if (data.type === "media") return showMedia(data.items);
+  if (data.type === "extension_pictures") { extensionPictures = data.pictures; shownButtons = ""; return state && showButtons(); }
   if (data.type === "background") { ownPicture = data.picture; const shown = document.querySelector(".backdrop"); if (shown && ownPicture) shown.src = ownPicture; return; }
   if (data.type === "suggestions") { if (offered?.typed === data.typed) offered.fills = data.fills; return; }
   if (data.type === "open_menu") return $("menu").click();
@@ -637,6 +638,8 @@ chrome.webview.addEventListener("message", ({ data }) => {
   showButtons();
   showBookmarks();
   showPanel();
+  showTools();
+  showStore();
   showAddress();
   showDetails();
   showTabs();
@@ -648,6 +651,6 @@ const sizes = new ResizeObserver(sendHeight);
 sizes.observe($("chrome"));
 sizes.observe($("panel"));
 addEventListener("resize", sendHeight); // also when moving to a screen with different scaling
-addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#toolbar") && !e.target.matches("input")) openPanel("customize"); });
+addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#toolbar") && !e.target.matches("input")) send("toolbar_menu", { name: e.target.closest("[data-button]")?.dataset.button ?? null, ...at(e) }); });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { if (!e.target.matches("input")) e.preventDefault(); });

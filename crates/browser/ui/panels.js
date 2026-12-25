@@ -5,12 +5,12 @@ const icon = (glyph, label, onclick, className = "") => { const b = button(glyph
 const person = p => { const node = el("span", { className: "person", textContent: [...p.name][0]?.toUpperCase() ?? "?" }); node.dataset.color = p.color; return node; };
 const pictureOf = (image, glyph = "\uE774") => image ? el("span", { className: "site" }, el("img", { src: image, alt: "" })) : el("span", { className: "site icon", textContent: glyph });
 const openPanel = name => { if (state.panel !== name) send("panel", { name }); };
-let bookmarks = [], ownPicture = null;
+let bookmarks = [], ownPicture = null, extensionPictures = {};
 
 // Toolbar buttons
 
 const buttons = {
-  extensions: ["\uEA86", "Extensions", () => send("show_view", { name: "extensions" })],
+  extensions: ["\uEA86", "Extensions", e => send("extensions_menu", below(e.currentTarget))],
   private: ["\uE727", "New private window (Ctrl+Shift+N)", () => send("shortcut", { name: "private_window" })],
   history: ["\uE81C", "History panel", () => send("panel", { name: "history" })],
   bookmarks: ["\uE728", "Bookmarks panel", () => send("panel", { name: "bookmarks" })],
@@ -27,10 +27,11 @@ const buttons = {
 let shownButtons = "";
 function showButtons() {
   const { look, profile } = state;
-  const key = JSON.stringify([look.buttons, profile]);
-  if (key !== shownButtons) {
+  const key = JSON.stringify([look.buttons, profile, state.extensions]);
+  if (key !== shownButtons && !carried) {
     shownButtons = key;
-    $("buttons").replaceChildren(...look.buttons.map(name => {
+    $("buttons").replaceChildren(...look.buttons.flatMap(name => {
+      if (name.startsWith("ext:")) return extensionButton(name);
       const [glyph, label, does] = buttons[name];
       const node = icon(glyph, name === "profile" ? `Profile: ${profile.name}` : label, does);
       node.dataset.button = name;
@@ -44,6 +45,85 @@ function showButtons() {
   at("downloads")?.classList.toggle("busy", !!active.length);
   at("downloads")?.style.setProperty("--done", known.length ? `${Math.round(sum("received") / sum("total") * 100)}%` : "100%");
 }
+
+/** An extension's own button. One that is switched off has none. */
+function extensionButton(name) {
+  const id = name.slice(4), x = state.extensions.find(x => x.id === id);
+  if (!x?.on) return [];
+  const node = icon("", x.name, () => send("extension_open", { id, page: x.popup || !x.options ? "popup" : "options" }));
+  node.append(pictureOf(extensionPictures[id], "\uEA86"));
+  node.dataset.button = name;
+  return [node];
+}
+
+// Buttons can be carried to another place in the toolbar.
+let carried = null;
+$("buttons").onpointerdown = e => {
+  const node = e.target.closest("[data-button]");
+  if (node && e.button === 0) carried = { node, x: e.clientX, live: false };
+};
+addEventListener("pointermove", e => {
+  if (!carried) return;
+  const { node } = carried;
+  if (!carried.live) {
+    if (Math.abs(e.clientX - carried.x) < 6) return;
+    carried.live = true;
+    node.setPointerCapture(e.pointerId);
+    node.classList.add("carried");
+  }
+  const over = [...$("buttons").children].find(b => { const r = b.getBoundingClientRect(); return b !== node && e.clientX >= r.left && e.clientX < r.right; });
+  if (!over) return;
+  const r = over.getBoundingClientRect(), after = e.clientX > r.left + r.width / 2;
+  if ((after ? over.nextSibling : over) !== node && (after ? over : over.previousSibling) !== node) over[after ? "after" : "before"](node);
+});
+const drop = e => {
+  if (!carried) return;
+  const { node, live } = carried;
+  carried = null;
+  if (!live) return;
+  node.classList.remove("carried");
+  if (e.type === "pointercancel") { shownButtons = ""; return showButtons(); }
+  addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
+  // Buttons that are not showing keep their place in the list.
+  const shown = [...$("buttons").children].map(b => b.dataset.button), rest = state.look.buttons.filter(b => b !== node.dataset.button);
+  const next = shown[shown.indexOf(node.dataset.button) + 1];
+  send("place_button", { name: node.dataset.button, to: next ? rest.indexOf(next) : rest.length });
+};
+addEventListener("pointerup", drop);
+addEventListener("pointercancel", drop);
+
+// Developer tools: the engine draws them on top of this, inside the edge and below the line with the buttons.
+
+function showTools() {
+  const { tools } = state, node = $("tools");
+  node.hidden = !tools;
+  if (!tools) return;
+  for (const side of ["left", "top", "width", "height"]) node.style[side] = `${tools[side] / devicePixelRatio}px`;
+  node.dataset.side = tools.side;
+  for (const side of ["right", "bottom"]) $(`tools-${side}`).ariaPressed = String(tools.side === side);
+}
+for (const side of ["right", "bottom", "window"]) $(`tools-${side}`).onclick = () => send("tools_side", { side });
+$("tools-close").onclick = () => send("tools_close");
+$("tools-edge").onpointerdown = e => { if (e.button === 0) e.target.setPointerCapture(e.pointerId); };
+let toolsSize = 0;
+$("tools-edge").onpointermove = e => {
+  if (!e.target.hasPointerCapture(e.pointerId) || !state.tools) return;
+  const r = $("tools").getBoundingClientRect(), size = state.tools.side === "bottom" ? r.bottom - e.clientY : r.right - e.clientX;
+  if (!toolsSize) requestAnimationFrame(() => { send("tools_size", { size: Math.max(0, Math.round(toolsSize * devicePixelRatio)) }); toolsSize = 0; });
+  toolsSize = size || 1;
+};
+
+// Chrome's store
+
+function showStore() {
+  const { store } = state;
+  $("store").hidden = !store;
+  if (!store) return;
+  $("store-text").textContent = store.busy ? "Getting the extension and checking its signature…" : store.added ? "You have this extension." : "This extension can be added to Dust.";
+  $("store-add").textContent = store.busy ? "One moment" : store.added ? "Get newest version" : "Add to Dust";
+  $("store-add").disabled = store.busy;
+}
+$("store-add").onclick = () => send("store_add");
 
 // Bookmarks bar
 
@@ -246,7 +326,7 @@ function customize() {
     const focused = document.activeElement?.dataset?.key;
     const move = (name, by) => setLook(l => { const i = l.buttons.indexOf(name); l.buttons.splice(i + by, 0, ...l.buttons.splice(i, 1)); });
     list.replaceChildren(...[...on, ...state.settings.buttons.filter(b => !on.includes(b))].map((name, i) => {
-      const label = BUTTON_NAMES[name], shown = on.includes(name);
+      const label = BUTTON_NAMES[name] ?? state.extensions.find(x => name === `ext:${x.id}`)?.name ?? "Extension", shown = on.includes(name);
       const box = toggle(label, shown, e => setLook(l => { if (e.target.checked) l.buttons.push(name); else l.buttons = l.buttons.filter(b => b !== name); }));
       box.dataset.toggle = name; box.dataset.key = `${name} on`;
       const left = icon("\uE70E", `Move ${label} to the left`, () => move(name, -1)), right = icon("\uE70D", `Move ${label} to the right`, () => move(name, 1));
@@ -301,7 +381,7 @@ function customize() {
     heading("Shape and letters"), range("Round corners", 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting("Letters", font),
     segments("Space", [["compact", "Compact"], ["normal", "Normal"], ["roomy", "Roomy"]], () => state.look.density, d => setLook(l => { l.density = d; })),
     heading("My themes"), saved, name, save, button("Back to Dust's own look", () => setLook(l => { l.style = structuredClone(PLAIN); }), "soft wide"),
-    heading("Toolbar"), lookFlip("Bookmarks bar", "bookmarks_bar"), lookFlip("Address on the left", "address_left"), list,
+    heading("Toolbar"), el("p", { textContent: "Drag a button in the toolbar to move it, or right-click it to unpin it." }), lookFlip("Bookmarks bar", "bookmarks_bar"), lookFlip("Address on the left", "address_left"), list,
     heading("Homepage"), button("Choose your own picture", () => file.click(), "soft wide"), file, problem, noPicture, dim,
     lookFlip("Clock and date", "clock"), lookFlip("Dust in the air", "motes"), lookFlip("Bookmarks", "home_bookmarks"),
     flip("Frequently visited sites", () => state.settings.frequent, on => send("set_frequent", { on })),
@@ -389,15 +469,15 @@ function makeFile(id) {
 // Extensions
 
 views.extensions = () => {
-  const add = [button("Add from file", () => send("extension_add", { folder: false }), "primary"), button("Add from folder", () => send("extension_add", { folder: true }))];
+  const add = [button("Open Chrome's store", () => send("open_store"), "primary"), button("Add from file", () => send("extension_add", { folder: false })), button("Add from folder", () => send("extension_add", { folder: true }))];
   const cards = state.extensions.map(x => {
     const say = (cmd, more = {}) => () => send(cmd, { id: x.id, ...more });
-    const actions = el("div", { className: "actions" }, ...[x.on && x.popup && button("Open", say("extension_open", { page: "popup" })), x.on && x.options && button("Options", say("extension_open", { page: "options" })), button("Remove", say("extension_remove"))].filter(Boolean));
+    const actions = el("div", { className: "actions" }, ...[x.on && x.popup && button("Open", say("extension_open", { page: "popup" })), x.on && x.options && button("Options", say("extension_open", { page: "options" })), x.store && button(state.updating === x.id ? "Checking…" : "Update", say("extension_update")), button("Remove", say("extension_remove"))].filter(Boolean));
     return el("section", { className: "card item" }, el("div", {}, el("h2", { textContent: x.name }), el("p", { textContent: [`Version ${x.version}`, x.about].filter(Boolean).join(". ") })),
       toggle(`${x.name} is on`, x.on, e => send("extension_on", { id: x.id, on: e.target.checked })), ...(x.powers.length ? [el("ul", {}, ...x.powers.map(p => el("li", { textContent: p })))] : []), actions);
   });
   const none = el("div", { className: "empty" }, el("span", { className: "icon", textContent: "\uEA86" }), el("b", { textContent: "No extensions yet" }), el("p", { textContent: "Extensions add things to Dust, such as blocking ads or checking your spelling." }));
-  return page("Extensions", el("p", { textContent: "Dust runs extensions made for Chrome and Edge. Download one from its maker as a .zip or .crx file, then add it here. Chrome's store can't install into Dust, and some extensions need Chrome itself. They never run in private windows." }),
+  return page("Extensions", el("p", { textContent: "Open Chrome's store, choose an extension and press Add to Dust. Dust checks the maker's signature and tells you what the extension can do before it is added. Some need Chrome itself and won't fully work. They never run in private windows." }),
     el("div", { className: "actions" }, ...add), el("div", { className: "sheet-gap" }), ...(cards.length ? cards : [none]));
 };
 

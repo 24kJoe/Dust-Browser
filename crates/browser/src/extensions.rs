@@ -1,6 +1,8 @@
 //! Brings an extension's files into Dust's own folder, and remembers which ones there are.
 
-use browser_core::{extension::{Manifest, find_root, zip_part}, json_file};
+use crate::store;
+use base64::{Engine, engine::general_purpose::STANDARD};
+use browser_core::{extension::{Manifest, find_root, prepare, zip_part}, json_file};
 use serde::{Deserialize, Serialize};
 use std::{fs, os::windows::process::CommandExt, path::{Path, PathBuf}, process::Command, time::{SystemTime, UNIX_EPOCH}};
 
@@ -18,6 +20,9 @@ pub struct Extension {
     pub on: bool,
     /// Its folder inside "Extensions".
     pub folder: String,
+    /// It came from Chrome's store, so a newer one can be fetched there.
+    #[serde(default)]
+    pub store: bool,
 }
 
 /// Unpacked and read, but not running yet.
@@ -25,6 +30,42 @@ pub struct Candidate {
     pub manifest: Manifest,
     pub root: PathBuf,
     pub folder: String,
+    pub store: bool,
+}
+
+/// Fetches one from Chrome's store, and lets it in only if the signature is right.
+pub fn from_store(data: &Path, id: &str, engine_version: &str) -> Result<Candidate, String> {
+    let file = store::fetch(id, engine_version)?;
+    let key = store::check(&file, id)?;
+    let folder = new_folder(data)?;
+    let to = data.join("Extensions").join(&folder);
+    let found = unzip(&file, &to).and_then(|()| prepare(&to, &key)).and_then(|()| Ok(Candidate { manifest: Manifest::read(&to)?, root: to, folder: folder.clone(), store: true }));
+    if found.is_err() {
+        throw_away(data, &folder);
+    }
+    found
+}
+
+/// Its picture for the toolbar, small enough to pass on.
+pub fn picture(root: &Path) -> Option<String> {
+    let path = Manifest::read(root).ok()?.icon?;
+    let kind = match path.rsplit('.').next()?.to_ascii_lowercase().as_str() {
+        "png" => "png",
+        "jpg" | "jpeg" => "jpeg",
+        "webp" => "webp",
+        _ => return None,
+    };
+    let file = root.join(path);
+    if fs::metadata(&file).ok()?.len() > 200_000 {
+        return None;
+    }
+    Some(format!("data:image/{kind};base64,{}", STANDARD.encode(fs::read(file).ok()?)))
+}
+
+fn new_folder(data: &Path) -> Result<String, String> {
+    let folder = format!("{:x}", SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis()));
+    fs::create_dir_all(data.join("Extensions").join(&folder)).map_err(|e| format!("The extension couldn't be copied: {e}"))?;
+    Ok(folder)
 }
 
 pub fn list_file(data: &Path) -> PathBuf {
@@ -37,11 +78,10 @@ pub fn load(data: &Path) -> std::io::Result<Vec<Extension>> {
 
 /// Copies or unpacks what was chosen into a new folder of its own.
 pub fn bring_in(data: &Path, from: &Path) -> Result<Candidate, String> {
-    let folder = format!("{:x}", SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis()));
+    let folder = new_folder(data)?;
     let to = data.join("Extensions").join(&folder);
-    fs::create_dir_all(&to).map_err(|e| format!("The extension couldn't be copied: {e}"))?;
     let found = unpack(from, &to).and_then(|()| find_root(&to).ok_or_else(|| "There is no extension here: it has no manifest.json file.".into()))
-        .and_then(|root| Ok(Candidate { manifest: Manifest::read(&root)?, root, folder: folder.clone() }));
+        .and_then(|root| Ok(Candidate { manifest: Manifest::read(&root)?, root, folder: folder.clone(), store: false }));
     if found.is_err() {
         throw_away(data, &folder);
     }
@@ -71,8 +111,12 @@ fn unpack(from: &Path, to: &Path) -> Result<(), String> {
     if fs::metadata(from).map_err(failed)?.len() > LARGEST {
         return Err("This file is too large to be an extension.".into());
     }
-    let file = fs::read(from).map_err(failed)?;
-    let zip = zip_part(&file).ok_or("This file isn't an extension. Choose a .zip or .crx file.")?;
+    unzip(&fs::read(from).map_err(failed)?, to)
+}
+
+fn unzip(file: &[u8], to: &Path) -> Result<(), String> {
+    let failed = |e: std::io::Error| format!("The extension couldn't be copied: {e}");
+    let zip = zip_part(file).ok_or("This file isn't an extension. Choose a .zip or .crx file.")?;
     let archive = to.join("archive.zip");
     fs::write(&archive, zip).map_err(failed)?;
     let system = std::env::var_os("SystemRoot").map_or_else(|| PathBuf::from(r"C:\Windows"), PathBuf::from).join("System32");

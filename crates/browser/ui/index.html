@@ -64,8 +64,22 @@
     <button type="submit" class="icon" aria-label="Next match">&#xE70D;</button>
     <button type="button" id="find-done">Done</button>
   </form>
+  <div id="store" class="bar" hidden>
+    <span class="icon" aria-hidden="true">&#xEA86;</span>
+    <span id="store-text" role="status"></span>
+    <button type="button" id="store-add" class="primary"></button>
+  </div>
   <div id="notice" class="bar" role="status" hidden></div>
 </header>
+<section id="tools" aria-label="Developer tools" hidden>
+  <div id="tools-edge" role="separator" aria-label="Change the size of the developer tools"></div>
+  <div id="tools-head"><span class="icon" aria-hidden="true">&#xE943;</span><b>Developer tools</b>
+    <button id="tools-right" class="icon" aria-label="Beside the page" title="Beside the page"><i class="dock right"></i></button>
+    <button id="tools-bottom" class="icon" aria-label="Below the page" title="Below the page"><i class="dock bottom"></i></button>
+    <button id="tools-window" class="icon" aria-label="In their own window" title="In their own window">&#xE8A7;</button>
+    <button id="tools-close" class="icon" aria-label="Close developer tools" title="Close (F12)">&#xE711;</button>
+  </div>
+</section>
 <div id="middle">
   <main id="view"></main>
   <aside id="panel" aria-labelledby="panel-title" hidden>

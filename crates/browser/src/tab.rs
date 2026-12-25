@@ -1,4 +1,4 @@
-use crate::{engine::{flag, text}, events::*};
+use crate::{engine::{flag, text}, events::*, tools::Tools};
 use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, media::Media, reader::Article};
 use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc, time::Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -78,6 +78,7 @@ pub struct Tab {
     pub prompts: VecDeque<(usize, Prompt)>,
     pub decisions: HashMap<(String, &'static str), bool>,
     pub find: Option<ICoreWebView2Find>,
+    pub tools: Option<Tools>,
 }
 
 impl Tab {
@@ -86,7 +87,7 @@ impl Tab {
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
             opener: None, from_page: false, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
             site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, loading: false, readable: false, article: None, hidden: None, asleep: false, upgrade: None,
-            prompts: VecDeque::new(), decisions: HashMap::new(), find: None,
+            prompts: VecDeque::new(), decisions: HashMap::new(), find: None, tools: None,
         }
     }
 
