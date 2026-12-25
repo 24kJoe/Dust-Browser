@@ -141,7 +141,7 @@ pub struct App {
     /// The window being moved by its only tab.
     carried: Option<WindowId>,
     /// The window that shows where the carried tab would go.
-    offering: Option<WindowId>,
+    offering: Option<(WindowId, i32)>,
     popup: Popup,
     environment: ICoreWebView2Environment,
     engine_version: String,
@@ -295,11 +295,12 @@ impl App {
     }
 
     /// A carried window that is let go over another window's row of tabs joins it.
-    fn window_dropped(&mut self, id: WindowId, mouse: Option<POINT>) {
+    fn window_dropped(&mut self, id: WindowId, canceled: bool) {
         if self.carried.take() != Some(id) {
             return;
         }
-        let target = mouse.and_then(|mouse| self.row_under(id, mouse));
+        // What was shown is what happens.
+        let target = self.offering.filter(|_| !canceled);
         self.offer_place(id, None);
         let Some((to, x)) = target else { return };
         let Some(tab) = self.window(id).map(|w| w.active) else { return };
@@ -324,15 +325,15 @@ impl App {
 
     /// Opens a gap for the carried tab in the row it is over, and closes it when it moves on.
     fn offer_place(&mut self, id: WindowId, target: Option<(WindowId, i32)>) {
-        let now = target.map(|(to, _)| to);
-        if self.offering != now {
-            if let Some(w) = self.offering.take().and_then(|old| self.window(old)) {
+        let (before, now) = (self.offering.map(|(to, _)| to), target.map(|(to, _)| to));
+        self.offering = target;
+        if before != now {
+            if let Some(w) = before.and_then(|old| self.window(old)) {
                 w.send(&json!({ "type": "incoming", "x": null }));
             }
             if let Some(w) = self.window(id) {
                 window::see_through(w.hwnd, now.is_some());
             }
-            self.offering = now;
         }
         let Some((to, x)) = target else { return };
         let Some(t) = self.window(id).and_then(Window::tab) else { return };
@@ -388,10 +389,6 @@ impl App {
                 if self.popup.open().is_some_and(|o| o.window == id) {
                     self.popup.close();
                 }
-                if self.carried == Some(id) && let Some(hwnd) = self.window(id).map(|w| w.hwnd) {
-                    let target = self.row_under(id, window::carrying_mouse(hwnd));
-                    self.offer_place(id, target);
-                }
                 if let Some(w) = self.window(id) {
                     for controller in w.ui.iter().map(|u| &u.0).chain(w.tabs.iter().filter_map(|t| t.controller.as_ref())) {
                         unsafe {
@@ -415,7 +412,11 @@ impl App {
                     self.shortcut(id, shortcut);
                 }
             }
-            Event::WindowDropped { window, mouse } => self.window_dropped(window, mouse),
+            Event::WindowDropped { window, canceled } => self.window_dropped(window, canceled),
+            Event::WindowMoved { window, mouse } => if self.carried == Some(window) {
+                let target = self.row_under(window, mouse);
+                self.offer_place(window, target);
+            },
             Event::UiReady(id, result) => self.ui_ready(id, result),
             Event::UiCrashed(id) => {
                 if let Some(w) = self.window(id) {

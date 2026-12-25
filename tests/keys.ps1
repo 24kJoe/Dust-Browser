@@ -61,7 +61,6 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
     [void][Front]::SetCursorPos($p.X, $p.Y); Start-Sleep -Milliseconds 80; [Front]::mouse_event(2, 0, 0, 0, $none)
     foreach ($i in 1..40) { [void][Front]::SetCursorPos($p.X + $n[2] * $i / 40, $p.Y + $n[3] * $i / 40); [Front]::mouse_event(1, 0, 0, 0, $none); Start-Sleep -Milliseconds 25 }
     Start-Sleep -Milliseconds 500
-    if ($env:SHOT_FILE) { $r = New-Object Front+RECT; [void][Front]::GetWindowRect([Front]::GetForegroundWindow(), [ref]$r); $b = New-Object Drawing.Bitmap ($r.R - $r.L), ($r.B - $r.T); [Drawing.Graphics]::FromImage($b).CopyFromScreen($r.L, $r.T, 0, 0, $b.Size); $b.Save($env:SHOT_FILE) }
     [Front]::mouse_event(4, 0, 0, 0, $none); [void][Front]::SetCursorPos($was.X, $was.Y); 'sent'; continue
   }
   $hwnd = [Front]::GetForegroundWindow(); $r = New-Object Front+RECT; [void][Front]::GetWindowRect($hwnd, [ref]$r)

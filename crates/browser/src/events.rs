@@ -23,7 +23,8 @@ pub enum Event {
     /// From a page: it may have moved to another window since it was opened.
     TabShortcut(TabId, Shortcut),
     /// The person let go of a window they were moving, with the mouse at this point on the screen.
-    WindowDropped { window: WindowId, mouse: Option<windows::Win32::Foundation::POINT> },
+    WindowDropped { window: WindowId, canceled: bool },
+    WindowMoved { window: WindowId, mouse: windows::Win32::Foundation::POINT },
     UiReady(WindowId, Result<ICoreWebView2Controller>),
     UiCrashed(WindowId),
     Ui(WindowId, Command),

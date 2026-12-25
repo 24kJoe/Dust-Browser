@@ -320,14 +320,15 @@ pub fn drag(hwnd: HWND, x: i32, y: i32) {
     }
 }
 
-/// Where the mouse is that carries this window. Test windows are held by their tab.
-pub fn carrying_mouse(hwnd: HWND) -> POINT {
+/// Where the mouse was at the message being handled, which may be a while ago. Test windows are held by their tab.
+fn carrying_mouse(hwnd: HWND) -> POINT {
     let mut at = POINT { x: 60, y: 20 };
     unsafe {
         if in_background() {
             let _ = ClientToScreen(hwnd, &mut at);
         } else {
-            let _ = GetCursorPos(&mut at);
+            let packed = GetMessagePos();
+            at = POINT { x: packed as i16 as i32, y: (packed >> 16) as i16 as i32 };
         }
     }
     at
@@ -447,11 +448,16 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
                 return LRESULT(0);
             }
-            WM_SIZE | WM_MOVE if id != 0 => post(Event::Resized(id)),
+            WM_SIZE | WM_MOVE if id != 0 => {
+                post(Event::Resized(id));
+                if message == WM_MOVE {
+                    post(Event::WindowMoved { window: id, mouse: carrying_mouse(hwnd) });
+                }
+            }
             WM_EXITSIZEMOVE if id != 0 => {
                 // Esc puts the window back, and then it was not dropped anywhere.
                 let canceled = GetAsyncKeyState(VK_ESCAPE.0.into()) < 0 && !in_background();
-                post(Event::WindowDropped { window: id, mouse: (!canceled).then(|| carrying_mouse(hwnd)) });
+                post(Event::WindowDropped { window: id, canceled });
             }
             WM_SETFOCUS if id != 0 => post(Event::Focused(id)),
             // Alt alone would open an invisible menu here, and every page would wait for it. Alt+Space still works.
