@@ -486,3 +486,6 @@ dist/
 .superpowers/
 tools/
 target/
+
+# The Google registration of Dust, which stays on this computer
+client_secret*.json
