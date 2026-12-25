@@ -32,6 +32,15 @@ for (const [id, cmd] of Object.entries({
   minimize: "minimize", maximize: "maximize", close: "close",
 })) $(id).onclick = () => send(cmd);
 
+$("leave-focus").onclick = () => send("shortcut", { name: "focus_mode" });
+let refusedTimer = 0;
+function showRefused(on) {
+  clearTimeout(refusedTimer);
+  $("leave-focus").classList.toggle("refused", on);
+  $("leave-focus").firstElementChild.textContent = on ? "Nothing else opens in focus mode" : "Focus mode";
+  if (on) refusedTimer = setTimeout(showRefused, 3000, false);
+}
+
 $("reload").onclick = () => send(state.loading ? "stop" : "reload");
 const below = node => {
   const r = node.getBoundingClientRect();
@@ -379,7 +388,7 @@ const views = {
 const shortcutList = [
   ["Editing", ["Copy", "Ctrl C"], ["Paste", "Ctrl V"], ["Paste as plain text", "Ctrl Shift V"], ["Cut", "Ctrl X"], ["Undo", "Ctrl Z"], ["Redo", "Ctrl Y", "Ctrl Shift Z"], ["Select all", "Ctrl A"]],
   ["Tabs and windows", ["New tab", "Ctrl T"], ["Close tab", "Ctrl W", "Ctrl F4"], ["Reopen closed tab", "Ctrl Shift T"], ["Next tab", "Ctrl Tab", "Ctrl PageDown"], ["Previous tab", "Ctrl Shift Tab", "Ctrl PageUp"],
-    ["Go to tab 1 to 8", "Ctrl 1"], ["Go to the last tab", "Ctrl 9"], ["Move tab", "Ctrl Shift PageUp", "Ctrl Shift PageDown"], ["New window", "Ctrl N"], ["New private window", "Ctrl Shift N"], ["Close window", "Ctrl Shift W", "Alt F4"], ["Full screen", "F11"]],
+    ["Go to tab 1 to 8", "Ctrl 1"], ["Go to the last tab", "Ctrl 9"], ["Move tab", "Ctrl Shift PageUp", "Ctrl Shift PageDown"], ["New window", "Ctrl N"], ["New private window", "Ctrl Shift N"], ["Close window", "Ctrl Shift W", "Alt F4"], ["Focus on one tab", "Ctrl Shift F"], ["Full screen", "F11"]],
   ["Address bar", ["Go to the address bar", "Ctrl L", "Alt D", "F6"], ["Search from the toolbar or homepage", "Ctrl K", "Ctrl E"], ["Add www. and .com", "Ctrl Enter"], ["Open in a new tab", "Alt Enter"]],
   ["Pages", ["Back", "Alt ←"], ["Forward", "Alt →"], ["Homepage", "Alt Home"], ["Reload", "Ctrl R", "F5"], ["Reload everything again", "Ctrl Shift R", "Ctrl F5"], ["Stop loading", "Esc"], ["Find in page", "Ctrl F"], ["Next match", "Ctrl G", "F3"], ["Previous match", "Ctrl Shift G", "Shift F3"],
     ["Zoom in", "Ctrl +"], ["Zoom out", "Ctrl -"], ["Actual size", "Ctrl 0"], ["Print", "Ctrl P"], ["Save page", "Ctrl S"], ["Open a link in a background tab", "Ctrl Click"], ["Developer tools", "F12", "Ctrl Shift I"]],
@@ -483,6 +492,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "list") return showList(data);
   if (data.type === "home") return showHome(data);
   if (data.type === "tab_icon") { tabIcons.set(data.id, data.icon); if (state) showTabs(); return; }
+  if (data.type === "refused") return showRefused(true);
   if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio);
   if (data.type === "focus") { const box = $(data.id); box.focus(); box.select(); return; }
   state = data;
@@ -495,6 +505,8 @@ chrome.webview.addEventListener("message", ({ data }) => {
   $("star").ariaLabel = state.favorite ? "Remove from favorites" : "Add to favorites";
   $("star").title = `${$("star").ariaLabel} (Ctrl+D)`;
   $("private").hidden = !state.private;
+  $("new-tab").hidden = state.focus;
+  if ($("leave-focus").hidden === state.focus) { $("leave-focus").hidden = !state.focus; showRefused(false); }
   $("back").disabled = !state.can_back;
   $("forward").disabled = !state.can_forward;
   $("reload").disabled = state.view !== "web" && state.view !== "crashed";

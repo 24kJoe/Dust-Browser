@@ -638,6 +638,42 @@ if (withKeys) {
     await run(added, 'send("shortcut", { name: "close_window" })').catch(() => {});
     await until("closed", async () => (await uis()).length === 1);
   });
+  await test("focus mode keeps one tab and opens nothing else", async () => {
+    for (let i = (await state()).tabs.length; i < 3; i++) await send("new_tab");
+    await until("tabs", async () => (await state()).tabs.length >= 3);
+    await send("select_tab", { id: (await state()).tabs[1].id });
+    await go(base, "Home");
+    const all = (await state()).tabs.map(t => t.id), kept = (await state()).active, windows = (await uis()).length;
+    await send("shortcut", { name: "focus_mode" });
+    await until("focus mode", async () => (await state()).focus);
+    same((await state()).tabs.map(t => t.id), [kept], "tabs in the row");
+    same(await run(await ui(), `[$("new-tab").hidden, $("leave-focus").hidden]`), [true, false], "buttons");
+    for (const name of ["new_tab", "reopen_tab", "next_tab", "previous_tab", "last_tab", "new_window", "private_window"]) await send("shortcut", { name });
+    await send("new_tab");
+    await send("select_tab", { id: all.find(id => id !== kept) });
+    await send("tab_action", { id: kept, action: "duplicate" });
+    await send("go", { text: base + "/second", new_tab: true });
+    same(await run(await site(base + "/"), `window.open("/second") === null`, { userGesture: true }), true, "the page's own new tab");
+    await run(await site(base + "/"), `void window.open("/second")`);
+    await until("says so", async () => run(await ui(), `$("leave-focus").classList.contains("refused")`));
+    await sleep(500);
+    let s = await state();
+    same([s.focus, s.active, s.address, s.tabs.length, s.prompt, (await uis()).length], [true, kept, base + "/", 1, null, windows], "nothing opened");
+    await go(base + "/second", "Second"); // the tab itself still works
+    await click("#leave-focus");
+    await until("tabs back", async () => (await state()).tabs.length > 1);
+    s = await state();
+    same([s.focus, s.tabs.map(t => t.id), s.active], [false, all, kept], "as it was");
+    await send("shortcut", { name: "focus_mode" });
+    await until("focus mode again", async () => (await state()).focus);
+    await send("shortcut", { name: "close_tab" });
+    await until("closing the tab ends it", async () => { const s = await state(); return !s.focus && s.tabs.length === all.length - 1 && s.active !== kept; });
+    await send("tab_action", { id: (await state()).tabs[0].id, action: "close_others" });
+    await until("one tab", async () => (await state()).tabs.length === 1);
+    await go(base, "Home");
+    await send("go", { text: base + "/second", new_tab: true });
+    await until("two tabs", async () => { const s = await state(); return s.tabs.length === 2 && s.tabs[1].title === "Second"; });
+  });
   await test("every shortcut is listed under F1", async () => {
     await send("shortcut", { name: "help" });
     await until("list", async () => run(await ui(), `document.querySelectorAll(".keys dt").length > 35`));

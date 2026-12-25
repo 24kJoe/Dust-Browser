@@ -81,6 +81,8 @@ struct Window {
     fullscreen: Option<WINDOWPLACEMENT>,
     /// Full screen because the person asked for it, not the page.
     wants_fullscreen: bool,
+    /// Focus mode: the one tab that may show. Nothing else opens until it is left.
+    only: Option<TabId>,
     last_state: String,
     last_layout: Option<(RECT, RECT, TabId, bool)>,
 }
@@ -219,7 +221,7 @@ impl App {
         self.windows.push(Window {
             id, hwnd, private, ui: None, ready: false, chrome_height: 0, tabs, active, policy, focus: None,
             maximize: first && self.placement.is_some_and(|p| p.maximized),
-            bad_hosts: HashSet::new(), details: None, find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false, last_state: String::new(),
+            bad_hosts: HashSet::new(), details: None, find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false, only: None, last_state: String::new(),
             last_layout: None,
         });
         engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result)))
@@ -229,8 +231,8 @@ impl App {
     fn tear_tab(&mut self, window: WindowId, id: TabId, x: i32, y: i32) -> Result<()> {
         let Some(w) = self.window(window).filter(|w| w.tabs.iter().any(|t| t.id == id)) else { return Ok(()) };
         let (old, private) = (w.hwnd, w.private);
-        if w.tabs.len() == 1 {
-            self.carried = Some(window);
+        if w.tabs.len() == 1 || w.only.is_some() {
+            self.carried = Some(window).filter(|_| w.only.is_none());
             window::drag(old, x, y);
             return Ok(());
         }
@@ -240,7 +242,7 @@ impl App {
         let window_like_it = Window {
             id: new, hwnd, private, ui: None, ready: false, chrome_height: w.chrome_height, tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
             focus: None, maximize: false, bad_hosts: HashSet::new(), details: None, find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false,
-            last_state: String::new(), last_layout: None,
+            only: None, last_state: String::new(), last_layout: None,
         };
         self.windows.push(window_like_it);
         self.hand_over(id, new);
@@ -291,7 +293,7 @@ impl App {
         let Some(w) = self.window(id).filter(|w| w.tabs.len() == 1) else { return };
         let (hwnd, private, tab) = (w.hwnd, w.private, w.active);
         let Some((behind, x)) = window::tabs_behind(hwnd, mouse) else { return };
-        let Some(target) = self.windows.iter().find(|w| w.hwnd == behind && w.private == private && w.ready && w.fullscreen.is_none()) else { return };
+        let Some(target) = self.windows.iter().find(|w| w.hwnd == behind && w.private == private && w.ready && w.fullscreen.is_none() && w.only.is_none()) else { return };
         let to = target.id;
         self.hand_over(tab, to);
         self.close_window(id);
@@ -318,14 +320,15 @@ impl App {
 
     pub fn handle(&mut self, event: Event) {
         match event {
-            Event::SecondLaunch { private: true } => self.report(|app| app.open_window(true)),
+            Event::SecondLaunch { private: true } => match self.windows.iter().find(|w| w.only.is_some()).map(|w| (w.id, w.hwnd)) {
+                Some((id, hwnd)) => {
+                    window::bring_forward(hwnd);
+                    self.refuses(id);
+                }
+                None => self.report(|app| app.open_window(true)),
+            },
             Event::SecondLaunch { private: false } => match self.windows.iter().find(|w| !w.private) {
-                Some(w) => unsafe {
-                    if IsIconic(w.hwnd).as_bool() {
-                        let _ = ShowWindow(w.hwnd, SW_RESTORE);
-                    }
-                    let _ = SetForegroundWindow(w.hwnd);
-                },
+                Some(w) => window::bring_forward(w.hwnd),
                 None => self.report(|app| app.open_window(false)),
             },
             Event::ThemeChanged => {
@@ -454,6 +457,13 @@ impl App {
                     }
                 }
             }
+            // Without its opener the page is told that nothing opened.
+            Event::NewWindow { tab, .. } if self.window_of(tab).is_some_and(|w| w.only.is_some()) => {
+                if let Some(id) = self.window_of(tab).map(|w| w.id) {
+                    self.refuses(id);
+                }
+            }
+            Event::PopupBlocked { tab, .. } if self.window_of(tab).is_some_and(|w| w.only.is_some()) => {}
             Event::NewWindow { tab, opener, behind } => {
                 let id = self.id();
                 if let Some(w) = self.window_of(tab) {
@@ -705,8 +715,31 @@ impl App {
         }
     }
 
+    /// In focus mode, says that nothing else opens.
+    fn refuses(&mut self, window: WindowId) -> bool {
+        let Some(w) = self.window(window).filter(|w| w.only.is_some()) else { return false };
+        w.send(&json!({ "type": "refused" }));
+        true
+    }
+
+    fn set_focus_mode(&mut self, window: WindowId, on: bool) {
+        let Some(w) = self.window(window) else { return };
+        w.only = on.then_some(w.active);
+        w.notice.clear();
+        let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
+        self.refresh();
+        // The row forgot the pictures of the tabs it did not show.
+        if !on {
+            tabs.into_iter().for_each(|tab| self.send_icon(tab));
+        }
+    }
+
     fn select(&mut self, window: WindowId, tab: TabId) {
         let Some(w) = self.window(window) else { return };
+        if w.only.is_some_and(|only| only != tab) {
+            self.refuses(window);
+            return;
+        }
         if w.active != tab {
             Self::close_find(w);
         }
@@ -791,6 +824,9 @@ impl App {
                 self.command(window, Command::Reload);
             }
             TabAction::Duplicate => {
+                if self.refuses(window) {
+                    return;
+                }
                 let new = self.id();
                 let Some(w) = self.window(window) else { return };
                 let url = w.tabs[at].page().cloned();
@@ -817,23 +853,27 @@ impl App {
         let (window, hwnd) = (w.id, w.hwnd);
         let Some(at) = w.tabs.iter().position(|t| t.id == tab) else { return };
         let t = &w.tabs[at];
-        let mut items: Vec<(usize, &str)> = vec![(1, "New tab\tCtrl+T"), (0, "")];
+        let focused = w.only.is_some();
+        let mut items: Vec<(usize, &str)> = if focused { Vec::new() } else { vec![(1, "New tab\tCtrl+T"), (0, "")] };
+        items.push((10, if focused { "Leave focus mode\tCtrl+Shift+F" } else { "Focus on this tab\tCtrl+Shift+F" }));
         if t.is_web() {
             items.push((2, "Reload\tCtrl+R"));
         }
-        items.push((3, "Duplicate"));
+        if !focused {
+            items.push((3, "Duplicate"));
+        }
         items.push((4, if t.pinned { "Unpin" } else { "Pin" }));
         if t.core.is_some() {
             items.push((5, if t.muted { "Unmute" } else { "Mute" }));
         }
         items.extend([(0, ""), (6, "Close\tCtrl+W")]);
-        if w.tabs.iter().any(|t| t.id != tab && !t.pinned) {
+        if !focused && w.tabs.iter().any(|t| t.id != tab && !t.pinned) {
             items.push((7, "Close other tabs"));
         }
-        if w.tabs[at + 1..].iter().any(|t| !t.pinned) {
+        if !focused && w.tabs[at + 1..].iter().any(|t| !t.pinned) {
             items.push((8, "Close tabs to the right"));
         }
-        if !w.private {
+        if !focused && !w.private {
             items.push((9, "Reopen closed tab\tCtrl+Shift+T"));
         }
         let items: Vec<(usize, String)> = items.into_iter().map(|(n, label)| (n, label.to_owned())).collect();
@@ -847,6 +887,10 @@ impl App {
             7 => TabAction::CloseOthers,
             8 => TabAction::CloseRight,
             9 => return self.shortcut(window, Shortcut::ReopenTab),
+            10 => {
+                self.select(window, tab);
+                return self.shortcut(window, Shortcut::FocusMode);
+            }
             _ => return,
         };
         self.tab_action(tab, action);
@@ -863,6 +907,9 @@ impl App {
     }
 
     fn new_tab(&mut self, window: WindowId, url: Option<Url>) {
+        if self.refuses(window) {
+            return;
+        }
         let id = self.id();
         if let Some(w) = self.window(window) {
             w.tabs.push(Tab::new(id, url, w.policy.for_another_tab()));
@@ -876,6 +923,7 @@ impl App {
         if w.tabs.len() == 1 {
             return self.close_window(window);
         }
+        let ends_focus = w.only == Some(id);
         // Its prompt would be gone with the tab, so the download could never finish.
         if self.downloads.iter().any(|d| d.tab == id && d.needs_answer()) {
             if !window::confirm(hwnd, "A download in this tab is waiting for your answer. Close the tab and cancel the download?") {
@@ -889,6 +937,9 @@ impl App {
             self.downloads.iter_mut().for_each(Download::update);
         }
         let Some(w) = self.window(window) else { return };
+        if ends_focus {
+            w.only = None;
+        }
         let private = w.private;
         let Some(at) = w.tabs.iter().position(|t| t.id == id) else { return };
         let mut tab = w.tabs.remove(at);
@@ -913,6 +964,9 @@ impl App {
         }
         if was_active {
             self.select(window, next);
+        }
+        if ends_focus {
+            self.set_focus_mode(window, false);
         }
     }
 
@@ -1020,6 +1074,12 @@ impl App {
     }
 
     fn shortcut(&mut self, id: WindowId, shortcut: Shortcut) {
+        // Checked first, so that a refused key changes nothing at all, not even full screen.
+        let opens = matches!(shortcut, Shortcut::NewTab | Shortcut::ReopenTab | Shortcut::NextTab | Shortcut::PreviousTab | Shortcut::Tab(_)
+            | Shortcut::LastTab | Shortcut::MoveTabLeft | Shortcut::MoveTabRight | Shortcut::NewWindow | Shortcut::PrivateWindow);
+        if opens && self.refuses(id) {
+            return;
+        }
         let Some(w) = self.window(id) else { return };
         let ids: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
         let at = ids.iter().position(|t| *t == w.active).unwrap_or(0);
@@ -1047,6 +1107,10 @@ impl App {
             Shortcut::MoveTabRight => self.command(id, Command::MoveTab { id: ids[at], to: at + 1 }),
             Shortcut::NewWindow => self.report(|app| app.open_window(false)),
             Shortcut::CloseWindow => self.close_window(id),
+            Shortcut::FocusMode => {
+                let on = w.only.is_none();
+                self.set_focus_mode(id, on);
+            }
             Shortcut::FullScreen => w.wants_fullscreen = !w.wants_fullscreen,
             Shortcut::FocusAddress | Shortcut::Search => w.focus_ui("address"),
             Shortcut::Home => {
@@ -1130,9 +1194,12 @@ impl App {
         let hwnd = w.hwnd;
         let y = y + window::top_strip(hwnd);
         let page = w.tab().filter(|t| t.is_web()).and_then(|t| t.page()).map(Url::to_string);
-        let mut items: Vec<(usize, String)> = vec![
-            (10, "New tab\tCtrl+T".into()), (11, "New window\tCtrl+N".into()), (4, "New private window\tCtrl+Shift+N".into()), (0, String::new()),
-        ];
+        let focused = w.only.is_some();
+        let mut items: Vec<(usize, String)> = if focused { Vec::new() } else {
+            vec![(10, "New tab\tCtrl+T".into()), (11, "New window\tCtrl+N".into()), (4, "New private window\tCtrl+Shift+N".into())]
+        };
+        items.push((17, format!("{}\tCtrl+Shift+F", if focused { "Leave focus mode" } else { "Focus on this tab" })));
+        items.push((0, String::new()));
         if let Some(url) = &page {
             let label = if self.favorites.contains(url) { "Remove from favorites" } else { "Add to favorites" };
             items.push((1, format!("{label}\tCtrl+D")));
@@ -1171,6 +1238,7 @@ impl App {
             14 => self.shortcut(id, Shortcut::SavePage),
             15 => self.shortcut(id, Shortcut::FullScreen),
             16 => self.shortcut(id, Shortcut::Help),
+            17 => self.shortcut(id, Shortcut::FocusMode),
             _ => {}
         }
     }
@@ -1192,6 +1260,9 @@ impl App {
                 self.select(id, active);
             }
             Command::ChromeHeight { height } => w.chrome_height = height.clamp(0, 1000),
+            Command::Go { new_tab: true, .. } if w.only.is_some() => {
+                self.refuses(id);
+            }
             Command::Go { text, new_tab } => {
                 let (url, fallback) = address::resolve_typed(&text, self.settings.search_prefix());
                 if new_tab {
@@ -1584,7 +1655,8 @@ impl App {
         let state = json!({
             "type": "state", "private": w.private, "dark": dark, "maximized": window::is_maximized(w.hwnd),
             "fullscreen": w.fullscreen.is_some(), "active": w.active, "view": t.view_name(),
-            "tabs": w.tabs.iter().map(|t| json!({ "id": t.id, "title": t.label(), "loading": t.loading,
+            "focus": w.only.is_some(),
+            "tabs": w.tabs.iter().filter(|t| w.only.is_none_or(|only| only == t.id)).map(|t| json!({ "id": t.id, "title": t.label(), "loading": t.loading,
                 "pinned": t.pinned, "playing": t.playing, "muted": t.muted, "web": t.is_web(), "private": w.private })).collect::<Vec<_>>(),
             "address": url.map_or(blank, Url::as_str),
             "host": url.map_or(blank.to_owned(), display_host),

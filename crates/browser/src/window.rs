@@ -374,3 +374,12 @@ mod tests {
         assert_eq!(fit(fine, area), fine);
     }
 }
+
+pub fn bring_forward(hwnd: HWND) {
+    unsafe {
+        if IsIconic(hwnd).as_bool() {
+            let _ = ShowWindow(hwnd, SW_RESTORE);
+        }
+        let _ = SetForegroundWindow(hwnd);
+    }
+}

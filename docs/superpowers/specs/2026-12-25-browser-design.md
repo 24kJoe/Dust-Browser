@@ -72,3 +72,7 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 
 - The lock is a button. Its verdict and certificate come from the engine's own check (`Security.visibleSecurityStateChanged`), never from the address alone. Anything unclear counts as not secure, and a verdict is dropped as soon as another site shows.
 - The logo is a gray planet with a white ring of dust on black. `node design/logo/icon.mjs` draws `crates/browser/assets/dust.ico`; small sizes use a simpler drawing.
+
+## 0.5
+
+- Focus mode (Ctrl+Shift+F, the menu, or a tab's menu) shows one tab and refuses new tabs, windows, popups and switching in that window. The tab itself can still go anywhere. The other tabs stay as they are and return on leaving; closing the tab leaves too. It is not kept over a restart. `App::refuses` is the one gate.
