@@ -66,3 +66,4 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 - A dragged tab follows the mouse along the row and the others slide aside. Pinned tabs stay among the pinned ones.
 - Pulled more than 30 px away from the row, a tab becomes a window that Windows itself moves, so snapping works. The page keeps running. Dropped on another window's tabs, it joins them there. Private and normal windows never mix.
 - Short animations for opening, closing and moving tabs, our own pages, and buttons. All are off when Windows is set to show fewer animations.
+- Animations change only `transform` and `opacity`, start from where things are when interrupted, stay under 200 ms, and are skipped for our own pages opened from the keyboard. The homepage dust settles after 7 seconds. Rules taken from Emil Kowalski's skills (github.com/emilkowalski/skills, MIT).

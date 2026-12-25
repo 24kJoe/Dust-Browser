@@ -1,4 +1,5 @@
 :root {
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
   color-scheme: light;
   --strip: #e7e4e0; --bar: #f7f5f3; --page: #fcfbfa; --field: #ebe8e4; --text: #24211f; --muted: #67605a;
   --line: #dcd7d1; --hover: #3a2a1a14; --accent: #1d6478; --on-accent: #ffffff; --danger: #b3261e; --mote: #b98a3e;
@@ -17,8 +18,9 @@ body { background: var(--page); color: var(--text); font: 13px "Segoe UI Variabl
 button, input { font: inherit; color: inherit; }
 button { border: 0; border-radius: 6px; background: transparent; padding: 6px 12px; }
 button:hover:enabled { background: var(--hover); }
-button, .tab { transition: background-color .12s, color .12s, opacity .12s, scale .12s; }
-button:active:enabled { scale: .94; }
+button, .tab { transition: background-color .12s ease, color .12s ease, opacity .12s ease, scale .16s var(--ease-out); }
+button:active:enabled { scale: .97; }
+button.icon:active:enabled { scale: .95; }
 button.caption:active:enabled { scale: 1; }
 button:disabled { opacity: .35; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -54,9 +56,9 @@ button.caption { width: 44px; height: 100%; border-radius: 0; font-size: 10px; }
 .tab { flex: 0 1 232px; min-width: 104px; max-width: 232px; overflow: hidden; display: flex; align-items: center; gap: 8px; padding: 0 5px 0 10px; border-radius: 9px 9px 0 0; color: var(--muted); }
 .tab:hover { background: var(--hover); }
 .tab[aria-selected=true] { background: var(--bar); color: var(--text); }
-#tabs.sorting .tab { transition: transform .18s cubic-bezier(.2, 0, 0, 1); }
+#tabs.sorting .tab { transition: transform .18s var(--ease-out); }
 #tabs.sorting .tab.dragging { transition: none; z-index: 1; background: var(--bar); color: var(--text); }
-.tab.closing { pointer-events: none; }
+.tab.closing { position: absolute; top: 0; bottom: 0; min-width: 0; pointer-events: none; }
 .tab.pinned { flex: none; min-width: 0; width: 40px; padding: 0; justify-content: center; }
 .tab.pinned .name, .tab.pinned .close { display: none; }
 .tab .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -72,8 +74,9 @@ button.caption { width: 44px; height: 100%; border-radius: 0; font-size: 10px; }
 .tab.loading .site { font-size: 0; }
 @keyframes spin { to { transform: rotate(1turn); } }
 
-@keyframes appear { from { opacity: 0; } }
-.bar { animation: appear .18s ease-out; display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border-top: 1px solid var(--line); }
+#prompt, #notice { transition: opacity .2s var(--ease-out), transform .2s var(--ease-out); }
+@starting-style { #prompt, #notice { opacity: 0; transform: translateY(-6px); } }
+.bar { display: flex; align-items: center; gap: 8px; min-height: 40px; padding: 4px 12px; border-top: 1px solid var(--line); }
 #prompt-text { flex: 1; overflow-wrap: anywhere; }
 .bar button:not(.icon) { background: var(--field); }
 #find { justify-content: flex-end; }
@@ -94,8 +97,10 @@ p { margin: 0 0 16px; line-height: 1.5; color: var(--muted); max-width: 62ch; ov
 .dark .tile .face:has(img) { background: #e9e4de; }
 .dark .site img { filter: drop-shadow(0 0 .6px #fff) drop-shadow(0 0 .6px #fff); }
 .home { position: relative; max-width: 800px; margin: 0 auto; padding: 11vh 24px 48px; }
-#motes { display: block; width: 100%; height: 100%; animation: drift 90s ease-in-out infinite alternate; }
-@keyframes drift { from { transform: translate(-1.5%, 1%); } to { transform: translate(1.5%, -2.5%); } }
+/* The dust drifts in and settles, so an open homepage uses no power. */
+#motes { display: block; width: 100%; height: 100%; }
+#motes.settling { animation: settle 7s var(--ease-out); }
+@keyframes settle { from { transform: translate(2.5%, -4%); } }
 .clock { font: 300 76px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .date { margin: 10px 0 32px; font-size: 16px; color: var(--muted); }
 .home form { position: relative; }
@@ -111,8 +116,8 @@ p { margin: 0 0 16px; line-height: 1.5; color: var(--muted); max-width: 62ch; ov
 .tile .face { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 16px; background: var(--field); font-size: 22px; font-weight: 600; }
 .tile .face img { width: 30px; height: 30px; object-fit: contain; border-radius: 5px; }
 .tile .open span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.tile .face { transition: transform .18s cubic-bezier(.2, 0, 0, 1); }
-.tile .open:hover .face { transform: translateY(-3px); }
+.tile .face { transition: transform .18s var(--ease-out); }
+@media (hover: hover) and (pointer: fine) { .tile .open:hover .face { transform: translateY(-3px); } }
 .tile .remove { position: absolute; top: 4px; right: 6px; width: 22px; height: 22px; padding: 0; border-radius: 11px; font-size: 8px; background: var(--bar); border: 1px solid var(--line); opacity: 0; }
 .tile:hover .remove, .tile .remove:focus-visible { opacity: 1; }
 .tile .remove:hover:enabled { background: var(--field); }
@@ -134,4 +139,4 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 progress { width: 100%; height: 4px; accent-color: var(--accent); }
 @media (max-width: 760px) { #toolbar { grid-template-columns: auto minmax(120px, 1fr) auto; gap: 6px; } .tiles { grid-template-columns: repeat(4, minmax(0, 1fr)); } #captions { padding-left: 16px; } }
 @media (max-height: 620px) { .home { padding-top: 5vh; } .clock { font-size: 56px; } }
-@media (prefers-reduced-motion: reduce) { button, .tab, .tile .face, #tabs.sorting .tab { transition: none; } button:active:enabled { scale: 1; } .tile .open:hover .face { transform: none; } .bar { animation: none; } #motes { animation: none; } .tab.loading .site { animation-duration: 3s; } }
+@media (prefers-reduced-motion: reduce) { .tile .face, #tabs.sorting .tab { transition: none; } button:active:enabled, button.icon:active:enabled { scale: 1; } .tile .open:hover .face { transform: none; } #prompt, #notice { transition: opacity .2s ease; transform: none; } #motes { animation: none; } .tab.loading .site { animation-duration: 3s; } }

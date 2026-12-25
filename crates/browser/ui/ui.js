@@ -10,8 +10,17 @@ const el = (tag, props = {}, ...children) => {
 const button = (text, onclick, className = "") => el("button", { type: "button", textContent: text, onclick, className });
 
 const calm = matchMedia("(prefers-reduced-motion: reduce)");
-/** Runs an animation, or nothing for people who asked Windows for less movement. */
-const play = (node, frames, duration) => calm.matches ? null : node.animate(frames, { duration, easing: "cubic-bezier(.2, 0, 0, 1)" });
+/** Runs an animation of transform and opacity only, which never makes the page measure itself again.
+    People who asked Windows for less movement get the fades without the movement. */
+const play = (node, frames, duration) => {
+  if (calm.matches) frames = frames.map(({ transform, ...rest }) => rest);
+  if (!frames.some(f => Object.keys(f).length)) return null;
+  return node.animate(frames, { duration, easing: "cubic-bezier(.23, 1, .32, 1)" });
+};
+// What is opened from the keyboard, all day long, appears at once.
+let clickedAt = -Infinity;
+addEventListener("pointerdown", () => { clickedAt = performance.now(); }, true);
+const byMouse = () => performance.now() - clickedAt < 600;
 
 let state = null;
 let shownView = "", shownPlace = "";
@@ -32,7 +41,7 @@ $("menu").onclick = e => send("menu", below(e.currentTarget));
 $("home").onclick = () => send("shortcut", { name: "home" });
 $("star").onclick = () => {
   send("shortcut", { name: "favorite" });
-  play($("star"), [{ transform: "scale(1)" }, { transform: "scale(1.35)" }, { transform: "scale(1)" }], 280);
+  play($("star"), [{ transform: "scale(1)" }, { transform: "scale(1.25)" }, { transform: "scale(1)" }], 240);
 };
 $("address-form").onsubmit = e => {
   e.preventDefault();
@@ -83,7 +92,7 @@ function makeTab(id) {
   node.role = "tab";
   node.onpointerdown = e => {
     if (e.button !== 0 || e.target === close || e.target === sound) return;
-    drag = { id, node, startX: e.clientX, startY: e.clientY, x: e.clientX, grab: e.clientX - node.getBoundingClientRect().left, live: false };
+    drag = { id, node, startX: e.clientX, startY: e.clientY, x: e.clientX, grab: e.clientX - leftOf(node), live: false };
     node.setPointerCapture(e.pointerId); // keeps the drag going outside the window
     if (id !== state.active) send("select_tab", { id });
   };
@@ -94,18 +103,17 @@ function makeTab(id) {
   return { node, icon, name, sound, close, shownIcon: null };
 }
 const orderOf = tabs => tabs.map(t => `${t.id}${t.pinned ? "p" : ""}`).join();
-const SHUT = { maxWidth: "0px", minWidth: "0px", paddingLeft: "0px", paddingRight: "0px", marginRight: "-2px", opacity: 0 };
+const leftOf = node => node.getBoundingClientRect().left;
 
-function removeTab(id) {
+/** The tab fades where it was, outside the row, while the others close the gap. */function removeTab(id, box) {
   const { node } = tabNodes.get(id);
   tabNodes.delete(id);
   tabIcons.delete(id);
-  const width = `${node.offsetWidth}px`;
+  Object.assign(node.style, box);
   node.className = "closing " + node.className;
   node.removeAttribute("aria-selected");
   node.role = "presentation";
-  const shrink = play(node, [{ maxWidth: width, minWidth: width, opacity: 1 }, SHUT], 160);
-  if (shrink) shrink.onfinish = () => node.remove(); else node.remove();
+  play(node, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.95)" }], 140).onfinish = () => node.remove();
 }
 
 function showTabs() {
@@ -116,10 +124,16 @@ function showTabs() {
   if (drag?.live && moved) drag = null;
   const before = new Map();
   if (moved) {
-    for (const [id, { node }] of tabNodes) before.set(id, node.getBoundingClientRect().left);
+    // Where every tab is right now, also halfway through an earlier slide or in the hand.
+    const row = leftOf(bar) - bar.scrollLeft;
+    const widths = new Map();
+    for (const [id, { node }] of tabNodes) { before.set(id, leftOf(node)); widths.set(id, node.offsetWidth); }
     bar.classList.remove("sorting");
-    for (const { node } of tabNodes.values()) node.style.transform = "";
-    for (const id of [...tabNodes.keys()]) if (!state.tabs.some(t => t.id === id)) removeTab(id);
+    for (const t of tabNodes.values()) { t.node.style.transform = ""; t.slide?.cancel(); }
+    for (const id of [...tabNodes.keys()]) if (!state.tabs.some(t => t.id === id)) {
+      removeTab(id, { left: `${before.get(id) - row}px`, width: `${widths.get(id)}px` });
+      before.delete(id);
+    }
   }
   const added = [];
   let next = bar.firstElementChild;
@@ -144,20 +158,12 @@ function showTabs() {
     }
   }
   const active = tabNodes.get(state.active)?.node;
-  const reveal = () => active?.scrollIntoView({ inline: "nearest", block: "nearest" });
-  if (shownActive !== state.active && !drag?.live) { shownActive = state.active; reveal(); }
+  if (shownActive !== state.active && !drag?.live) { shownActive = state.active; active?.scrollIntoView({ inline: "nearest", block: "nearest" }); }
   if (moved && shownOrder !== null) {
-    for (const id of added) {
-      const grow = play(tabNodes.get(id).node, [{ ...SHUT, offset: 0 }], 200);
-      if (grow) grow.onfinish = reveal;
-    }
-    // Slide every tab from where it was to its new place. Opening and closing already push the others along.
-    const sameTabs = !added.length && before.size === state.tabs.length;
-    if (sameTabs) for (const [id, left] of before) {
-      const { node } = tabNodes.get(id);
-      const by = left - node.getBoundingClientRect().left;
-      if (Math.abs(by) > 0.5) play(node, [{ transform: `translateX(${by}px)` }, { transform: "none" }], 180);
-    }
+    for (const id of added) play(tabNodes.get(id).node, [{ opacity: 0, transform: "translateX(-14px) scale(.95)" }, { opacity: 1, transform: "none" }], 180);
+    // Slide every other tab from where it was to its new place. All are measured first, then all are moved.
+    const slides = [...before].map(([id, left]) => [tabNodes.get(id), left - leftOf(tabNodes.get(id).node)]);
+    for (const [t, by] of slides) if (Math.abs(by) > 0.5) t.slide = play(t.node, [{ transform: `translateX(${by}px)` }, { transform: "none" }], 180);
   }
   shownOrder = order;
 }
@@ -172,7 +178,8 @@ function startDrag() {
   // Pinned tabs stay among the pinned ones, and the others after them.
   const pinned = state.tabs.filter(t => t.pinned).length;
   const [first, last] = state.tabs[from].pinned ? [0, pinned - 1] : [pinned, state.tabs.length - 1];
-  Object.assign(drag, { live: true, from, to: from, boxes, first, last, scroll: bar.scrollLeft });
+  Object.assign(drag, { live: true, from, to: from, boxes, first, last });
+  for (const t of tabNodes.values()) t.slide?.cancel(); // a tab can be caught while it still slides
   bar.classList.add("sorting");
   drag.node.classList.add("dragging");
   requestAnimationFrame(scrollAtEdges);
@@ -180,7 +187,7 @@ function startDrag() {
 function moveDrag() {
   const { boxes, from, first, last } = drag;
   const own = boxes[from], end = boxes[last].left + boxes[last].width - own.width;
-  const left = Math.max(boxes[first].left, Math.min(end, own.left + drag.x - drag.startX + $("tabs").scrollLeft - drag.scroll));
+  const left = Math.max(boxes[first].left, Math.min(end, drag.x - drag.grab - leftOf($("tabs")) + $("tabs").scrollLeft));
   const middle = i => boxes[i].left + boxes[i].width / 2;
   let to = from;
   while (to < last && left + own.width > middle(to + 1)) to++;
@@ -438,7 +445,8 @@ function showView() {
   viewSince = performance.now();
   $("view").replaceChildren(...(views[state.view] ? [views[state.view]()].flat() : []));
   if (state.view === "start") { showClock(); drawMotes(); }
-  if (entering && $("view").lastElementChild) play($("view").lastElementChild, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], 240);
+  if (entering && byMouse() && $("view").lastElementChild) play($("view").lastElementChild, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 180);
+  if (entering && $("motes")) $("motes").className = "settling";
 }
 
 // Messages from the program

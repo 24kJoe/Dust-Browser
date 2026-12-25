@@ -545,6 +545,43 @@ if (withKeys) {
     same(await run(await ui(), `[...document.querySelectorAll(".tab")].every(t => !t.style.transform)`), true, "at rest");
     same((await state()).active, ids[0], "the dragged tab is in front");
   });
+  await test("tab animations stay cheap, and carry on smoothly when interrupted", async () => {
+    const start = (await state()).tabs.length;
+    for (let i = 0; i < 12; i++) await send("new_tab");
+    await until("many", async () => (await state()).tabs.length === start + 12); await still();
+    const t = await ui(), work = async () => Object.fromEntries((await cdp(t, "Performance.getMetrics")).result.metrics.map(m => [m.name, m.value]));
+    await cdp(t, "Performance.enable");
+    const a = await work();
+    await send("close_tab", { id: (await state()).tabs[2].id });
+    const used = await until("closing", async () => run(t, `(k => k.length && k)($("tabs").getAnimations({ subtree: true }).filter(a => !a.animationName && !a.transitionProperty).flatMap(a => a.effect.getKeyframes()).flatMap(Object.keys))`));
+    await still(); const b = await work();
+    if (process.argv.includes("--measure")) console.log(`      closing one of ${start + 12} tabs: ${b.LayoutCount - a.LayoutCount} layouts, ${((b.LayoutDuration - a.LayoutDuration + b.RecalcStyleDuration - a.RecalcStyleDuration) * 1000).toFixed(1)} ms`);
+    same([...new Set(used)].filter(k => !["transform", "opacity", "offset", "computedOffset", "easing", "composite"].includes(k)), [], "only moves and fades");
+    // Close two tabs, the second one halfway through the first slide: the last tab must not jump.
+    const [was, is, follows] = await run(t, `(() => {
+      const left = () => [...document.querySelectorAll(".tab:not(.closing)")].at(-1).getBoundingClientRect().left;
+      state.tabs.splice(1, 1); showTabs();
+      for (const a of $("tabs").getAnimations({ subtree: true })) { a.pause(); a.currentTime = 40; }
+      const was = left(); state.tabs.splice(1, 1); showTabs(); const is = left();
+      // Take hold of a tab that is still sliding.
+      const last = [...document.querySelectorAll(".tab:not(.closing)")].at(-1), r = last.getBoundingClientRect();
+      const mouse = (type, x) => last.dispatchEvent(new PointerEvent(type, { bubbles: true, pointerId: 1, buttons: 1, clientX: x, clientY: r.top + 9 }));
+      last.setPointerCapture = () => {};
+      mouse("pointerdown", r.left + 30); mouse("pointermove", r.left + 10);
+      const follows = last.getBoundingClientRect().left - r.left; mouse("pointerup", r.left + 10);
+      for (const a of $("tabs").getAnimations({ subtree: true })) a.play();
+      return [was, is, follows];
+    })()`);
+    same(Math.abs(was - is) < 1, true, `no jump (${was} to ${is})`);
+    same(Math.abs(follows + 20) < 1, true, `follows the mouse at once (moved ${follows} of -20)`);
+    const keep = (await state()).active;
+    await send("new_tab"); await sleep(200);
+    await send("tab_action", { id: (await state()).tabs[0].id, action: "close_others" });
+    await until("back to one", async () => (await state()).tabs.length === 1);
+    for (let i = 1; i < start; i++) await send("new_tab");
+    await until("as before", async () => (await state()).tabs.length === start); await still();
+    await send("select_tab", { id: (await state()).tabs[Math.min(1, start - 1)].id }); await go(base, "Home");
+  });
   await test("a tab pulled out of the row gets its own window without reloading", async () => {
     const { tabs, active } = await state();
     await run(await site(base), "window.mark = 7");
