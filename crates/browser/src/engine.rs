@@ -393,6 +393,19 @@ pub fn setup_site(
             })),
             &mut 0,
         )?;
+        // Older engines can't save pages this way; there, saving says that it failed.
+        if let Ok(saver) = core.cast::<ICoreWebView2_25>() {
+            saver.add_SaveAsUIShowing(
+                &SaveAsUIShowingEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    args.SetSuppressDefaultDialog(true)?;
+                    let deferral = args.GetDeferral()?;
+                    post(Event::SavePage { tab, request: SaveRequest { args, deferral } });
+                    Ok(())
+                })),
+                &mut 0,
+            )?;
+        }
         core.cast::<ICoreWebView2_15>()?.add_FaviconChanged(
             &FaviconChangedEventHandler::create(Box::new(move |core, _| {
                 if let Some(core) = core {
@@ -449,8 +462,39 @@ pub fn print(core: &ICoreWebView2) -> Result<()> {
     unsafe { core.cast::<ICoreWebView2_16>()?.ShowPrintUI(COREWEBVIEW2_PRINT_DIALOG_KIND_BROWSER) }
 }
 
-pub fn save_page(core: &ICoreWebView2) -> Result<()> {
-    unsafe { core.cast::<ICoreWebView2_25>()?.ShowSaveAsUI(&ShowSaveAsUICompletedHandler::create(Box::new(|_, _| Ok(())))) }
+pub fn save_page(core: &ICoreWebView2, tab: TabId) -> Result<()> {
+    let done = ShowSaveAsUICompletedHandler::create(Box::new(move |error, result| {
+        if error.is_err() || !matches!(result, COREWEBVIEW2_SAVE_AS_UI_RESULT_SUCCESS | COREWEBVIEW2_SAVE_AS_UI_RESULT_CANCELLED) {
+            post(Event::SaveFailed(tab));
+        }
+        Ok(())
+    }));
+    unsafe { core.cast::<ICoreWebView2_25>()?.ShowSaveAsUI(&done) }
+}
+
+/// Shows Windows' save dialog, since the engine's own never appears, and passes the answer on.
+pub fn choose_where_to_save(hwnd: HWND, request: SaveRequest) {
+    let SaveRequest { args, deferral } = request;
+    unsafe {
+        let html = matches!(text(|v| args.ContentMimeType(v)).as_str(), "text/html" | "application/xhtml+xml");
+        let suggested = text(|v| args.SaveAsFilePath(v));
+        let saved = match crate::window::save_dialog(hwnd, Path::new(&suggested), html) {
+            Some((path, kind)) => args.SetSaveAsFilePath(&HSTRING::from(path.as_str()))
+                .and_then(|()| args.SetAllowReplace(true)) // the dialog has already asked
+                .and_then(|()| args.SetKind(match kind {
+                    1 => COREWEBVIEW2_SAVE_AS_KIND_SINGLE_FILE,
+                    2 => COREWEBVIEW2_SAVE_AS_KIND_COMPLETE,
+                    3 => COREWEBVIEW2_SAVE_AS_KIND_HTML_ONLY,
+                    _ => COREWEBVIEW2_SAVE_AS_KIND_DEFAULT,
+                }))
+                .is_ok(),
+            None => false,
+        };
+        if !saved {
+            let _ = args.SetCancel(true);
+        }
+        let _ = deferral.Complete();
+    }
 }
 
 /// Reloads without using saved copies of files.

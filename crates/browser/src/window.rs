@@ -12,8 +12,8 @@ use windows::Win32::{
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
         },
     },
-    System::{LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
-    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Shell::ShellExecuteW, WindowsAndMessaging::*},
+    System::{Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
+    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Shell::{Common::COMDLG_FILTERSPEC, FileSaveDialog, IFileSaveDialog, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
@@ -176,6 +176,30 @@ pub fn show(hwnd: HWND, maximized: bool) {
 pub fn confirm(hwnd: HWND, question: &str) -> bool {
     unsafe {
         MessageBoxW(Some(hwnd), &HSTRING::from(question), w!("Dust"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
+    }
+}
+
+/// Asks where to save a page. Returns the path and, for web pages, which of the three ways was chosen (from 1).
+pub fn save_dialog(hwnd: HWND, suggested: &Path, html: bool) -> Option<(String, u32)> {
+    let name = if html { suggested.file_stem() } else { suggested.file_name() };
+    let ways = [
+        COMDLG_FILTERSPEC { pszName: w!("Web page, one file"), pszSpec: w!("*.mhtml") },
+        COMDLG_FILTERSPEC { pszName: w!("Web page with a folder for its pictures"), pszSpec: w!("*.html") },
+        COMDLG_FILTERSPEC { pszName: w!("Web page, text only"), pszSpec: w!("*.html") },
+    ];
+    let any = [COMDLG_FILTERSPEC { pszName: w!("All files"), pszSpec: w!("*.*") }];
+    unsafe {
+        let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dialog.SetFileTypes(if html { &ways } else { &any }).ok()?;
+        if html {
+            dialog.SetDefaultExtension(w!("mhtml")).ok()?;
+        }
+        dialog.SetFileName(&HSTRING::from(name.unwrap_or_default())).ok()?;
+        dialog.Show(Some(hwnd)).ok()?; // an error also means Cancel
+        let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let answer = path.to_string().ok();
+        CoTaskMemFree(Some(path.0.cast()));
+        Some((answer?, if html { dialog.GetFileTypeIndex().ok()? } else { 0 }))
     }
 }
 

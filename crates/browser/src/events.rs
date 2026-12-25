@@ -43,8 +43,16 @@ pub enum Event {
     FindChanged,
     /// The small picture of a page, as PNG. Empty when it has none.
     Icon { tab: TabId, page: String, png: Vec<u8> },
+    SavePage { tab: TabId, request: SaveRequest },
+    SaveFailed(TabId),
     CleanerReady(Result<ICoreWebView2Controller>),
     DataCleared(bool),
+}
+
+/// Held while the person chooses where to save the page.
+pub struct SaveRequest {
+    pub args: ICoreWebView2SaveAsUIShowingEventArgs,
+    pub deferral: ICoreWebView2Deferral,
 }
 
 /// Held until the person answers. Dropping it without an answer denies the request.

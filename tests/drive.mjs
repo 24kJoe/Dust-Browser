@@ -17,6 +17,8 @@ const pages = {
   "/": `<title>Home</title><h1>Home page</h1><p>needle one needle two needle</p>`,
   "/second": `<title>Second</title>second`,
   "/evil-title": `<title>&lt;img src=x onerror="document.title='HACKED'"&gt;</title>x`,
+  "/link": `<title>Link</title><body style="margin:0"><a href="/second" style="display:block;height:100vh">link</a>`,
+  "/box": `<title>Box</title><input id="box" autofocus><p style="height:3000px">needle needle`,
   "/icon": `<title>Icon</title><link rel="icon" href="/dot.png"><input id="box" value="hello world"><p>text</p>`,
   "/popup": `<title>Popup</title><script>window.open("/second")</script>`,
 };
@@ -92,10 +94,19 @@ async function until(what, check, ms = 8000) {
 const go = async (text, title) => { await send("go", { text }); if (title) await until(`page "${title}"`, async () => { const s = await state(); return !s.loading && s.view === "web" && s.tabs.find(t => t.id === s.active).title === title; }); };
 const same = (a, b, what) => { if (JSON.stringify(a) !== JSON.stringify(b)) throw new Error(`${what}: got ${JSON.stringify(a)}, expected ${JSON.stringify(b)}`); };
 
-const keys = text => {
-  const out = execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "keys.ps1"), "-ProcessId", child.pid, "-Keys", text], { encoding: "utf8" });
-  if (!out.includes("sent")) throw new Error("the browser window was not in front, so no keys were sent");
-};
+// Real keys, through one helper that refuses to type when the test window is not in front.
+let typist, reply;
+const ask = line => new Promise((ok, no) => {
+  if (!typist) {
+    typist = spawn("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "keys.ps1"), "-ProcessId", child.pid]);
+    let text = "";
+    typist.stdout.on("data", d => { text += d; const at = text.indexOf("\n"); if (at >= 0) { reply(text.slice(0, at).trim()); text = text.slice(at + 1); } });
+  }
+  const late = setTimeout(() => no(new Error("the key helper did not answer")), 10000);
+  reply = answer => { clearTimeout(late); ok(answer); };
+  typist.stdin.write(line + "\n");
+});
+const keys = async text => { const got = await ask("keys " + text); if (got !== "sent") throw new Error("the browser window was not in front, so no keys were sent"); await sleep(120); };
 
 let failed = 0;
 async function test(name, body) {
@@ -108,6 +119,98 @@ const downloads = path.join(os.homedir(), "Downloads");
 
 await launch();
 try {
+if (withKeys) {
+  const view = async name => until(name, async () => (await state()).view === name);
+  const count = async n => until(n + " tabs", async () => (await state()).tabs.length === n);
+  const at = async i => until("tab " + i, async () => { const s = await state(); return s.tabs.findIndex(t => t.id === s.active) === i; });
+  const inAddress = async () => until("cursor in the address bar", async () => run(await ui(), 'document.hasFocus() && document.activeElement.id === "address"'));
+  const page = async part => (await targets()).find(t => t.url === base + part);
+  const inPage = async part => until("keyboard in the page", async () => run(await page(part), "document.hasFocus()"));
+  const only = process.argv.find(a => a.startsWith("--only="))?.slice(7);
+  const raise = async () => { for (let i = 0; i < 6; i++) { if (await ask("raise") === "sent") return; await sleep(700); } throw new Error("the test window could not come to the front"); };
+  const key = async (name, body) => { if (!only || new RegExp(only).test(name)) await test(name, async () => { await raise(); await body(); }); };
+  const zoom = async () => run(await page("/box"), "devicePixelRatio");
+  await key("Ctrl+T, then typing at once goes into an empty address bar", async () => {
+    await go(base + "/box", "Box"); await keys("^t"); await count(2); await inAddress();
+    await keys("abc"); same(await run(await ui(), '$("address").value'), "abc", "address bar");
+  });
+  await key("Ctrl+W, Ctrl+Shift+T, Ctrl+F4", async () => {
+    await keys("^w"); await count(1); await go(base + "/box", "Box"); await keys("^t"); await count(2);
+    await go(base + "/second", "Second"); await keys("^{F4}"); await count(1); await keys("^+t"); await count(2);
+    await until("reopened", async () => (await state()).tabs[1].title === "Second");
+  });
+  await key("Ctrl+Tab, Ctrl+Shift+Tab, Ctrl+PageUp/Down, Ctrl+1, Ctrl+9", async () => {
+    await keys("^t"); await count(3); await at(2);
+    for (const [k, i] of [["^{TAB}", 0], ["^+{TAB}", 2], ["^{PGUP}", 1], ["^{PGDN}", 2], ["^1", 0], ["^9", 2], ["^2", 1]]) { await keys(k); await at(i); }
+  });
+  await key("Ctrl+Shift+PageUp/Down move the tab", async () => { await keys("^+{PGUP}"); await at(0); await keys("^+{PGDN}"); await at(1); await keys("^9"); await keys("^w"); await count(2); await keys("^1"); await at(0); });
+  await key("Ctrl+L, Alt+D and F6 go to the address bar, and Esc goes back to the page", async () => {
+    for (const k of ["^l", "%d", "{F6}"]) { await keys(k); await inAddress(); await keys("{ESC}"); await inPage("/box"); }
+  });
+  await key("Ctrl+A, C, X, V, Z and Y work in a page", async () => {
+    const t = await page("/box");
+    await run(t, 'window.seen = []; box = document.querySelector("#box"); box.value = ""; box.focus(); for (const n of ["copy", "cut", "paste"]) box.addEventListener(n, e => { seen.push(n); if (n === "paste") e.preventDefault(); }); 0');
+    await keys("hello"); await keys("^a"); same(await run(t, "box.selectionEnd - box.selectionStart"), 5, "selected");
+    await keys("{END}"); await keys("^c"); await keys("^x"); await keys("^v"); same(await run(t, "seen"), ["copy", "cut", "paste"], "events");
+    await keys("^z"); same(await run(t, "box.value.length < 5"), true, "undone"); await keys("^y"); same(await run(t, "box.value"), "hello", "redone");
+  });
+  await key("Ctrl+F, Enter, F3 and Esc", async () => {
+    await keys("^f"); await until("find box", async () => run(await ui(), 'document.hasFocus() && document.activeElement.id === "find-text"'));
+    await keys("needle"); await until("matches", async () => (await state()).find?.count === 2);
+    const a = (await state()).find.index; await keys("{ENTER}"); await until("next", async () => (await state()).find.index !== a);
+    await keys("{F3}"); await until("next again", async () => (await state()).find.index === a);
+    await keys("{ESC}"); await until("closed", async () => !(await state()).find); await inPage("/box");
+  });
+  await key("Ctrl+Plus, Ctrl+Minus and Ctrl+0", async () => {
+    const a = await zoom(); await keys("^{+}"); await until("bigger", async () => await zoom() > a);
+    await keys("^0"); await until("normal", async () => await zoom() === a); await keys("^-"); await until("smaller", async () => await zoom() < a); await keys("^0");
+  });
+  await key("Ctrl+R, F5, Ctrl+Shift+R and Ctrl+F5 reload", async () => {
+    for (const k of ["^r", "{F5}", "^+r", "^{F5}"]) { await run(await page("/box"), "window.mark = 1"); await keys(k); await until(k, async () => run(await page("/box"), "window.mark === undefined && document.readyState === 'complete'")); }
+  });
+  await key("Alt+Left, Alt+Right and Alt+Home", async () => {
+    await go(base + "/second", "Second"); await keys("%{LEFT}"); await until("back", async () => (await state()).address.endsWith("/box"));
+    await keys("%{RIGHT}"); await until("forward", async () => (await state()).address.endsWith("/second"));
+    await keys("%{HOME}"); await view("start"); await inAddress(); await keys("^k"); await inAddress(); await keys("%{LEFT}"); await view("web");
+  });
+  await key("Ctrl+H, Ctrl+J, Ctrl+Shift+O, Ctrl+Comma and F1", async () => {
+    for (const [k, v] of [["^h", "history"], ["^j", "downloads"], ["^+o", "favorites"], ["^,", "settings"], ["{F1}", "shortcuts"]]) { await keys(k); await view(v); }
+    await keys("%{LEFT}"); await view("web");
+  });
+  await key("Ctrl+D adds and removes a favorite", async () => { await keys("^d"); await until("added", async () => (await state()).favorite); await keys("^d"); await until("removed", async () => !(await state()).favorite); });
+  await key("F11 turns full screen on and off", async () => { await keys("{F11}"); await until("on", async () => (await state()).fullscreen); await keys("{F11}"); await until("off", async () => !(await state()).fullscreen); });
+  await key("Ctrl+Enter and Alt+Enter in the address bar", async () => {
+    const n = (await state()).tabs.length; await keys("^l"); await inAddress(); await keys(base.replace("http://", "") + "/second"); await keys("%{ENTER}"); await count(n + 1); await keys("^w"); await count(n);
+    await run(await ui(), "window.sent = []; const real = chrome.webview.postMessage.bind(chrome.webview); chrome.webview.postMessage = m => { sent.push(m.text); if (m.cmd !== 'go') real(m); }; window.undo = () => { chrome.webview.postMessage = real; }; 0");
+    await keys("^l"); await inAddress(); await keys("example"); await keys("^{ENTER}");
+    const sent = await run(await ui(), "undo(); sent"); same(sent.includes("www.example.com"), true, "www.example.com");
+  });
+  await key("Ctrl+click opens a tab in the background", async () => {
+    await go(base + "/link", "Link"); const s = await state(); same(await ask("click"), "sent", "click");
+    await count(s.tabs.length + 1); await sleep(400); same((await state()).active, s.active, "front tab"); await until("loaded behind", async () => (await state()).tabs.some(t => t.title === "Second" && t.id !== s.active));
+  });
+  await key("Ctrl+Shift+Delete asks first", async () => { await keys("^+{DEL}"); await sleep(400); same(await ask("front"), "#32770", "question"); await keys("{ENTER}"); await sleep(300); same(await ask("front"), "BrowserWindow", "closed with No"); });
+  await key("Ctrl+N and Ctrl+Shift+N open windows, Ctrl+Shift+W closes them", async () => {
+    for (const k of ["^n", "^+n"]) { await keys(k); await until("window", async () => (await uis()).length === 2 && (await Promise.all((await uis()).map(u => run(u, "!!state")))).every(Boolean)); await sleep(700); await keys("^+w"); await until("closed", async () => (await uis()).length === 1); await sleep(300); }
+  });
+  await key("Ctrl+P opens print", async () => { await keys("^p"); await until("print", async () => (await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()).some(t => /print/.test(t.url))); await keys("{ESC}"); await sleep(500); });
+  await key("the keyboard comes back to the page after minimizing", async () => {
+    await go(base + "/box", "Box"); await keys("^l"); await inAddress(); await keys("{ESC}"); await inPage("/box");
+    await ask("minimize"); await raise(); await inPage("/box");
+    const n = (await state()).tabs.length; await keys("^t"); await count(n + 1); await inAddress();
+    await ask("minimize"); await raise(); await keys("^w"); await count(n);
+  });
+  await key("Ctrl+S saves the page where you choose", async () => {
+    await go(base + "/box", "Box"); await keys("^l"); await inAddress(); await keys("{ESC}"); await inPage("/box");
+    await keys("^s"); await until("save dialog", async () => await ask("front") === "#32770", 5000); await sleep(700);
+    const file = path.join(dir, "saved page.mhtml");
+    await keys(file.replace(/[+^%~(){}[\]]/g, "{$&}")); await keys("{ENTER}");
+    await until("saved file", async () => fs.existsSync(file) && fs.readFileSync(file, "utf8").includes("needle"), 8000);
+    await raise(); await keys("^s"); await until("dialog again", async () => await ask("front") === "#32770", 5000); await keys("{ESC}");
+    await until("closed", async () => await ask("front") === "BrowserWindow"); same((await state()).view, "web", "still on the page");
+  });
+  typist?.kill();
+} else {
   await test("opens a page and shows its address", async () => {
     await go(base, "Home");
     const s = await state();
@@ -311,20 +414,6 @@ try {
     await click("#view .primary");
     await until("reloaded", async () => { const s = await state(); return s.view === "web" && s.tabs.some(t => t.title === "Home"); });
   });
-  if (withKeys) await test("keyboard: new tab, close tab, find and private window", async () => {
-    await go(base, "Home");
-    const count = (await state()).tabs.length;
-    keys("^t");
-    await until("new tab", async () => (await state()).tabs.length === count + 1);
-    keys("^w");
-    await until("closed tab", async () => (await state()).tabs.length === count);
-    await until("home", async () => (await state()).address === base + "/");
-    keys("^f needle {ENTER}");
-    await until("matches", async () => (await state()).find?.count === 3);
-    await until("second match", async () => (await state()).find.index === 2);
-    keys("{ESC}");
-    await until("find closed", async () => !(await state()).find);
-  });
   await test("private windows leave no history or cookies", async () => {
     await go(base, "Home");
     await run(await site(base + "/"), `document.cookie = "normal=1; max-age=9999"`);
@@ -454,7 +543,8 @@ try {
     same((await state()).dark, true, "theme kept");
     same((await state()).tabs[0].pinned, true, "pinned after");
   });
-} finally {
+}
+} catch (e) { failed++; console.log(e.message); } finally {
   await stop();
   for (const f of fs.readdirSync(downloads)) if (f.includes(String(stamp))) fs.rmSync(path.join(downloads, f), { force: true });
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });

@@ -407,6 +407,15 @@ impl App {
                 }
                 self.downloads.insert(0, download);
             }
+            Event::SavePage { tab, request } => {
+                let hwnd = self.window_of(tab).map(|w| w.hwnd).unwrap_or_default();
+                engine::choose_where_to_save(hwnd, request);
+            }
+            Event::SaveFailed(tab) => {
+                if let Some(id) = self.window_of(tab).map(|w| w.id) {
+                    self.notice(id, "The page couldn't be saved. Try another folder or name.");
+                }
+            }
             Event::DownloadChanged => {
                 self.downloads.iter_mut().for_each(Download::update);
                 let downloads = &self.downloads;
@@ -958,9 +967,14 @@ impl App {
             Shortcut::Print => self.web_page(id, |core| {
                 let _ = engine::print(core);
             }),
-            Shortcut::SavePage => self.web_page(id, |core| {
-                let _ = engine::save_page(core);
-            }),
+            Shortcut::SavePage => {
+                let tab = self.window(id).map(|w| w.active).unwrap_or_default();
+                self.web_page(id, |core| {
+                    if engine::save_page(core, tab).is_err() {
+                        post(Event::SaveFailed(tab));
+                    }
+                });
+            }
             Shortcut::DevTools => self.web_page(id, |core| unsafe {
                 let _ = core.OpenDevToolsWindow();
             }),
