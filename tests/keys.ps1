@@ -21,6 +21,7 @@ public static class Front {
   [DllImport("user32.dll")] public static extern void keybd_event(byte k, byte s, uint f, UIntPtr e);
   [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
   [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+  public static string Describe(IntPtr h) { uint p; GetWindowThreadProcessId(h, out p); var s = new StringBuilder(200); GetClassName(h, s, 200); RECT r; GetWindowRect(h, out r); string n = "?"; try { n = System.Diagnostics.Process.GetProcessById((int)p).ProcessName; } catch {} return n + " " + s + " " + h + " [" + r.L + "," + r.T + "," + r.R + "," + r.B + "]"; }
   public static uint Owner() { uint p; GetWindowThreadProcessId(GetForegroundWindow(), out p); return p; }
   public static string Class() { var s = new StringBuilder(200); GetClassName(GetForegroundWindow(), s, 200); return s.ToString(); }
 }
@@ -55,7 +56,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   if ($what -eq 'drag') {
     $n = -split $text | ForEach-Object { [int]$_ }
     $hwnd = [Front]::GetForegroundWindow(); $p = New-Object Front+POINT; [void][Front]::ClientToScreen($hwnd, [ref]$p); $p.X += $n[0]; $p.Y += $n[1]
-    if ([Front]::GetAncestor([Front]::WindowFromPoint($p), 2) -ne $hwnd) { "not in front: $((Get-Process -Id ([Front]::Owner())).ProcessName) $([Front]::Class())"; continue }
+    if ([Front]::GetAncestor([Front]::WindowFromPoint($p), 2) -ne $hwnd) { "covered at $($p.X),$($p.Y) by $([Front]::Describe([Front]::GetAncestor([Front]::WindowFromPoint($p), 2))), in front is $([Front]::Describe($hwnd))"; continue }
     $was = New-Object Front+POINT; [void][Front]::GetCursorPos([ref]$was)
     [void][Front]::SetCursorPos($p.X, $p.Y); Start-Sleep -Milliseconds 80; [Front]::mouse_event(2, 0, 0, 0, $none)
     foreach ($i in 1..40) { [void][Front]::SetCursorPos($p.X + $n[2] * $i / 40, $p.Y + $n[3] * $i / 40); [Front]::mouse_event(1, 0, 0, 0, $none); Start-Sleep -Milliseconds 25 }
@@ -63,7 +64,7 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
   }
   $hwnd = [Front]::GetForegroundWindow(); $r = New-Object Front+RECT; [void][Front]::GetWindowRect($hwnd, [ref]$r)
   $p = New-Object Front+POINT; $p.X = ($r.L + $r.R) / 2; $p.Y = ($r.T + $r.B) / 2
-  if ([Front]::GetAncestor([Front]::WindowFromPoint($p), 2) -ne $hwnd) { "not in front: $((Get-Process -Id ([Front]::Owner())).ProcessName) $([Front]::Class())"; continue }
+  if ([Front]::GetAncestor([Front]::WindowFromPoint($p), 2) -ne $hwnd) { "covered at $($p.X),$($p.Y) by $([Front]::Describe([Front]::GetAncestor([Front]::WindowFromPoint($p), 2))), in front is $([Front]::Describe($hwnd))"; continue }
   $was = New-Object Front+POINT; [void][Front]::GetCursorPos([ref]$was)
   [void][Front]::SetCursorPos($p.X, $p.Y); Start-Sleep -Milliseconds 80
   [Front]::keybd_event(17, 0, 0, $none); [Front]::mouse_event(2, 0, 0, 0, $none); [Front]::mouse_event(4, 0, 0, 0, $none); Start-Sleep -Milliseconds 150; [Front]::keybd_event(17, 0, 2, $none)

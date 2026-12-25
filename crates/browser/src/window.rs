@@ -274,6 +274,10 @@ pub fn hide(hwnd: HWND) {
     }
 }
 
+fn is_bare_alt(wparam: WPARAM, lparam: LPARAM) -> bool {
+    wparam.0 & 0xfff0 == SC_KEYMENU as usize && lparam.0 != ' ' as isize
+}
+
 unsafe extern "system" fn popup_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_ACTIVATE if wparam.0 & 0xffff == WA_INACTIVE as usize => crate::popup::deliver(PopupCommand::Left),
@@ -281,6 +285,7 @@ unsafe extern "system" fn popup_proc(hwnd: HWND, message: u32, wparam: WPARAM, l
             crate::popup::deliver(PopupCommand::Close);
             return LRESULT(0);
         }
+        WM_SYSCOMMAND if is_bare_alt(wparam, lparam) => return LRESULT(0),
         // A click on a suggestion must not take the keyboard from the address bar.
         WM_MOUSEACTIVATE => return LRESULT(MA_NOACTIVATE as isize),
         _ => {}
@@ -413,6 +418,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 post(Event::WindowDropped { window: id, x: at as i16 as i32, y: (at >> 16) as i16 as i32 });
             }
             WM_SETFOCUS if id != 0 => post(Event::Focused(id)),
+            // Alt alone would open an invisible menu here, and every page would wait for it. Alt+Space still works.
+            WM_SYSCOMMAND if is_bare_alt(wparam, lparam) => return LRESULT(0),
             WM_SETTINGCHANGE if id != 0 => post(Event::ThemeChanged),
             WM_CLOSE => {
                 post(Event::CloseWindow(id));

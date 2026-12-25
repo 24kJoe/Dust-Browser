@@ -86,3 +86,4 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 - Hidden tabs sleep after 30 minutes (`TrySuspend`), except pinned ones and ones with sound or a download. A setting turns it off.
 - `node tests/all.mjs` runs the browser tests in three parts at the same time.
 - Looked at and left out: AI, VPN, sidebars, vertical tabs and split view, to stay simple.
+- Alt on its own (`SC_KEYMENU`) is ignored by our windows. It would open an invisible menu in which pages freeze until the next key. Only `node tests/drive.mjs --keys` can catch this: windows that are not in front never do it.
