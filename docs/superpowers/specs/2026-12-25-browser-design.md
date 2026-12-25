@@ -50,5 +50,5 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 
 ## Left to the builder (builder's calls)
 - Local storage format, installer tool, project layout, how the toolbar is drawn.
-- Default search engine: DuckDuckGo, changeable in settings.
+- Default search engine: Google, changeable in settings.
 - Working name until the user picks one: "Browser".

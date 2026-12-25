@@ -17,10 +17,10 @@ use windows::Win32::{Foundation::{HWND, RECT}, UI::WindowsAndMessaging::*};
 use windows::core::{HSTRING, Result};
 
 const ENGINES: [(&str, &str); 4] = [
-    ("DuckDuckGo", DEFAULT_SEARCH),
-    ("Google", "https://www.google.com/search?q="),
+    ("Google", DEFAULT_SEARCH),
     ("Bing", "https://www.bing.com/search?q="),
     ("Brave Search", "https://search.brave.com/search?q="),
+    ("DuckDuckGo", "https://duckduckgo.com/?q="),
 ];
 const LIST_LIMIT: usize = 300;
 

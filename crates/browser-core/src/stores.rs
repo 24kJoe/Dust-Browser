@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::{io, path::{Path, PathBuf}};
 use url::Url;
 
-pub const DEFAULT_SEARCH: &str = "https://duckduckgo.com/?q=";
+pub const DEFAULT_SEARCH: &str = "https://www.google.com/search?q=";
 const HISTORY_LIMIT: usize = 10_000;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

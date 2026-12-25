@@ -219,7 +219,7 @@ fn favorites_toggle_on_and_off_and_survive_a_restart() {
 fn settings_have_defaults_and_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = SettingsStore::open(dir.path()).unwrap();
-    assert_eq!(store.search_prefix(), "https://duckduckgo.com/?q=");
+    assert_eq!(store.search_prefix(), "https://www.google.com/search?q=");
     assert_eq!(store.theme(), Theme::System);
     assert!(store.restore_tabs());
     store.set_search_prefix("https://www.google.com/search?q=").unwrap();
