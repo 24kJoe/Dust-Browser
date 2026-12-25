@@ -42,13 +42,15 @@ fn run() -> std::result::Result<(), String> {
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
     }
     let mut data_dir = std::env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("Browser"));
-    let mut restarted = false;
+    let (mut restarted, mut private) = (false, false);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--data-dir" {
             data_dir = args.next().map(PathBuf::from);
         } else if arg == "--restart" {
             restarted = true;
+        } else if arg == "--private" {
+            private = true;
         }
     }
     let data_dir = data_dir.ok_or("The folder for the browser's data couldn't be found.")?;
@@ -61,10 +63,10 @@ fn run() -> std::result::Result<(), String> {
     data_dir.to_string_lossy().to_lowercase().hash(&mut hasher);
     let name = HSTRING::from(format!("Browser-{:016x}", hasher.finish()));
     let Some(_only_copy) = claim(&name, if restarted { 100 } else { 1 }) else {
-        wake_existing(&name);
+        wake_existing(&name, private);
         return Ok(());
     };
-    start(&name, data_dir).map_err(|e| {
+    start(&name, data_dir, private).map_err(|e| {
         format!("The browser couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.\n\nDetails: {e}")
     })
 }
@@ -86,22 +88,22 @@ fn claim(name: &HSTRING, attempts: u32) -> Option<HANDLE> {
     None
 }
 
-fn wake_existing(name: &HSTRING) {
+fn wake_existing(name: &HSTRING, private: bool) {
     unsafe {
         if let Ok(other) = FindWindowExW(Some(HWND_MESSAGE), None, w!("BrowserDispatcher"), name) {
             let _ = AllowSetForegroundWindow(ASFW_ANY);
-            let _ = PostMessageW(Some(other), WM_ACTIVATE_EXISTING, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(Some(other), WM_ACTIVATE_EXISTING, WPARAM(private.into()), LPARAM(0));
         }
     }
 }
 
-fn start(name: &HSTRING, data_dir: PathBuf) -> webview2_com::Result<()> {
+fn start(name: &HSTRING, data_dir: PathBuf, private: bool) -> webview2_com::Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let instance = window::register_classes()?;
         set_dispatcher(create_dispatcher(instance, name)?);
         let mut app = App::new(data_dir)?;
-        app.open_window(false)?;
+        app.open_window(private)?;
         APP.set(Some(app));
         drain();
         let mut message = MSG::default();
@@ -145,7 +147,7 @@ fn drain() {
 unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_DRAIN => drain(),
-        WM_ACTIVATE_EXISTING => post(Event::SecondLaunch),
+        WM_ACTIVATE_EXISTING => post(Event::SecondLaunch { private: wparam.0 == 1 }),
         WM_TIMER => {
             unsafe {
                 let _ = KillTimer(Some(hwnd), wparam.0);

@@ -106,6 +106,20 @@ pub fn leave_fullscreen(hwnd: HWND, before: &WINDOWPLACEMENT) {
     }
 }
 
+/// Automated tests of debug builds keep their windows off the screen and never take the keyboard.
+pub fn in_background() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("BROWSER_TEST_BACKGROUND").is_some()
+}
+
+pub fn show(hwnd: HWND) {
+    unsafe {
+        if in_background() {
+            let _ = SetWindowPos(hwnd, None, -5000, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        let _ = ShowWindow(hwnd, if in_background() { SW_SHOWNOACTIVATE } else { SW_SHOW });
+    }
+}
+
 /// Asks a yes/no question; "No" is the default.
 pub fn confirm(hwnd: HWND, question: &str) -> bool {
     unsafe {

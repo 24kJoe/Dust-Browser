@@ -14,7 +14,7 @@ pub const WM_DRAIN: u32 = WM_APP + 1;
 pub const WM_ACTIVATE_EXISTING: u32 = WM_APP + 2;
 
 pub enum Event {
-    SecondLaunch,
+    SecondLaunch { private: bool },
     ThemeChanged,
     Resized(WindowId),
     Focused(WindowId),

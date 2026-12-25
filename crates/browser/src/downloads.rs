@@ -54,10 +54,11 @@ impl Download {
     }
 
     pub fn describe(&self) -> Value {
-        let status = if self.active() && self.total > 0 && self.received >= self.total && is_risky(&self.name()) {
-            "Waiting for your answer in the download prompt".into()
-        } else if self.active() {
-            if self.total > 0 { format!("{} of {}", size(self.received), size(self.total)) } else { size(self.received) }
+        let status = if self.active() {
+            let progress =
+                if self.total > 0 { format!("{} of {}", size(self.received), size(self.total)) } else { size(self.received) };
+            // The engine holds these until its own prompt is answered.
+            if is_risky(&self.name()) { format!("{progress}. Choose what to do in the download prompt.") } else { progress }
         } else if self.done() {
             format!("Done, {} from {}", size(self.received), self.from)
         } else {

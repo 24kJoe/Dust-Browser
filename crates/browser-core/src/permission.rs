@@ -1,7 +1,8 @@
 use crate::address::is_local;
 use url::Url;
 
-const ASKABLE: [&str; 5] = ["Camera", "Microphone", "Geolocation", "Notifications", "ClipboardRead"];
+const ASKABLE: [&str; 6] =
+    ["Camera", "Microphone", "Geolocation", "Notifications", "ClipboardRead", "MultipleDownloads"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PermissionAction {

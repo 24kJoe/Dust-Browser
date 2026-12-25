@@ -212,6 +212,7 @@ fn permission_name(kind: COREWEBVIEW2_PERMISSION_KIND) -> &'static str {
         COREWEBVIEW2_PERMISSION_KIND_GEOLOCATION => "Geolocation",
         COREWEBVIEW2_PERMISSION_KIND_NOTIFICATIONS => "Notifications",
         COREWEBVIEW2_PERMISSION_KIND_CLIPBOARD_READ => "ClipboardRead",
+        COREWEBVIEW2_PERMISSION_KIND_MULTIPLE_AUTOMATIC_DOWNLOADS => "MultipleDownloads",
         _ => "Other",
     }
 }

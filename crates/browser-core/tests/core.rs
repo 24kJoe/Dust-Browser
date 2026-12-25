@@ -125,6 +125,7 @@ cases! { asks:
     asks_for_location("Geolocation");
     asks_for_notifications("Notifications");
     asks_for_clipboard("ClipboardRead");
+    asks_for_several_downloads("MultipleDownloads");
 }
 #[test]
 fn denies_kinds_it_does_not_know() {

@@ -57,6 +57,9 @@ impl Window {
     }
 
     fn focus_ui(&self, field: &str) {
+        if window::in_background() {
+            return;
+        }
         if let Some((controller, _)) = &self.ui {
             unsafe {
                 let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
@@ -66,6 +69,9 @@ impl Window {
     }
 
     fn focus_page(&mut self) {
+        if window::in_background() {
+            return;
+        }
         if let Some(controller) = self.tab().filter(|t| t.is_web()).and_then(|t| t.controller.clone()) {
             unsafe {
                 let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
@@ -166,7 +172,8 @@ impl App {
 
     pub fn handle(&mut self, event: Event) {
         match event {
-            Event::SecondLaunch => match self.windows.iter().find(|w| !w.private) {
+            Event::SecondLaunch { private: true } => self.report(|app| app.open_window(true)),
+            Event::SecondLaunch { private: false } => match self.windows.iter().find(|w| !w.private) {
                 Some(w) => unsafe {
                     if IsIconic(w.hwnd).as_bool() {
                         let _ = ShowWindow(w.hwnd, SW_RESTORE);
@@ -738,9 +745,7 @@ impl App {
                 w.last_layout = None;
                 let active = w.active;
                 self.refresh();
-                unsafe {
-                    let _ = ShowWindow(hwnd, SW_SHOW);
-                }
+                window::show(hwnd);
                 self.select(id, active);
             }
             Command::ChromeHeight { height } => w.chrome_height = height.clamp(0, 1000),
@@ -830,9 +835,6 @@ impl App {
                 }
             }
             Command::Find { text } => {
-                if w.find.is_none() {
-                    return;
-                }
                 w.find = Some(text.clone());
                 let Some(t) = w.tab() else { return };
                 if t.find.is_none() {
@@ -1064,6 +1066,7 @@ impl App {
                     "Microphone" => "use your microphone",
                     "Geolocation" => "know your location",
                     "Notifications" => "show notifications",
+                    "MultipleDownloads" => "download several files",
                     _ => "see what you have copied",
                 };
                 json!({ "text": format!("{} wants to {wish}.", display_host(&request.origin)), "allow": "Allow", "deny": "Don't allow" })

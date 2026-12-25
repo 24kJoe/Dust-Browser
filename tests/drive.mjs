@@ -1,5 +1,5 @@
 // Drives the real browser through its debugging port, against a server on this computer.
-// Usage: node tests/drive.mjs [path to browser.exe]
+// Usage: node tests/drive.mjs [--keys]
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
@@ -7,7 +7,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 
-const exe = path.resolve(process.argv[2] ?? "target/debug/browser.exe");
+const withKeys = process.argv.includes("--keys"); // takes over the screen and keyboard
+const exe = path.resolve("target/debug/browser.exe");
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-drive-"));
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const stamp = Date.now();
@@ -40,9 +41,12 @@ const base = `http://127.0.0.1:${port}`;
 let debugPort, child;
 async function launch() {
   debugPort = 9400 + Math.floor(Math.random() * 500);
-  child = spawn(exe, ["--data-dir", dir], { env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+  child = spawn(exe, ["--data-dir", dir], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP *.test 127.0.0.1:${port}"` } });
-  await until("window ready", async () => (await uis()).length === 1);
+  const mine = child;
+  mine.stderr.on("data", d => console.log(`      browser: ${d}`));
+  mine.on("exit", code => { if (!mine.stopping) console.log(`      BROWSER EXITED with code ${code}`); });
+  await until("window ready", async () => (await uis()).length === 1 && await run(await ui(), "!!state && state.type === \"state\""), 15000);
 }
 const targets = async () => { try { return (await (await fetch(`http://127.0.0.1:${debugPort}/json`)).json()).filter(t => t.type === "page"); } catch { return []; } };
 const uis = async () => (await targets()).filter(t => t.url.startsWith("https://browser-ui.invalid"));
@@ -96,7 +100,7 @@ async function test(name, body) {
   try { await body(); console.log(`ok    ${name} (${Date.now() - at} ms)`); }
   catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message}`); }
 }
-const stop = async () => { try { execFileSync("taskkill", ["/PID", child.pid, "/T", "/F"], { stdio: "ignore" }); } catch {} sockets.clear(); await sleep(700); };
+const stop = async () => { child.stopping = true; try { execFileSync("taskkill", ["/PID", child.pid, "/T", "/F"], { stdio: "ignore" }); } catch {} sockets.clear(); await sleep(700); };
 const downloads = path.join(os.homedir(), "Downloads");
 
 await launch();
@@ -201,13 +205,14 @@ try {
     await send("go", { text: `${base}/file/${name}` });
     const d = await until("download", async () => (await state()).downloads.find(d => d.name === name && d.done));
     same(fs.readFileSync(path.join(downloads, name), "utf8"), "harmless text", "content");
+    if (!fs.readFileSync(path.join(downloads, name) + ":Zone.Identifier", "utf8").includes("ZoneId=3")) throw new Error("not marked as from the internet");
     if (!d.status.startsWith("Done")) throw new Error(d.status);
     await until("page still there", async () => { const s = await state(); return s.host === `127.0.0.1:${port}` && !s.loading; });
   });
   await test("a disguised program waits for an answer before it is kept", async () => {
     const name = `browser-test-${stamp}.pdf.exe`;
     await send("go", { text: `${base}/file/${name}` });
-    const d = await until("question", async () => (await state()).downloads.find(d => d.name === name && d.status.startsWith("Waiting")));
+    const d = await until("question", async () => (await state()).downloads.find(d => d.name === name && d.status.includes("download prompt")));
     await send("download_open", { id: d.id });
     await sleep(300);
     same((await state()).downloads.find(x => x.id === d.id).done, false, "finished");
@@ -235,6 +240,16 @@ try {
     const lists = await run(await ui(), `new Promise(r => { chrome.webview.addEventListener("message", e => e.data.type === "list" && r(e.data.items.map(i => i.title))); send("library", { kind: "history", query: "" }); })`);
     if (!lists.includes("Home") || !lists.some(t => t.startsWith("<img"))) throw new Error(JSON.stringify(lists));
   });
+  await test("find counts matches and moves through them", async () => {
+    await go(base, "Home");
+    await send("find", { text: "needle" });
+    await until("matches", async () => (await state()).find?.count === 3);
+    const at = (await state()).find.index;
+    await send("find_next");
+    await until("next match", async () => (await state()).find.index !== at);
+    await send("find_close");
+    await until("closed", async () => !(await state()).find);
+  });
   await test("a crashed page can be reloaded", async () => {
     await go(base, "Home");
     cdp(await site(base + "/"), "Page.crash");
@@ -243,7 +258,7 @@ try {
     await click("#view .primary");
     await until("reloaded", async () => { const s = await state(); return s.view === "web" && s.tabs.some(t => t.title === "Home"); });
   });
-  await test("keyboard: new tab, close tab, find and private window", async () => {
+  if (withKeys) await test("keyboard: new tab, close tab, find and private window", async () => {
     await go(base, "Home");
     const count = (await state()).tabs.length;
     keys("^t");
@@ -258,9 +273,10 @@ try {
     await until("find closed", async () => !(await state()).find);
   });
   await test("private windows leave no history or cookies", async () => {
+    await go(base, "Home");
     await run(await site(base + "/"), `document.cookie = "normal=1; max-age=9999"`);
     const old = (await uis()).map(t => t.id);
-    keys("^+n");
+    spawn(exe, ["--data-dir", dir, "--private"], { stdio: "ignore" });
     const fresh = await until("private window", async () => (await uis()).find(t => !old.includes(t.id)));
     await until("private state", () => run(fresh, "state?.private"));
     await run(fresh, `send("go", { text: "${base}/second?private" })`);
