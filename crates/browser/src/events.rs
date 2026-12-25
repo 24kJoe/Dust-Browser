@@ -60,6 +60,8 @@ pub enum Event {
     Article { tab: TabId, article: Option<Article>, show: bool },
     /// Time to look for tabs that nobody has used for a while.
     Nap,
+    /// Time to look whether an open menu should go.
+    MenuTick,
     Slept(TabId),
     /// A hidden view that belongs to no tab, for work on the whole profile.
     HelperReady(Result<ICoreWebView2Controller>),
@@ -281,7 +283,8 @@ pub enum Command {
     NewTab,
     CloseTab { id: TabId },
     SelectTab { id: TabId },
-    MoveTab { id: TabId, to: usize },
+    /// Without a group its new neighbors decide. A negative one stands for none.
+    MoveTab { id: TabId, to: usize, group: Option<i64> },
     /// A tab was pulled out of the row, held at this point inside the new window.
     TearTab { id: TabId, x: i32, y: i32 },
     Menu { x: i32, y: i32 },
@@ -396,4 +399,17 @@ pub fn next() -> Option<Event> {
         return Some(Event::Fetched(answer));
     }
     QUEUE.with_borrow_mut(VecDeque::pop_front)
+}
+
+pub const MENU_TIMER: usize = usize::MAX - 1;
+
+/// Starts or stops looking after an open menu, so that nothing runs without one.
+pub fn watch_menu(on: bool) {
+    unsafe {
+        if on {
+            windows::Win32::UI::WindowsAndMessaging::SetTimer(Some(dispatcher()), MENU_TIMER, 40, None);
+        } else {
+            let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(dispatcher()), MENU_TIMER);
+        }
+    }
 }

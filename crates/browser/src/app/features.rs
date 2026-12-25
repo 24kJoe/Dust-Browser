@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::extensions::{self, Candidate};
-use browser_core::{download_log::Logged, extension::store_id, groups::{GROUP_COLORS, Group}, look, media::Media, profiles};
+use browser_core::{download_log::Logged, extension::{reach, store_id}, groups::{GROUP_COLORS, Group}, look, media::Media, profiles};
 use webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2;
 
 /// Work on the whole profile, which needs any one of its views.
@@ -558,26 +558,16 @@ impl App {
         let list: Vec<String> = self.extensions.iter().map(|e| e.id.clone()).collect();
         let rows: Vec<_> = self.extensions.iter().enumerate().map(|(i, e)| {
             let picture = extensions::root_of(&self.data_dir, &e.folder).and_then(|r| extensions::picture(&r));
-            json!({ "id": 100 + i, "icon": "extension", "image": picture, "label": e.name, "keys": if e.on { "" } else { "Off" }, "disabled": !e.on,
+            json!({ "id": 100 + i, "image": picture, "name": e.name, "reach": reach(&e.powers), "on": e.on, "switch": 3000 + i, "opens": e.on && (e.popup.is_some() || e.options.is_some()),
                 "pin": { "id": 1000 + i, "on": self.look.buttons.contains(&format!("ext:{}", e.id)) } })
         }).collect();
-        let mut groups = vec![vec![line(1, "add", "Get extensions from Chrome's store"), line(2, "extension", "Manage extensions"), line(3, "paint", "Choose toolbar buttons")]];
-        if !rows.is_empty() {
-            groups.insert(0, rows);
-        }
-        self.open_popup(window, anchor, Kind::Extensions(list), json!({ "type": "menu", "title": "Extensions", "groups": groups }));
+        self.open_popup(window, anchor, Kind::Extensions(list), json!({ "type": "extensions", "rows": rows, "all": 4000 }));
     }
 
     pub(super) fn extensions_menu_chosen(&mut self, window: WindowId, list: &[String], id: usize) {
         match id {
             1 => self.command(window, Command::OpenStore),
             2 => self.show(window, View::Extensions),
-            3 => {
-                if let Some(w) = self.window(window) {
-                    let (x, y) = (window::client_size(w.hwnd).0 - window::scaled(w.hwnd, 12), w.chrome_height);
-                    self.buttons_menu(window, Anchor { x, y, side: Side::Right });
-                }
-            }
             _ => if let Some(extension) = id.checked_sub(100).and_then(|i| list.get(i)) {
                 self.press_extension(window, extension);
             },
@@ -655,8 +645,24 @@ impl App {
 
     /// Pins or unpins what was chosen in a list with pins, and keeps the list open.
     pub(super) fn pinned_in_menu(&mut self, id: usize) -> bool {
-        let Some(open) = self.popup.open().filter(|o| matches!(o.kind, Kind::Extensions(_) | Kind::Buttons)) else { return false };
-        let (window, anchor, all) = (open.window, open.anchor, matches!(open.kind, Kind::Buttons));
+        let again = match self.popup.open().map(|o| &o.kind) {
+            Some(Kind::Extensions(_)) => Self::extensions_menu,
+            Some(Kind::Buttons) => Self::buttons_menu,
+            Some(Kind::Main) => Self::menu,
+            Some(Kind::Person) => Self::profile_menu,
+            _ => return false,
+        };
+        let Some((window, anchor)) = self.popup.open().map(|o| (o.window, o.anchor)) else { return false };
+        if matches!(self.popup.open().map(|o| &o.kind), Some(Kind::Extensions(_))) && id >= 3000 {
+            // One switch, or the one for all of them: that turns all off, or all on if none is.
+            let any = self.extensions.iter().any(|e| e.on);
+            let change: Vec<_> = self.extensions.iter().enumerate().filter(|(i, _)| id == 4000 || id == 3000 + i).map(|(_, e)| (e.id.clone(), if id == 4000 { !any } else { !e.on })).filter(|(id, on)| self.extensions.iter().any(|e| e.id == *id && e.on != *on)).collect();
+            for (id, on) in change {
+                self.switch_extension(id, on);
+            }
+            again(self, window, anchor);
+            return true;
+        }
         let name = match id {
             2000.. => BUTTONS.get(id - 2000).map(|b| b.to_string()),
             1000.. => self.extensions.get(id - 1000).map(|e| format!("ext:{}", e.id)),
@@ -667,7 +673,7 @@ impl App {
         let on = !look.buttons.contains(&name);
         look.pin(&name, on);
         self.set_look(look);
-        if all { self.buttons_menu(window, anchor) } else { self.extensions_menu(window, anchor) }
+        again(self, window, anchor);
         true
     }
 
@@ -780,11 +786,11 @@ impl App {
         let me = self.profiles.get(&self.person);
         let others: Vec<_> = self.profiles.list.iter().enumerate().filter(|(_, p)| p.id != self.person)
             .map(|(i, p)| json!({ "id": 10 + i, "face": [p.name, p.color], "label": p.name })).collect();
-        let mut groups = vec![vec![line(1, "person", "Manage profiles"), line(2, "add", "Add a profile")], vec![line(3, "key", "Passwords and autofill"), line(4, "paint", "Customize Dust")]];
+        let mut groups = vec![vec![line(1, "person", "Manage profiles"), line(2, "add", "Add a profile")], vec![line(3, "key", "Passwords and autofill"), with_pin(line(4, "paint", "Customize Dust"), "customize", &self.look.buttons), line(5, "pin", "Toolbar buttons")]];
         if !others.is_empty() {
             groups.insert(0, others);
         }
-        self.open_popup(window, anchor, Kind::Person, json!({ "type": "menu", "head": me.map(|p| [&p.name, &p.color]), "groups": groups }));
+        self.open_popup(window, anchor, Kind::Person, json!({ "type": "menu", "head": me.map(|p| [&p.name, &p.color]), "head_pin": with_pin(json!({}), "profile", &self.look.buttons)["pin"], "groups": groups }));
     }
 
     pub(super) fn profile_menu_chosen(&mut self, window: WindowId, id: usize) {

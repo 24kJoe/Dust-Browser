@@ -1,7 +1,7 @@
 //! The one small window in which menus, suggestions, the list of tabs and questions are drawn.
 
 use crate::{engine::{self, OwnPage, Profile}, events::*, window};
-use browser_core::suggest::Found;
+use browser_core::{menu_watch::Watch, suggest::Found};
 use serde_json::{Value, json};
 use std::{cell::RefCell, collections::VecDeque, time::{Duration, Instant}};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -49,6 +49,7 @@ pub struct Open {
     pub kind: Kind,
     owner: HWND,
     shown: bool,
+    watch: Watch,
 }
 
 pub struct Popup {
@@ -60,6 +61,7 @@ pub struct Popup {
     turn: usize,
     left: Option<Instant>,
     gave_back: Option<(WindowId, Instant)>,
+    started: Instant,
 }
 
 thread_local! {
@@ -80,7 +82,7 @@ impl Popup {
     pub fn new(environment: &ICoreWebView2Environment) -> Result<Self> {
         let hwnd = window::create_popup()?;
         engine::create_view(environment, hwnd, Profile::Interface, |result| post(Event::PopupReady(result)))?;
-        Ok(Self { hwnd, view: None, ready: false, open: None, turn: 0, left: None, gave_back: None })
+        Ok(Self { hwnd, view: None, ready: false, open: None, turn: 0, left: None, gave_back: None, started: Instant::now() })
     }
 
     pub fn view_ready(&mut self, environment: &ICoreWebView2Environment, result: Result<ICoreWebView2Controller>) {
@@ -151,7 +153,10 @@ impl Popup {
         content["turn"] = self.turn.into();
         content["space"] = json!([width, height]);
         self.send(&content);
-        self.open = Some(Open { window, anchor, kind, owner, shown: same && self.open.as_ref().is_some_and(|o| o.shown) });
+        let before = self.open.take().filter(|_| same);
+        let shown = before.as_ref().is_some_and(|o| o.shown);
+        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Bookmark(_) | Kind::Tabs)), |o| o.watch);
+        self.open = Some(Open { window, anchor, kind, owner, shown, watch });
         true
     }
 
@@ -179,6 +184,7 @@ impl Popup {
             }
         }
         open.shown = true;
+        watch_menu(true);
     }
 
     /// What is open, if this message belongs to it.
@@ -195,6 +201,19 @@ impl Popup {
         self.close()
     }
 
+    /// Looks where the mouse is, many times a second. Windows only tells a menu about leaving if it ever had the keyboard.
+    pub fn look(&mut self) {
+        if !self.takes_keyboard() {
+            return;
+        }
+        let Some(open) = self.open.as_mut().filter(|o| o.shown) else { return };
+        let Some((distance, pressed, ours)) = window::mouse_around(self.hwnd) else { return };
+        if open.watch.step(self.started.elapsed().as_millis() as u64, distance * 1000 / window::scaled(self.hwnd, 1000).max(1), pressed, ours) {
+            self.left = Some(Instant::now());
+            self.close();
+        }
+    }
+
     pub fn left(&mut self) {
         // Suggestions never had the keyboard, so they cannot lose it.
         // What is only about to be shown has not lost it either: this was about the popup before it.
@@ -207,6 +226,7 @@ impl Popup {
     pub fn close(&mut self) -> Option<Open> {
         let open = self.open.take()?;
         self.turn += 1;
+        watch_menu(false);
         window::hide(self.hwnd);
         // Windows destroys a popup together with its owner, and this one is used again.
         window::own_popup(self.hwnd, None);

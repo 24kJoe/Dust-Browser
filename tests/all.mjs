@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-const results = await Promise.all([1, 2, 3, 4, 5, 6].map(part => new Promise(done => {
+const results = await Promise.all([1, 2, 3, 4, 5, 6, 7].map(part => new Promise(done => {
   let text = "";
   const child = spawn(process.execPath, [path.join(import.meta.dirname, "drive.mjs"), `--part=${part}`]);
   for (const stream of [child.stdout, child.stderr]) stream.on("data", d => { text += d; });

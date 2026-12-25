@@ -55,3 +55,25 @@ body { display: block; background: var(--bar); }
 .pin { width: 34px; height: 34px; padding: 0; border-radius: var(--small); font-size: 14px; color: var(--muted); }
 .pin[aria-pressed=true], .item[aria-checked=true] > :last-child { color: var(--ink); }
 .item > .icon:last-child { background: transparent; }
+.head > span:nth-child(2) { flex: 1; overflow: hidden; text-overflow: ellipsis; }
+
+/* The list of extensions: each can be opened, switched and pinned */
+.extensions { width: 400px; padding: 8px 8px 4px; }
+.extensions .head { padding: 2px 2px 10px 8px; }
+.extensions h2 { flex: 1; margin: 0; font-size: 16px; }
+.extensions .head .icon { width: 32px; height: 32px; font-size: 13px; color: var(--muted); }
+.extensions p { margin: 4px 8px 14px; color: var(--muted); }
+.allow { display: flex; align-items: center; justify-content: space-between; padding: 0 50px 14px 8px; font-size: 13px; }
+.sheet { max-height: 380px; margin-bottom: 8px; padding: 6px; overflow: auto; scrollbar-width: thin; border-radius: 12px; background: var(--field); color: var(--field-text); --muted: var(--field-muted); --ink: var(--field-ink); }
+.extension { display: flex; align-items: center; gap: 4px; }
+.extension .open { flex: 1; min-width: 0; display: grid; grid-template-columns: 22px minmax(0, 1fr); gap: 1px 12px; align-items: center; height: 52px; padding: 7px 8px; border-radius: 8px; text-align: left; color: inherit; }
+.extension .open .icon { grid-row: 1 / 3; font-size: 16px; text-align: center; color: var(--muted); }
+.extension img { display: block; width: 20px; height: 20px; object-fit: contain; }
+.extension .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.extension small { grid-column: 2; color: var(--muted); font-size: 12px; }
+.extension.off .open > .icon, .extension.off .name { opacity: .6; }
+.flip { flex: none; position: relative; width: 36px; height: 20px; padding: 0; border-radius: 10px; background: transparent; box-shadow: inset 0 0 0 1.5px var(--muted); }
+.flip::after { content: ""; position: absolute; left: 4px; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: var(--muted); transition: transform .14s var(--ease-out, ease-out); }
+#root .flip[aria-checked=true] { background: var(--accent); box-shadow: none; }
+.flip[aria-checked=true]::after { transform: translateX(16px); background: var(--on-accent); }
+@media (prefers-reduced-motion: reduce) { .flip::after { transition: none; } }

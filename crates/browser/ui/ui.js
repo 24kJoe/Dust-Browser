@@ -274,15 +274,29 @@ function startDrag() {
 }
 function moveDrag() {
   const { boxes, from, first, last } = drag;
-  const own = boxes[from], end = boxes[last].left + boxes[last].width - own.width;
+  const box = boxes[from], end = boxes[last].left + boxes[last].width - box.width;
   const left = Math.max(boxes[first].left, Math.min(end, drag.x - drag.grab - leftOf($("tabs")) + $("tabs").scrollLeft));
-  const middle = i => boxes[i].left + boxes[i].width / 2;
+  // A folded group is only as wide as its name, so it takes a longer way to get past it than onto it.
+  const middle = (i, way) => {
+    if (!groupOf(state.tabs[i])?.folded) return boxes[i].left + boxes[i].width / 2;
+    const name = boxes[state.tabs.findIndex(t => t.group === state.tabs[i].group)];
+    return way > 0 ? name.left + name.width + 40 : name.left - 40;
+  };
   let to = from;
-  while (to < last && left + own.width > middle(to + 1)) to++;
-  while (to > first && left < middle(to - 1)) to--;
+  while (to < last && left + box.width > middle(to + 1, 1)) to++;
+  while (to > first && left < middle(to - 1, -1)) to--;
   drag.to = to;
+  // Between two tabs of one group it belongs there. Next to a group, leaning on it joins and leaning away leaves.
+  const others = state.tabs.filter((_, i) => i !== from), own = state.tabs[from].group ?? null;
+  const before = others[to - 1]?.group ?? null, after = others[to]?.group ?? null;
+  const place = to > from ? boxes[to].left + boxes[to].width - box.width : boxes[to].left;
+  const lean = drag.x - drag.grab - leftOf($("tabs")) + $("tabs").scrollLeft - place;
+  drag.group = state.tabs[from].pinned ? null : before === after ? before : lean < -12 ? before : lean > 12 ? after : own === before || own === after ? own : null;
+  const color = state.groups.find(g => g.id === drag.group)?.color;
+  drag.node.classList.toggle("grouped", !!color);
+  if (color) drag.node.dataset.color = color; else delete drag.node.dataset.color;
   state.tabs.forEach((t, i) => {
-    const by = i === from ? left - own.left : i > from && i <= to ? -own.width - 2 : i < from && i >= to ? own.width + 2 : 0;
+    const by = i === from ? left - box.left : i > from && i <= to ? -box.width - 2 : i < from && i >= to ? box.width + 2 : 0;
     tabNodes.get(t.id).node.style.transform = by ? `translateX(${by}px)` : "";
   });
 }
@@ -296,11 +310,12 @@ function scrollAtEdges() {
 }
 function endDrag() {
   if (!drag) return;
-  const { live, id, from, to } = drag;
+  const { live, id, from, to, group } = drag;
   if (!live) { drag = null; return; }
-  if (to !== from) {
+  if (group !== undefined && (to !== from || group !== (state.tabs[from].group ?? null))) {
+    state.tabs[from].group = group;
     state.tabs.splice(to, 0, ...state.tabs.splice(from, 1));
-    send("move_tab", { id, to });
+    send("move_tab", { id, to, group: group ?? -1 });
   }
   drag = { done: true };
   showTabs();
@@ -315,7 +330,7 @@ addEventListener("pointermove", e => {
   if (!drag.live && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
   if (alone || e.clientY < row.top - 30 || e.clientY > row.bottom + 30 || e.clientX < -30 || e.clientX > innerWidth + 30) {
     const { id, grab, startY } = drag;
-    if (drag.live) { drag.to = drag.from; endDrag(); }
+    if (drag.live) { drag.to = drag.from; drag.group = undefined; endDrag(); }
     drag = null;
     // Where the mouse will hold the new window: on its first tab.
     send("tear_tab", { id, x: Math.round((8 + grab) * devicePixelRatio), y: Math.round(startY * devicePixelRatio) });
@@ -357,7 +372,8 @@ function showIncoming({ x, title, icon, web }) {
 function placeTab(id, x) {
   const others = state.tabs.filter(t => t.id !== id);
   const to = others.filter(t => { const r = tabNodes.get(t.id).node.getBoundingClientRect(); return r.left + r.width / 2 < x; }).length;
-  send("move_tab", { id, to });
+  const over = others.find(t => { const r = tabNodes.get(t.id).node.getBoundingClientRect(); return x >= r.left && x < r.right; });
+  send("move_tab", { id, to, ...(over?.group != null ? { group: over.group } : {}) });
 }
 
 // Questions and find
@@ -468,7 +484,7 @@ const views = {
         choice("checkbox", "restore", "Reopen the tabs from last time", s.restore, e => send("set_restore", { on: e.target.checked })),
         choice("checkbox", "frequent", "Show frequently visited sites", s.frequent, e => send("set_frequent", { on: e.target.checked })),
         choice("checkbox", "sleep", "Put unused tabs to sleep to save memory", s.sleep, e => send("set_sleep", { on: e.target.checked })),
-        el("p", { textContent: "Tabs sleep after 30 minutes out of sight and wake when you open them. Pinned tabs, and tabs with sound or a download, stay awake." })),
+        el("p", { textContent: "Tabs sleep after 5 minutes out of sight and wake when you open them. Pinned tabs, and tabs with sound or a download, stay awake." })),
       card("Privacy",
         el("p", { textContent: "Clearing removes your history, list of downloads, cookies and saved website files. You will be signed out of websites. Bookmarks, passwords and extensions stay." }),
         el("div", { className: "actions" }, button("Clear browsing data", () => send("clear_data"), "primary"))),

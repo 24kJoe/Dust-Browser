@@ -83,7 +83,7 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 - A page's right-click menu shows the engine's own commands, without Edge's extras. In focus mode it does not offer to open links elsewhere.
 - Suggestions come only from open tabs, favorites and history on this computer; nothing typed is sent anywhere before Enter. Private windows offer no history and never see the tabs of normal windows, or the other way round.
 - Reader view (F9): `ui/reader.js` picks the article inside the website's page. Its answer is untrusted, so it is limited in size and shown only as plain text, without pictures or links.
-- Hidden tabs sleep after 30 minutes (`TrySuspend`), except pinned ones and ones with sound or a download. A setting turns it off.
+- Hidden tabs sleep after 5 minutes (30 before 0.9) (`TrySuspend`), except pinned ones and ones with sound or a download. A setting turns it off.
 - `node tests/all.mjs` runs the browser tests in three parts at the same time.
 - Looked at and left out: AI, VPN, sidebars, vertical tabs and split view, to stay simple.
 - Alt on its own (`SC_KEYMENU`) is ignored by our windows. It would open an invisible menu in which pages freeze until the next key. Only `node tests/drive.mjs --keys` can catch this: windows that are not in front never do it.
@@ -107,3 +107,12 @@ Asked for: everything reachable without shortcuts, full control over colors, a b
 - **Toolbar**: right-click a button to unpin or move it, right-click the bar for all buttons with pins, or drag. Extensions have buttons of their own with their pictures.
 - Every new view of the engine goes behind the others, so our own view is sent to the back again at every change of layout. Before 0.8 a side panel could hide the page.
 - **Google account**: not built. Google refuses sign-in inside embedded engines and Chrome's sync is closed to other browsers. What is possible: sign-in through the default browser with a client ID that the owner registers, then keeping bookmarks, look, settings and the list of extensions in the app folder of their Google Drive. Not passwords.
+
+## 0.9: pins by left click, groups by hand, less memory (2026-12-25)
+
+- Pins sit in the main menu, the profile menu, the extensions list and the head of each side panel. The list stays open while pins are set.
+- **Closing menus** (`menu_watch.rs`): Windows only tells a menu that it lost the keyboard if it ever had it. So an open menu also looks at the mouse 25 times a second: a press outside closes it, and so does staying 40 px away for 0.8 s after being inside. Menus that are typed into only close at a press.
+- **Groups by hand**: a dragged tab joins the group it leans on by 12 px and leaves when it leans away. Between two tabs of a group it always belongs to it. Folded groups have a wider zone. The page decides and sends the group with `move_tab`; the program checks that the group exists.
+- **Extensions list** like Chrome's. The engine can only switch an extension everywhere, not per website, so there is no switch for one site.
+- **Memory**: tabs sleep after 5 minutes, and a minimized window hides its page. Six heavy test pages: 436 MB awake, 254 MB resting.
+- Task Manager: Windows does know that the engine belongs to Dust (`\Work Unit(*)\App Owner Process ID`). It shows them apart while its list is searched or not sorted by name.

@@ -17,16 +17,20 @@ const glyphs = {
 };
 const icon = name => el("span", { className: "icon", ariaHidden: "true", textContent: glyphs[name] ?? "" });
 
-let turn = 0, space = [1600, 900], openedAt = 0;
+let shownType = "", turn = 0, space = [1600, 900], openedAt = 0;
 const choose = id => send("choose", { turn, id });
 
 const person = ([name, color]) => { const node = el("span", { className: "person", textContent: [...name][0]?.toUpperCase() ?? "?" }); node.dataset.color = color; return node; };
+const pinButton = (pin, label) => {
+  const node = el("button", { className: "icon pin", title: pin.on ? "Unpin from toolbar" : "Pin to toolbar", onclick: () => choose(pin.id), textContent: pin.on ? "\uE841" : "\uE718" });
+  node.ariaLabel = `${node.title}: ${label}`;
+  node.ariaPressed = String(pin.on);
+  return node;
+};
 const line = ({ id, icon: name, label, keys, disabled, checked, face, image, pin }) => {
   if (pin && pin.id !== id) {
     // Two buttons in one row: the thing itself, and its pin.
-    const pinned = el("button", { className: "icon pin", title: pin.on ? "Unpin from toolbar" : "Pin to toolbar", onclick: () => choose(pin.id), textContent: pin.on ? "\uE841" : "\uE718" });
-    pinned.ariaLabel = `${pinned.title}: ${label}`; pinned.ariaPressed = String(pin.on);
-    return el("div", { className: "pair" }, line({ id, icon: name, label, keys, disabled, image }), pinned);
+    return el("div", { className: "pair" }, line({ id, icon: name, label, keys, disabled, image }), pinButton(pin, label));
   }
   const node = el("button", { className: "item", disabled: !!disabled, onclick: () => choose(id) }, face ? person(face) : image ? el("span", { className: "icon" }, el("img", { src: image, alt: "" })) : icon(checked ? "" : name), el("span", { textContent: label }), el("kbd", { textContent: keys ?? "" }));
   node.role = "menuitem";
@@ -42,10 +46,10 @@ const big = ({ id, icon: name, label, keys }) => {
 const picture = ({ image, icon: name }) => el("span", { className: "pic" }, image ? el("img", { src: image, alt: "" }) : icon(name));
 
 const shows = {
-  menu({ top = [], groups, zoom, bottom = [], head, title }) {
+  menu({ top = [], groups, zoom, bottom = [], head, head_pin, title }) {
     root.role = "menu";
     const parts = groups.map(items => el("div", { className: "group" }, ...items.map(line)));
-    if (head) parts.unshift(el("div", { className: "head" }, person(head), head[0]));
+    if (head) parts.unshift(el("div", { className: "head" }, person(head), el("span", { textContent: head[0] }), ...(head_pin ? [pinButton(head_pin, "Profile")] : [])));
     if (title) parts.unshift(el("div", { className: "title", textContent: title }));
     if (top.length) parts.unshift(el("div", { className: "top" }, ...top.map(big)));
     if (zoom) {
@@ -55,6 +59,20 @@ const shows = {
     }
     if (bottom.length) parts.push(el("div", { className: "bottom" }, ...bottom.map(big)));
     return parts;
+  },
+  extensions({ rows, all }) {
+    root.role = "dialog";
+    const flip = (id, on, label) => { const node = el("button", { className: "flip", onclick: () => choose(id) }); node.role = "switch"; node.ariaChecked = String(on); node.ariaLabel = label; return node; };
+    const close = el("button", { className: "icon", textContent: "\uE711", title: "Close", ariaLabel: "Close", onclick: () => send("close") });
+    const list = rows.map(r => {
+      const open = el("button", { className: "open", title: r.opens ? `Open ${r.name}` : r.name, onclick: () => choose(r.opens ? r.id : 2) }, el("span", { className: "icon" }, r.image ? el("img", { src: r.image, alt: "" }) : glyphs.extension), el("span", { className: "name", textContent: r.name }), el("small", { textContent: r.on ? r.reach : "Off" }));
+      return el("div", { className: `extension${r.on ? "" : " off"}` }, open, flip(r.switch, r.on, `${r.name} is on`), pinButton(r.pin, r.name));
+    });
+    const foot = [["Discover more extensions", "globe", 1], ["Manage extensions", "settings", 2]].map(([label, icon, id]) => line({ id, icon, label }));
+    foot.forEach(node => node.removeAttribute("role"));
+    return [el("div", { className: "extensions" }, el("div", { className: "head" }, el("h2", { textContent: "Extensions" }), close),
+      ...(rows.length ? [el("div", { className: "allow" }, el("b", { textContent: "Allow extensions" }), flip(all, rows.some(r => r.on), "Allow extensions")), el("div", { className: "sheet" }, ...list)] : [el("p", { textContent: "No extensions yet. They can block ads, check your spelling and more." })]),
+      el("div", { className: "group" }, ...foot))];
   },
   form({ label, name, color, palette = [], groups }) {
     root.role = "dialog";
@@ -133,7 +151,8 @@ function measure() {
 chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "clear") return root.replaceChildren();
   if (data.type === "mark") return root.querySelectorAll(".row").forEach((r, i) => r.classList.toggle("marked", i === data.index));
-  const again = root.firstChild && turn && data.type === "menu" ? [...root.querySelectorAll("button")].indexOf(document.activeElement) : -1;
+  const again = root.firstChild && turn && data.type === shownType ? [...root.querySelectorAll("button")].indexOf(document.activeElement) : -1;
+  shownType = data.type;
   ({ turn, space } = data);
   openedAt = performance.now();
   paint(data);

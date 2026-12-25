@@ -34,7 +34,7 @@ const ENGINES: [(&str, &str); 4] = [
 ];
 const LIST_LIMIT: usize = 300;
 const SUGGESTIONS: usize = 7;
-const SLEEP_AFTER: Duration = Duration::from_secs(30 * 60);
+const SLEEP_AFTER: Duration = Duration::from_secs(5 * 60);
 
 /// What the browser remembers between runs.
 pub struct Data {
@@ -441,6 +441,7 @@ impl App {
             Event::PageMenu { tab, request, items, x, y } => self.page_menu(tab, request, items, x, y),
             Event::Article { tab, article, show } => self.article(tab, article, show),
             Event::Nap => self.nap(),
+            Event::MenuTick => return self.popup.look(),
             Event::Slept(tab) => {
                 if let Some(t) = self.find_tab(tab).filter(|t| t.hidden.is_some()) {
                     t.asleep = true;
@@ -1315,8 +1316,8 @@ impl App {
                 }
             }
             Shortcut::LastTab => self.select(id, ids[ids.len() - 1]),
-            Shortcut::MoveTabLeft => self.command(id, Command::MoveTab { id: ids[at], to: at.saturating_sub(1) }),
-            Shortcut::MoveTabRight => self.command(id, Command::MoveTab { id: ids[at], to: at + 1 }),
+            Shortcut::MoveTabLeft => self.command(id, Command::MoveTab { id: ids[at], to: at.saturating_sub(1), group: None }),
+            Shortcut::MoveTabRight => self.command(id, Command::MoveTab { id: ids[at], to: at + 1, group: None }),
             Shortcut::NewWindow => self.report(|app| app.open_window(false)),
             Shortcut::CloseWindow => self.close_window(id),
             Shortcut::SearchTabs => self.search_tabs(id),
@@ -1412,6 +1413,8 @@ impl App {
         self.page(id, |controller, _| unsafe {
             let _ = controller.ZoomFactor(&mut zoom);
         });
+        let shown = self.look.buttons.clone();
+        let pin = |row, name| with_pin(row, name, &shown);
         let Some(w) = self.window(id) else { return };
         let focused = w.only.is_some();
         let readable = w.tab().is_some_and(|t| t.readable && t.is_web());
@@ -1430,15 +1433,16 @@ impl App {
             if readable {
                 this.push(line(19, "reader", "Reader view\tF9"));
             }
-            this.extend([line(5, "find", "Find in page\tCtrl+F"), line(13, "print", "Print\tCtrl+P"), line(14, "save", "Save page\tCtrl+S"),
-                line(20, "copyLinkLocation", "Copy link")]);
+            this.extend([pin(line(5, "find", "Find in page\tCtrl+F"), "find"), pin(line(13, "print", "Print\tCtrl+P"), "print"), line(14, "save", "Save page\tCtrl+S"),
+                pin(line(20, "copyLinkLocation", "Copy link"), "copy_link")]);
             groups.push(this);
         } else if reading {
             groups.push(vec![line(19, "reader", "Leave reader view\tF9")]);
         }
-        groups.push(vec![line(2, "favorites", "Bookmarks\tCtrl+Shift+O"), line(3, "history", "History\tCtrl+H"), line(12, "downloads", "Downloads\tCtrl+J"),
-            line(22, "media", "Music and video"), line(23, "extension", "Extensions")]);
-        groups.push(vec![line(24, "paint", "Customize Dust"), line(25, "person", "Profiles"), line(21, "code", "Developer tools\tF12")]);
+        groups.push(vec![pin(line(2, "favorites", "Bookmarks\tCtrl+Shift+O"), "bookmarks"), pin(line(3, "history", "History\tCtrl+H"), "history"), pin(line(12, "downloads", "Downloads\tCtrl+J"), "downloads"),
+            pin(line(22, "media", "Music and video"), "media"), pin(line(23, "extension", "Extensions"), "extensions")]);
+        groups.push(vec![pin(line(24, "paint", "Customize Dust"), "customize"), pin(line(25, "person", "Profiles"), "profile"), pin(line(21, "code", "Developer tools\tF12"), "devtools"),
+            line(26, "pin", "Toolbar buttons")]);
         let bottom = [line(9, "settings", "Settings\tCtrl+,"), line(16, "keyboard", "Shortcuts\tF1"), line(15, "fullscreen", "Full screen\tF11")];
         let mut content = json!({ "type": "menu", "top": top, "groups": groups, "bottom": bottom });
         if page.is_some() {
@@ -1515,10 +1519,12 @@ impl App {
                     }
                 }
                 match open.kind {
+                    Kind::Main if id == 26 => self.buttons_menu(open.window, open.anchor),
                     Kind::Main => self.menu_chosen(open.window, id),
                     Kind::Tab(tab) => self.tab_menu_chosen(open.window, tab, id, open.anchor),
                     Kind::Group(group) => self.group_menu_chosen(open.window, group, id),
                     Kind::Bookmark(url) => self.favorite_menu_chosen(open.window, url, id),
+                    Kind::Person if id == 5 => self.buttons_menu(open.window, open.anchor),
                     Kind::Person => self.profile_menu_chosen(open.window, id),
                     Kind::Page(request) => {
                         // One of its lines opens the developer tools.
@@ -1845,7 +1851,7 @@ impl App {
                 }
             }
             Command::TearTab { id: tab, x, y } => self.report(|app| app.tear_tab(id, tab, x.clamp(0, 2000), y.clamp(0, 200))),
-            Command::MoveTab { id: tab, to } => {
+            Command::MoveTab { id: tab, to, group } => {
                 if let Some(from) = w.tabs.iter().position(|t| t.id == tab) {
                     let tab = w.tabs.remove(from);
                     // Pinned tabs stay together at the start.
@@ -1853,7 +1859,16 @@ impl App {
                     let to = if tab.pinned { to.min(edge) } else { to.clamp(edge, w.tabs.len()) };
                     w.tabs.insert(to, tab);
                     let groups: Vec<_> = w.tabs.iter().map(|t| t.group).collect();
-                    w.tabs[to].group = if w.tabs[to].pinned { None } else { after_move(&groups, to) };
+                    w.tabs[to].group = match group {
+                        _ if w.tabs[to].pinned => None,
+                        Some(wanted) => usize::try_from(wanted).ok().filter(|wanted| w.groups.iter().any(|(id, _)| id == wanted)),
+                        None => after_move(&groups, to),
+                    };
+                    // The tab that is showing keeps its group open.
+                    if w.tabs[to].id == w.active {
+                        let joined = w.tabs[to].group;
+                        w.groups.iter_mut().filter(|(id, _)| Some(*id) == joined).for_each(|(_, g)| g.folded = false);
+                    }
                 }
             }
             Command::Menu { x, y } => {
@@ -2122,6 +2137,18 @@ impl App {
     fn layout(&mut self, i: usize, color: COREWEBVIEW2_COLOR) {
         let place = self.tools;
         let w = &mut self.windows[i];
+        // Nobody sees a minimized window, so its page may rest too. Sound goes on.
+        if window::is_minimized(w.hwnd) {
+            if w.last_layout.take().is_some() {
+                for controller in w.ui.iter().map(|(c, _)| c).chain(w.tabs.iter().filter_map(|t| t.controller.as_ref())) {
+                    unsafe {
+                        let _ = controller.SetIsVisible(false);
+                    }
+                }
+                w.tabs.iter_mut().for_each(|t| t.hidden = t.hidden.or_else(|| Some(Instant::now())));
+            }
+            return;
+        }
         let wants_fullscreen = w.wants_fullscreen || w.tab().is_some_and(|t| t.wants_fullscreen());
         match (&w.fullscreen, wants_fullscreen) {
             (None, true) => w.fullscreen = Some(window::enter_fullscreen(w.hwnd)),
@@ -2309,6 +2336,14 @@ impl App {
 
 /// How many tabs are pinned; they always come first.
 /// One line of a menu. The keys that do the same come after a tab in the label.
+/// Adds a pin to a line, which puts its button into the toolbar or takes it away.
+fn with_pin(mut row: serde_json::Value, name: &str, shown: &[String]) -> serde_json::Value {
+    if let Some(at) = browser_core::look::BUTTONS.iter().position(|b| *b == name) {
+        row["pin"] = json!({ "id": 2000 + at, "on": shown.iter().any(|b| b == name) });
+    }
+    row
+}
+
 fn line(id: usize, icon: &str, label: &str) -> serde_json::Value {
     let (label, keys) = label.split_once('\t').unwrap_or((label, ""));
     json!({ "id": id, "icon": icon, "label": label, "keys": keys })

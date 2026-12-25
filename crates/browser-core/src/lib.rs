@@ -11,6 +11,7 @@ pub mod https_policy;
 pub mod json_file;
 pub mod look;
 pub mod media;
+pub mod menu_watch;
 pub mod permission;
 pub mod profiles;
 pub mod reader;

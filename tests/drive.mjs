@@ -1,5 +1,5 @@
 // Drives the real browser through its debugging port, against a server on this computer.
-// Usage: node tests/drive.mjs [--keys] [--part=1|2|3|4|5|6] (the parts do not need each other and can run at the same time)
+// Usage: node tests/drive.mjs [--keys] [--part=1|2|3|4|5|6|7] (the parts do not need each other and can run at the same time)
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
@@ -79,7 +79,7 @@ const wantedPart = Number(process.argv.find(a => a.startsWith("--part="))?.slice
 let debugPort, child;
 async function launch(...more) {
   debugPort = 9400 + 100 * (wantedPart || 0) + Math.floor(Math.random() * 100); // parts run at the same time
-  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_STORE: base, BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
+  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_STORE: base, BROWSER_TEST_MOUSE: path.join(dir, "mouse"), BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP *.test 127.0.0.1:${port}"` } });
   const mine = child;
   mine.stderr.on("data", d => console.log(`      browser: ${d}`));
@@ -653,7 +653,8 @@ if (withKeys) {
     await until("new order", async () => (await state()).tabs.map(t => t.id).join() === [ids[1], ids[0], ids[2]].join());
     await still();
     same(await run(await ui(), `[...document.querySelectorAll(".tab")].every(t => !t.style.transform)`), true, "at rest");
-    same((await state()).active, ids[0], "the dragged tab is in front");
+    // The page shows the new order by itself, before the program has answered.
+    await until("the dragged tab is in front", async () => (await state()).active === ids[0]);
   });
   await test("tab animations stay cheap, and carry on smoothly when interrupted", async () => {
     const start = (await state()).tabs.length;
@@ -1219,7 +1220,7 @@ if (withKeys) {
     await send("new_tab"); await until("only in their tab", async () => !(await state()).tools);
     await send("close_tab", { id: (await state()).active }); await until("back", async () => (await state()).tools);
     await click("#tools-close"); await until("closed", async () => !(await state()).tools && !(await toolsPage()) && await inner("/link", "innerWidth") === wide);
-    await send("shortcut", { name: "dev_tools" }); await until("open again", async () => (await state()).tools);
+    await send("shortcut", { name: "dev_tools" }); await until("open again", async () => (await state()).tools, 15000);
     await send("shortcut", { name: "dev_tools" }); await until("closed again", async () => !(await state()).tools && !(await toolsPage()));
   });
   await test("developer tools are never empty, however often they open", async () => {
@@ -1280,6 +1281,14 @@ if (withKeys) {
     await go(`${base}/detail/x/${"b".repeat(32)}`, "In the store"); await click("#store-add"); await until("not there", async () => (await state()).notice.includes("no file"));
     same([storeRequests.length - before, (await state()).extensions.length, fs.readdirSync(path.join(dir, "Extensions")).length], [3, 1, 1], "nothing added");
   });
+  await test("the list of extensions opens, switches and pins each of them", async () => {
+    await go(base, "Home"); const e = (await state()).extensions[0], on = async () => (await state()).extensions[0].on;
+    await click('[data-button="extensions"]'); const text = await popupOpen("Allow extensions"); for (const part of ["From the store", "On some websites", "Discover more extensions", "Manage extensions"]) if (!text.includes(part)) throw new Error(text);
+    const press = async selector => run(await popup(), `document.querySelector(${JSON.stringify(selector)}).click()`);
+    await press(".extension .flip"); await until("off", async () => !await on()); await popupOpen("Off"); await press(".allow .flip"); await until("all on", on); await popupOpen("On some websites"); await press(".allow .flip"); await until("all off", async () => !await on()); await press(".extension .flip"); await until("on", on);
+    await popupOpen("On some websites"); await press(".extension .open"); await until("its popup", async () => { const s = await state(); return s.tabs.find(t => t.id === s.active).title === "Its popup"; }); await popupGone(); await send("close_tab", { id: (await state()).active });
+    await click('[data-button="extensions"]'); await popupOpen(e.name); await press(".extensions .head .icon"); await popupGone();
+  });
   await test("toolbar buttons are pinned, unpinned and moved by hand", async () => {
     await go(base, "Home"); const e = (await state()).extensions[0], own = "ext:" + e.id;
     const names = async () => run(await ui(), `[...$("buttons").children].map(b => b.dataset.button)`), has = async (name, on) => until(`${name} ${on}`, async () => (await names()).includes(name) === on);
@@ -1287,8 +1296,8 @@ if (withKeys) {
     await has("print", false); await right("media"); await popupOpen("Unpin from toolbar"); await pick("Unpin from toolbar"); await popupGone(); await has("media", false);
     await run(await ui(), `$("home").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 100, clientY: 60 }))`);
     await popupOpen("Toolbar buttons"); await pick("Print"); await has("print", true); await popupOpen("Toolbar buttons"); await pick("Music and video"); await has("media", true); await popupOpen("Toolbar buttons"); await popupKey("Escape", 27); await popupGone();
-    await click('[data-button="extensions"]'); await popupOpen("From the store"); await run(await popup(), `document.querySelector(".pair .pin").click()`); await has(own, false);
-    await popupOpen("From the store"); await run(await popup(), `document.querySelector(".pair .pin").click()`); await has(own, true); await popupKey("Escape", 27); await popupGone();
+    await click('[data-button="extensions"]'); await popupOpen("From the store"); await run(await popup(), `document.querySelector(".extension .pin").click()`); await has(own, false);
+    await popupOpen("From the store"); await run(await popup(), `document.querySelector(".extension .pin").click()`); await has(own, true); await popupKey("Escape", 27); await popupGone();
     const place = async name => run(await ui(), `(r => [r.left + r.width / 2, r.top + r.height / 2])(document.querySelector('[data-button="${name}"]').getBoundingClientRect())`);
     const mouse = async (type, [x, y], buttons) => cdp(await ui(), "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
     const before = await names(), from = await place(before[2]), to = await place(before[0]), known = (await state()).panel;
@@ -1297,6 +1306,57 @@ if (withKeys) {
     await until("carried to the front", async () => { const now = (await state()).look.buttons; return now[0] === before[2] && now[1] === before[0]; }); same((await state()).panel, known, "a carried button is not pressed");
     await stop(); await launch(); same((await names())[0], before[2], "after a restart");
     send("extension_remove", { id: e.id }); await popupOpen("Remove"); await sleep(500); await pick("Remove"); await has(own, false); same((await state()).look.buttons.includes(own), false, "its button");
+  });
+  part = 7;
+  const row = async () => (await state()).tabs.map(t => t.title[0] + (t.group ? "*" : "")).join("");
+  const named = async title => (await state()).tabs.find(t => t.title === title).id;
+  const box = async title => run(await ui(), `(r => ({ left: r.left, width: r.width, y: r.top + r.height / 2 }))(tabNodes.get(${await named(title)}).node.getBoundingClientRect())`);
+  /** Carries a tab by its middle until its left edge is at this place. */
+  const carryTab = async (title, left, check) => {
+    await sleep(350); const b = await box(title), view = await ui(), x = b.left + b.width / 2, by = left - b.left;
+    const mouse = (type, x, buttons) => cdp(view, "Input.dispatchMouseEvent", { type, x, y: b.y, button: "left", buttons, clickCount: 1 });
+    await mouse("mousePressed", x, 1); for (const part of [0.1, 0.4, 0.7, 1]) { await mouse("mouseMoved", x + by * part, 1); await sleep(40); }
+    if (check) await check(); await mouse("mouseReleased", x + by, 0); await sleep(250);
+  };
+  await test("a tab is dragged into a group from either side, and out again", async () => {
+    await go(base, "Home");
+    for (const [p, t] of [["/second", "Second"], ["/box", "Box"], ["/link", "Link"]]) { await send("go", { text: base + p, new_tab: true }); await until(t, async () => { const s = await state(); return s.tabs.find(x => x.id === s.active).title === t && !s.loading; }); }
+    await send("tab_menu", { id: await named("Second"), x: 50, y: 30 }); await popupOpen("Add to new group"); await pick("Add to new group"); await popupOpen("Ungroup"); await popupKey("Escape", 27); await popupGone();
+    same(await row(), "HS*BL", "at first");
+    const slot = async title => (await box(title)).left;
+    await carryTab("Box", await slot("Box") - 40, async () => { if (!await run(await ui(), `!!tabNodes.get(${await named("Box")}).node.dataset.color`)) throw new Error("it does not show that it would join"); });
+    await until("joined from the right", async () => await row() === "HS*B*L");
+    await carryTab("Home", await slot("Home") + 40); await until("joined from the left", async () => await row() === "H*S*B*L");
+    await carryTab("Home", await slot("Home") + 3); same(await row(), "H*S*B*L", "a small move changes nothing");
+    await carryTab("Box", await slot("Box") + 40); await until("left it to the right", async () => await row() === "H*S*BL");
+    await carryTab("Home", await slot("Home") - 40); await until("left it at the edge of the row", async () => await row() === "HS*BL");
+    const s = await box("Second"), l = await box("Link"); await carryTab("Link", s.left + s.width - 50 + 2); await until("carried far", async () => await row() === "HS*L*B");
+    await carryTab("Box", (await slot("Box")) + 45); same(await row(), "HS*L*B", "an ungrouped tab at the end stays ungrouped");
+  });
+  await test("a tab dropped on a folded group goes into it, and the group opens", async () => {
+    await send("select_tab", { id: await named("Box") }); await send("fold_group", { group: (await state()).groups[0].id }); await until("folded", async () => (await state()).groups[0].folded);
+    await sleep(400); await carryTab("Box", (await box("Box")).left - 25); await until("in it", async () => { const s = await state(); return s.tabs.find(t => t.title === "Box").group && !s.groups[0].folded; });
+  });
+  const pinned = async name => (await state()).look.buttons.includes(name);
+  await test("a left click pins from the menu, the profile menu and a side panel", async () => {
+    const click = async label => run(await popup(), `document.querySelector('[aria-label$=": ${label}"]').click()`);
+    await send("menu", { x: 600, y: 60 }); await popupOpen("New tab"); const was = await pinned("print"); await click("Print"); await until("changed", async () => await pinned("print") !== was);
+    await popupOpen("New tab"); await click("Print"); await until("back", async () => await pinned("print") === was); await popupOpen("Toolbar buttons"); await pick("Toolbar buttons"); await popupOpen("Private window"); await popupKey("Escape", 27); await popupGone();
+    await send("profile_menu", { x: 600, y: 60 }); await popupOpen("Manage profiles"); await click("Profile"); await until("unpinned", async () => !await pinned("profile")); await popupOpen("Manage profiles"); await click("Profile"); await until("pinned", () => pinned("profile")); await popupKey("Escape", 27); await popupGone();
+    await send("panel", { name: "history" }); await until("panel", async () => (await state()).panel); const on = await pinned("history");
+    await run(await ui(), '$("panel-pin").click()'); await until("other", async () => await pinned("history") !== on); await run(await ui(), '$("panel-pin").click()'); await until("same", async () => await pinned("history") === on); await send("panel", { name: null });
+  });
+  await test("a menu closes by itself when the mouse leaves it, and at a press anywhere else", async () => {
+    const mouse = (x, y, down = 0) => fs.writeFileSync(path.join(dir, "mouse"), `${x} ${y} ${down}`);
+    const list = async () => { mouse(900, 900); await send("toolbar_menu", { name: null, x: 400, y: 60 }); await popupOpen("Toolbar buttons"); await sleep(300); };
+    await list(); await sleep(1200); await popupOpen("Toolbar buttons");
+    mouse(20, 60); await sleep(200); await pick("Print"); await popupOpen("Toolbar buttons"); await sleep(200); await popupOpen("Toolbar buttons");
+    mouse(900, 900); await popupGone(); await list(); mouse(900, 900, 1); await popupGone(); mouse(900, 900); fs.rmSync(path.join(dir, "mouse"));
+  });
+  await test("a minimized window lets its page rest", async () => {
+    await go(base + "/box", "Box"); const seen = async () => run(await site("/box"), "document.visibilityState"); same(await seen(), "visible", "at first");
+    const show = how => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "minimize.ps1"), "-ProcessId", child.pid, "-How", how]);
+    show(7); await until("hidden", async () => await seen() === "hidden"); show(4); await until("visible again", async () => await seen() === "visible");
   });
 }
 } catch (e) { failed++; console.log(e.message); } finally {

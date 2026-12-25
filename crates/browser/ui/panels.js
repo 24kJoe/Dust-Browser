@@ -164,8 +164,13 @@ function showPanel() {
     $("panel-title").textContent = { history: "History", bookmarks: "Bookmarks", media: "Music and video", customize: "Customize Dust" }[name] ?? "";
     if (name && byMouse()) play($("panel-body"), [{ opacity: 0, transform: "translateX(12px)" }, { opacity: 1, transform: "none" }], 180);
   }
+  const on = state.look.buttons.includes(name);
+  $("panel-pin").textContent = on ? "\uE841" : "\uE718";
+  $("panel-pin").title = $("panel-pin").ariaLabel = on ? "Unpin from toolbar" : "Pin to toolbar";
+  $("panel-pin").ariaPressed = String(on);
   syncPanel();
 }
+$("panel-pin").onclick = () => setLook(l => { l.buttons = l.buttons.includes(state.panel) ? l.buttons.filter(b => b !== state.panel) : [...l.buttons, state.panel]; });
 const heading = text => el("h3", { textContent: text });
 const setting = (label, ...controls) => el("div", { className: "setting" }, el("span", { textContent: label }), ...controls);
 const toggle = (label, on, onchange) => el("input", { type: "checkbox", className: "switch", role: "switch", ariaLabel: label, checked: on, onchange });

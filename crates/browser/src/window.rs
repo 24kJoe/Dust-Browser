@@ -337,8 +337,36 @@ pub fn place_popup(popup: HWND, owner: HWND, (x, y): (i32, i32), (width, height)
     }
 }
 
+/// How far the mouse is outside a menu, whether a button is held, and whether a window of ours is in front.
+pub fn mouse_around(popup: HWND) -> Option<(i32, bool, bool)> {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_MBUTTON, VK_RBUTTON};
+    unsafe {
+        let (mut r, mut at) = (RECT::default(), POINT::default());
+        GetWindowRect(popup, &mut r).ok()?;
+        let (pressed, ours) = if in_background() {
+            // Tests have a mouse of their own, so that the real one never decides.
+            let told = std::fs::read_to_string(std::env::var_os("BROWSER_TEST_MOUSE")?).ok()?;
+            let mut numbers = told.split_whitespace().filter_map(|n| n.parse::<i32>().ok());
+            at = POINT { x: r.left + numbers.next()?, y: r.top + numbers.next()? };
+            (numbers.next()? != 0, true)
+        } else {
+            GetCursorPos(&mut at).ok()?;
+            let mut process = 0;
+            GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut process));
+            // Also a press that came and went since the last look.
+            ([VK_LBUTTON, VK_RBUTTON, VK_MBUTTON].iter().filter(|key| GetAsyncKeyState(key.0.into()) != 0).count() > 0, process == 0 || process == std::process::id())
+        };
+        let outside = |at: i32, from: i32, to: i32| (from - at).max(at - to + 1).max(0);
+        Some((outside(at.x, r.left, r.right).max(outside(at.y, r.top, r.bottom)), pressed, ours))
+    }
+}
+
 pub fn in_front(hwnd: HWND) -> bool {
     unsafe { GetForegroundWindow() == hwnd }
+}
+
+pub fn is_minimized(hwnd: HWND) -> bool {
+    unsafe { IsIconic(hwnd).as_bool() }
 }
 
 pub fn hide(hwnd: HWND) {

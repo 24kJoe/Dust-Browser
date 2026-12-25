@@ -30,6 +30,15 @@ const NAMED: [(&str, &str); 20] = [
     ("debugger", "Control pages completely"), ("webNavigation", "See which pages you open"),
 ];
 
+/// Where an extension runs, from what it was allowed when it was added.
+pub fn reach(powers: &[String]) -> &'static str {
+    match powers.first().and_then(|p| p.strip_prefix("Read and change ")) {
+        Some(_) if powers[0] == EVERYWHERE => "On all websites",
+        Some(sites) if everywhere(sites) || sites.contains("://") => "On some websites",
+        _ => "No website access",
+    }
+}
+
 /// Extensions' files often start with an invisible mark that is not part of the text.
 fn read(path: &Path) -> Option<String> {
     let text = fs::read_to_string(path).ok()?;

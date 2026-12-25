@@ -193,6 +193,7 @@ unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPAR
         WM_DRAIN => drain(),
         WM_ACTIVATE_EXISTING => post(Event::SecondLaunch { private: wparam.0 == 1 }),
         WM_TIMER if wparam.0 == NAP_TIMER => post(Event::Nap),
+        WM_TIMER if wparam.0 == MENU_TIMER => post(Event::MenuTick),
         WM_TIMER => {
             unsafe {
                 let _ = KillTimer(Some(hwnd), wparam.0);
