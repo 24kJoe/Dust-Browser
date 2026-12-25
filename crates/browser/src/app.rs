@@ -2,6 +2,7 @@
 
 use crate::{downloads::Download, engine::{self, Profile}, events::*, shortcuts::Shortcut, tab::*, window};
 use base64::{Engine, engine::general_purpose::STANDARD};
+use browser_core::connection::Connection;
 use browser_core::{
     Url,
     address::{self, display_host, is_local},
@@ -73,6 +74,8 @@ struct Window {
     focus: Option<Focus>,
     /// Hosts whose certificate was bad; they never get a lock.
     bad_hosts: HashSet<String>,
+    /// The page whose connection details are open. They close by themselves when another page shows.
+    details: Option<(TabId, Url)>,
     find: Option<String>,
     notice: String,
     fullscreen: Option<WINDOWPLACEMENT>,
@@ -216,7 +219,7 @@ impl App {
         self.windows.push(Window {
             id, hwnd, private, ui: None, ready: false, chrome_height: 0, tabs, active, policy, focus: None,
             maximize: first && self.placement.is_some_and(|p| p.maximized),
-            bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false, last_state: String::new(),
+            bad_hosts: HashSet::new(), details: None, find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false, last_state: String::new(),
             last_layout: None,
         });
         engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result)))
@@ -236,7 +239,7 @@ impl App {
         let Some(w) = self.window(window) else { return Ok(()) };
         let window_like_it = Window {
             id: new, hwnd, private, ui: None, ready: false, chrome_height: w.chrome_height, tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
-            focus: None, maximize: false, bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false,
+            focus: None, maximize: false, bad_hosts: HashSet::new(), details: None, find: None, notice: String::new(), fullscreen: None, wants_fullscreen: false,
             last_state: String::new(), last_layout: None,
         };
         self.windows.push(window_like_it);
@@ -396,13 +399,13 @@ impl App {
             Event::Insecure { tab, url } => self.warn_insecure(tab, url, false),
             Event::Loaded { tab, error_page } => {
                 if let Some(t) = self.find_tab(tab) {
-                    let site = |t: &Tab| t.committed.as_ref().and_then(|u| u.host_str().map(str::to_owned));
-                    let before = site(t);
                     t.sync();
-                    if site(t) != before {
-                        t.icon = None;
-                    }
                     t.error_page = error_page;
+                    // The last page's answer says nothing about this one.
+                    t.connection = None;
+                    if let Some(core) = &t.core {
+                        let _ = engine::check_connection(core);
+                    }
                     if !error_page {
                         t.set_upgrade(None);
                         t.policy.borrow_mut().settle();
@@ -415,8 +418,9 @@ impl App {
                 let private = self.window_of(tab).is_some_and(|w| w.private);
                 let Some(t) = self.find_tab(tab) else { return };
                 let Some(url) = t.committed.clone().filter(|u| Url::parse(&page).is_ok_and(|p| p.host_str() == u.host_str())) else { return };
-                t.icon = if png.is_empty() { None } else { Some(format!("data:image/png;base64,{}", STANDARD.encode(png))) };
-                if let (false, Some(icon), Some(host)) = (private, t.icon.clone(), url.host_str())
+                let icon = (!png.is_empty()).then(|| format!("data:image/png;base64,{}", STANDARD.encode(png)));
+                t.site_icon = icon.clone().and_then(|icon| Some((url.host_str()?.to_owned(), icon)));
+                if let (false, Some(icon), Some(host)) = (private, icon, url.host_str())
                     && known.as_ref() != Some(&icon)
                 {
                     let saved = self.icons.set(host, &icon);
@@ -428,6 +432,11 @@ impl App {
             Event::Changed(tab) => {
                 if let Some(t) = self.find_tab(tab) {
                     t.sync();
+                }
+            }
+            Event::Connection { tab, message } => {
+                if let Some(t) = self.find_tab(tab) {
+                    t.connection = Some(Connection::parse(&message));
                 }
             }
             Event::BadCertificate { tab, host } => {
@@ -731,7 +740,7 @@ impl App {
 
     fn send_icon(&mut self, tab: TabId) {
         if let Some(w) = self.window_of(tab) && let Some(t) = w.tabs.iter().find(|t| t.id == tab) {
-            w.send(&json!({ "type": "tab_icon", "id": tab, "icon": t.icon }));
+            w.send(&json!({ "type": "tab_icon", "id": tab, "icon": t.icon() }));
         }
     }
 
@@ -1220,6 +1229,15 @@ impl App {
                 });
             }
             Command::FocusPage => w.focus_page(),
+            Command::Connection => {
+                let showing = w.tab().filter(|t| t.is_web()).and_then(|t| {
+                    if let Some(core) = &t.core {
+                        let _ = engine::check_connection(core);
+                    }
+                    Some((t.id, t.page()?.clone()))
+                });
+                w.details = showing.filter(|now| w.details.as_ref() != Some(now));
+            }
             Command::NewTab => self.new_tab(id, None),
             Command::CloseTab { id: tab } => self.close_tab(tab),
             Command::SelectTab { id: tab } => {
@@ -1523,8 +1541,11 @@ impl App {
         let security = match url {
             None => "none",
             Some(u) if u.host_str().is_some_and(|h| w.bad_hosts.contains(h)) => "insecure",
-            // The lock is only for a secure page that has really loaded.
-            Some(u) if u.scheme() == "https" => if loaded { "secure" } else { "none" },
+            // The lock is only for a page that has really loaded and that the engine itself found secure.
+            Some(u) if u.scheme() == "https" => match &t.connection {
+                Some(c) if loaded => if c.secure { "secure" } else { "insecure" },
+                _ => "none",
+            },
             Some(u) if is_local(u) => "local",
             Some(_) => "insecure",
         };
@@ -1553,6 +1574,11 @@ impl App {
             }
             json!({ "text": text, "count": count.max(0), "index": index.max(0) })
         });
+        let details = w.details.as_ref().filter(|(tab, page)| t.is_web() && *tab == t.id && t.page() == Some(page)).map(|_| {
+            let certificate = t.connection.as_ref().and_then(|c| c.certificate.as_ref());
+            json!({ "certificate": certificate, "https": url.is_some_and(|u| u.scheme() == "https"),
+                "bad_certificate": url.and_then(Url::host_str).is_some_and(|h| w.bad_hosts.contains(h)) })
+        });
         let blank = if t.is_web() && t.from_page { "about:blank" } else { "" };
         let engine = ENGINES.iter().find(|(_, p)| *p == self.settings.search_prefix()).map(|(n, _)| *n);
         let state = json!({
@@ -1563,7 +1589,7 @@ impl App {
             "address": url.map_or(blank, Url::as_str),
             "host": url.map_or(blank.to_owned(), display_host),
             "security": security, "loading": t.loading, "can_back": t.can_back() || !matches!(t.view, View::Web | View::Start) || (t.view == View::Start && t.committed.is_some()),
-            "can_forward": t.can_forward(), "prompt": prompt, "find": find, "notice": w.notice,
+            "can_forward": t.can_forward(), "prompt": prompt, "find": find, "notice": w.notice, "details": details,
             "favorites": self.favorites.search(""),
             "favorite": t.is_web() && t.page().is_some_and(|u| self.favorites.contains(u.as_str())),
             "can_favorite": t.is_web() && t.page().is_some(),

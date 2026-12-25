@@ -26,7 +26,7 @@
       <span id="private" hidden>Private</span>
     </div>
     <form id="address-form">
-      <span id="security" class="icon" role="img"></span>
+      <button id="security" type="button" class="icon" aria-expanded="false"></button>
       <input id="address" aria-label="Address and search" placeholder="Search or enter website name" autocomplete="off" spellcheck="false">
       <button id="star" type="button" class="icon" aria-label="Add to favorites" title="Add to favorites (Ctrl+D)">&#xE734;</button>
     </form>
@@ -35,6 +35,15 @@
       <button id="menu" class="icon" aria-label="Menu" title="Menu">&#xE712;</button>
     </div>
   </div>
+  <section id="details" class="bar" aria-labelledby="details-title" hidden>
+    <span id="details-icon" class="icon" aria-hidden="true"></span>
+    <div>
+      <h2 id="details-title"></h2>
+      <p id="details-text"></p>
+      <dl id="details-list"></dl>
+    </div>
+    <button type="button" id="details-done">Done</button>
+  </section>
   <div id="prompt" class="bar" role="alert" hidden>
     <span id="prompt-text"></span>
     <button id="deny"></button>

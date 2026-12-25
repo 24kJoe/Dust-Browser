@@ -1,5 +1,5 @@
 use crate::{engine::{flag, text}, events::*};
-use browser_core::{Url, address::display_host, https_policy::HttpsPolicy};
+use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy};
 use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
@@ -47,9 +47,11 @@ pub struct Tab {
     /// The page that is really showing.
     pub committed: Option<Url>,
     pub error_page: bool,
+    /// What the engine says about the connection of the page that is showing. Empty until it has answered.
+    pub connection: Option<Connection>,
     pub title: String,
-    /// The site's small picture, as a data address.
-    pub icon: Option<String>,
+    /// A site's name and its small picture, as a data address. Read it with `icon`.
+    pub site_icon: Option<(String, String)>,
     pub pinned: bool,
     pub playing: bool,
     pub muted: bool,
@@ -66,8 +68,8 @@ impl Tab {
     pub fn new(id: TabId, url: Option<Url>, policy: HttpsPolicy) -> Self {
         Self {
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
-            opener: None, from_page: false, closes_when_answered: false, pending: url, committed: None, error_page: false, policy: Rc::new(RefCell::new(policy)), title: String::new(),
-            icon: None, pinned: false, playing: false, muted: false, loading: false, upgrade: None,
+            opener: None, from_page: false, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
+            site_icon: None, pinned: false, playing: false, muted: false, loading: false, upgrade: None,
             prompts: VecDeque::new(), decisions: HashMap::new(), find: None,
         }
     }
@@ -98,9 +100,20 @@ impl Tab {
     }
 
     /// Re-reads what the engine is showing.
+    /// The picture of the site that is showing, never one left over from another site.
+    pub fn icon(&self) -> Option<&str> {
+        let host = self.committed.as_ref()?.host_str()?;
+        self.site_icon.as_ref().filter(|(site, _)| site == host).map(|(_, icon)| icon.as_str())
+    }
+
     pub fn sync(&mut self) {
         let Some(core) = &self.core else { return };
-        self.committed = Url::parse(&text(|v| unsafe { core.Source(v) })).ok().filter(|u| u.scheme() != "about");
+        let now = Url::parse(&text(|v| unsafe { core.Source(v) })).ok().filter(|u| u.scheme() != "about");
+        // What was found about one site must never be shown for the next.
+        if now.as_ref().map(Url::origin) != self.committed.as_ref().map(Url::origin) {
+            self.connection = None;
+        }
+        self.committed = now;
         if self.committed.is_some() {
             self.pending = None;
         }

@@ -406,6 +406,15 @@ pub fn setup_site(
                 &mut 0,
             )?;
         }
+        core.GetDevToolsProtocolEventReceiver(w!("Security.visibleSecurityStateChanged"))?.add_DevToolsProtocolEventReceived(
+            &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    post(Event::Connection { tab, message: text(|v| args.ParameterObjectAsJson(v)) });
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
         core.cast::<ICoreWebView2_15>()?.add_FaviconChanged(
             &FaviconChangedEventHandler::create(Box::new(move |core, _| {
                 if let Some(core) = core {
@@ -495,6 +504,17 @@ pub fn choose_where_to_save(hwnd: HWND, request: SaveRequest) {
         }
         let _ = deferral.Complete();
     }
+}
+
+/// Asks the engine to report on the connection of the page that is showing now.
+pub fn check_connection(core: &ICoreWebView2) -> Result<()> {
+    // Turning these reports on always sends the current one.
+    for method in [w!("Security.disable"), w!("Security.enable")] {
+        unsafe {
+            core.CallDevToolsProtocolMethod(method, w!("{}"), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(()))))?;
+        }
+    }
+    Ok(())
 }
 
 /// Reloads without using saved copies of files.

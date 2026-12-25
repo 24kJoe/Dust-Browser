@@ -1,5 +1,6 @@
 //! Every decision the browser makes that does not need a window.
 
+pub mod connection;
 pub mod address;
 pub mod closed_tabs;
 pub mod download_risk;

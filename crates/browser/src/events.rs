@@ -35,6 +35,8 @@ pub enum Event {
     Loaded { tab: TabId, error_page: bool },
     Finished { tab: TabId, ok: bool, status: COREWEBVIEW2_WEB_ERROR_STATUS },
     Changed(TabId),
+    /// The engine's verdict on the connection of the page that is showing.
+    Connection { tab: TabId, message: String },
     BadCertificate { tab: TabId, host: String },
     Permission { tab: TabId, request: PermissionRequest },
     NewWindow { tab: TabId, opener: Opener, behind: bool },
@@ -118,6 +120,8 @@ pub enum Command {
     Reload,
     Stop,
     FocusPage,
+    /// Opens or closes the details behind the lock.
+    Connection,
     NewTab,
     CloseTab { id: TabId },
     SelectTab { id: TabId },

@@ -474,8 +474,15 @@ if (withKeys) {
     await go(base + "/icon", "Icon");
     await editing(await site(base + "/icon"), "#box");
   });
-  await test("tabs show the site's icon", async () => {
-    await until("icon", async () => run(await ui(), `document.querySelector('.tab[aria-selected=true] img')?.src.startsWith("data:image/png;base64,")`));
+  await test("tabs show the site's icon, and never the last site's", async () => {
+    const shown = async () => run(await ui(), `!!document.querySelector('.tab[aria-selected=true] img')?.src.startsWith("data:image/png;base64,")`);
+    await until("icon", shown);
+    await send("go", { text: `http://localhost:59998/closed` });
+    await until("error page of another site", async () => (await state()).address === `http://localhost:59998/closed` && !(await state()).loading);
+    await sleep(300);
+    same(await shown(), false, "the last site's icon");
+    await go(base + "/icon", "Icon");
+    await until("icon again", shown);
   });
   await test("the homepage shows the time, favorites and frequent sites", async () => {
     await send("shortcut", { name: "favorite" });
@@ -527,6 +534,21 @@ if (withKeys) {
   const mouse = async (type, x, y) => cdp(await ui(), "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
   const middles = async () => run(await ui(), `[...document.querySelectorAll(".tab:not(.closing)")].map(t => (r => [r.left + r.width / 2, r.top + r.height / 2, r.width])(t.getBoundingClientRect()))`);
   const still = async () => until("animations over", async () => run(await ui(), `!document.querySelector(".closing") && !$("tabs").getAnimations({ subtree: true }).some(a => a.playState === "running" && a.animationName !== "spin")`));
+  await test("the lock opens the connection's details, and they close with the page", async () => {
+    await go(base, "Home");
+    await click("#security");
+    await until("details", async () => run(await ui(), `!$("details").hidden && $("details-title").textContent === "This page comes from this computer"`));
+    await go(base + "/second", "Second");
+    same(await run(await ui(), `$("details").hidden`), true, "closed by itself");
+    await send("go", { text: "http://plain.test" }).catch(() => {});
+    await until("insecure", async () => (await state()).security === "insecure" || (await state()).view === "insecure");
+    if ((await state()).view === "insecure") { await sleep(600); await clickText("Continue anyway"); await until("shown", async () => (await state()).security === "insecure"); }
+    await click("#security");
+    await until("warning", async () => run(await ui(), `$("details").classList.contains("insecure") && $("details-title").textContent === "Your connection to plain.test isn't secure" && !$("details-list").children.length`));
+    await click("#details-done");
+    await until("closed", async () => run(await ui(), `$("details").hidden`));
+    await go(base, "Home");
+  });
   const setPinned = async on => { const [t] = (await state()).tabs; if (t.pinned !== on) await send("tab_action", { id: t.id, action: "pin" }); await until("pin", async () => (await state()).tabs[0].pinned === on); };
   await test("a dragged tab follows the mouse and the others make room", async () => {
     await go(base, "Home"); await setPinned(false); await send("new_tab"); await send("new_tab");

@@ -38,6 +38,7 @@ const below = node => {
   return { x: Math.round(r.left * devicePixelRatio), y: Math.round(r.bottom * devicePixelRatio) };
 };
 $("menu").onclick = e => send("menu", below(e.currentTarget));
+$("security").onclick = $("details-done").onclick = () => send("connection");
 $("home").onclick = () => send("shortcut", { name: "home" });
 $("star").onclick = () => {
   send("shortcut", { name: "favorite" });
@@ -73,7 +74,34 @@ function showAddress() {
   }[state.security];
   security.textContent = icon;
   security.ariaLabel = security.title = label;
-  security.className = state.security === "insecure" ? "insecure" : "icon";
+  security.className = state.security === "insecure" ? "insecure" : `icon ${state.security}`;
+  security.disabled = state.view !== "web" || state.security === "none";
+  security.ariaExpanded = String(!!state.details);
+  if (!security.disabled) security.title = `${label}. Click for details`;
+}
+
+/** What is behind the lock. Every fact comes from the engine's own check of the page that is showing. */
+function showDetails() {
+  const { details, host } = state;
+  $("details").hidden = !details || state.security === "none";
+  if ($("details").hidden) return;
+  $("details").classList.toggle("insecure", state.security === "insecure");
+  $("details-icon").textContent = { secure: "\uE72E", local: "\uE7F8" }[state.security] ?? "\uE7BA";
+  const [title, text] = {
+    secure: [`Your connection to ${host} is secure`, "What you send and receive is encrypted, so nobody on the way can read or change it. That doesn't prove the site is honest, so always check that its name is the one you expect."],
+    local: ["This page comes from this computer", "Nothing is sent over the internet to show it, so it needs no encryption."],
+    insecure: [`Your connection to ${host} isn't secure`,
+      details.bad_certificate ? "The site couldn't prove who it is, so it may be an impostor. Don't enter passwords or card numbers."
+      : details.https ? "The site uses encryption, but part of this page failed the security check. Don't enter passwords or card numbers."
+      : "This site doesn't use encryption, so others on the way can read or change what you send. Don't enter passwords or card numbers."],
+  }[state.security];
+  $("details-title").textContent = title;
+  $("details-text").textContent = text;
+  const c = details.certificate;
+  const day = seconds => new Date(seconds * 1000).toLocaleDateString([], { year: "numeric", month: "long", day: "numeric" });
+  const facts = !c ? [] : [["Certificate for", c.subject || "Not stated"], ["Issued by", c.issuer || "Not stated"], ["Valid", `${day(c.valid_from)} to ${day(c.valid_to)}`],
+    ["Encryption", [c.protocol, c.cipher.replaceAll("_", "-")].filter(Boolean).join(", ")]];
+  $("details-list").replaceChildren(...facts.flatMap(([name, value]) => [el("dt", { textContent: name }), el("dd", { textContent: value })]));
 }
 
 // Tabs
@@ -476,6 +504,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   $("maximize").ariaLabel = state.maximized ? "Restore" : "Maximize";
   $("downloads").classList.toggle("busy", state.downloads.some(d => d.active));
   showAddress();
+  showDetails();
   showTabs();
   showBars();
   showView();

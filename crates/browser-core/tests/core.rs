@@ -392,3 +392,32 @@ fn a_folder_that_is_not_ours_is_left_alone() {
     adopt_old_data(&old, &new).unwrap();
     assert!(old.exists() && !new.exists());
 }
+
+mod connection {
+    use browser_core::connection::Connection;
+
+    fn message(state: &str, certificate: &str) -> String {
+        format!(r#"{{"visibleSecurityState":{{"securityState":"{state}","securityStateIssueIds":[]{certificate}}}}}"#)
+    }
+    const CERTIFICATE: &str = r#","certificateSecurityState":{"protocol":"TLS 1.3","keyExchange":"","keyExchangeGroup":"X25519","cipher":"AES_128_GCM",
+        "certificate":["AA=="],"subjectName":"example.com","issuer":"Test CA","validFrom":1000,"validTo":2000.5,"certificateHasWeakSignature":false}"#;
+
+    #[test]
+    fn a_checked_page_is_secure_and_says_why() {
+        let c = Connection::parse(&message("secure", CERTIFICATE));
+        assert!(c.secure);
+        let found = c.certificate.unwrap();
+        assert_eq!((found.subject.as_str(), found.issuer.as_str(), found.protocol.as_str(), found.cipher.as_str(), found.valid_to),
+            ("example.com", "Test CA", "TLS 1.3", "AES_128_GCM", 2000.5));
+    }
+
+    #[test]
+    fn anything_else_is_not_secure() {
+        for state in ["neutral", "insecure", "insecure-broken", "unknown", "info"] {
+            let c = Connection::parse(&message(state, CERTIFICATE));
+            assert!(!c.secure && c.certificate.is_some(), "{state}");
+        }
+        assert!(!Connection::parse(&message("secure", "")).secure, "no certificate");
+        assert!(!Connection::parse("nonsense").secure);
+    }
+}
