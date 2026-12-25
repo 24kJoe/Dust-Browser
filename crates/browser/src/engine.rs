@@ -261,7 +261,8 @@ pub fn setup_site(
                 if matches!(url.scheme(), "file" | "edge" | "chrome" | "chrome-extension" | "devtools" | "view-source") {
                     return args.SetCancel(true);
                 }
-                match policy.borrow_mut().decide(&url) {
+                let fresh = flag(|v| args.IsUserInitiated(v)) && !flag(|v| args.IsRedirected(v));
+                match policy.borrow_mut().decide(&url, fresh) {
                     HttpsAction::Allow => post(Event::Started { tab, url: Some(url) }),
                     HttpsAction::Upgrade => {
                         args.SetCancel(true)?;

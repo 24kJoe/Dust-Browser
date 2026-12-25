@@ -1,8 +1,10 @@
-//! HTTPS first. One policy per window; nothing is written to disk.
+//! HTTPS first. One policy per tab; a window's tabs share the sites you chose to continue to. Nothing is written to disk.
 
 use crate::address::is_local;
 use std::{
+    cell::RefCell,
     collections::{HashMap, HashSet},
+    rc::Rc,
     time::{Duration, Instant},
 };
 use url::Url;
@@ -20,13 +22,21 @@ pub enum HttpsAction {
 #[derive(Default)]
 pub struct HttpsPolicy {
     upgraded: HashSet<String>,
-    allowed: HashSet<String>,
+    allowed: Rc<RefCell<HashSet<String>>>,
     recent: HashMap<String, Vec<Instant>>,
 }
 
 impl HttpsPolicy {
-    pub fn decide(&mut self, url: &Url) -> HttpsAction {
+    pub fn for_another_tab(&self) -> Self {
+        Self { allowed: self.allowed.clone(), ..Self::default() }
+    }
+
+    /// `fresh` means a person started this navigation, so earlier attempts don't count against it.
+    pub fn decide(&mut self, url: &Url, fresh: bool) -> HttpsAction {
         let host = url.host_str().unwrap_or_default().to_owned();
+        if fresh {
+            self.upgraded.remove(&host);
+        }
         if self.may_send(url) {
             return HttpsAction::Allow;
         }
@@ -46,7 +56,7 @@ impl HttpsPolicy {
 
     /// Whether a request to this address may leave the computer at all. Changes nothing.
     pub fn may_send(&self, url: &Url) -> bool {
-        url.scheme() != "http" || is_local(url) || self.allowed.contains(url.host_str().unwrap_or_default())
+        url.scheme() != "http" || is_local(url) || self.allowed.borrow().contains(url.host_str().unwrap_or_default())
     }
 
     pub fn upgrade_failed(&mut self, host: &str) {
@@ -54,11 +64,11 @@ impl HttpsPolicy {
     }
 
     pub fn allow_insecure(&mut self, host: &str) {
-        self.allowed.insert(host.to_ascii_lowercase());
+        self.allowed.borrow_mut().insert(host.to_ascii_lowercase());
     }
 
-    /// Call after a secure page on the host loads, or when the host could not be reached at all.
-    pub fn clear_upgrade(&mut self, host: &str) {
-        self.upgraded.remove(&host.to_ascii_lowercase());
+    /// Call when the attempt is over: a page loaded, or the attempt was given up.
+    pub fn settle(&mut self) {
+        self.upgraded.clear();
     }
 }

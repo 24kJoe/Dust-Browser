@@ -62,7 +62,7 @@ fn shows_a_nonstandard_port() {
 // HTTPS first
 
 fn allowed(text: &str) {
-    assert_eq!(HttpsPolicy::default().decide(&url(text)), Allow);
+    assert_eq!(HttpsPolicy::default().decide(&url(text), false), Allow);
 }
 cases! { allowed:
     allows_https("https://example.com");
@@ -73,43 +73,43 @@ cases! { allowed:
 const INSECURE: &str = "http://a.test/page";
 #[test]
 fn upgrades_an_insecure_site_first() {
-    assert_eq!(HttpsPolicy::default().decide(&url(INSECURE)), Upgrade);
+    assert_eq!(HttpsPolicy::default().decide(&url(INSECURE), false), Upgrade);
 }
 #[test]
 fn warns_instead_of_looping_when_a_site_redirects_back_to_http() {
     let mut policy = HttpsPolicy::default();
-    policy.decide(&url(INSECURE));
-    assert_eq!(policy.decide(&url(INSECURE)), Warn);
-    assert_eq!(policy.decide(&url(INSECURE)), Warn);
+    policy.decide(&url(INSECURE), false);
+    assert_eq!(policy.decide(&url(INSECURE), false), Warn);
+    assert_eq!(policy.decide(&url(INSECURE), false), Warn);
 }
 #[test]
 fn warns_after_a_failed_upgrade() {
     let mut policy = HttpsPolicy::default();
     policy.upgrade_failed("A.test");
-    assert_eq!(policy.decide(&url(INSECURE)), Warn);
+    assert_eq!(policy.decide(&url(INSECURE), false), Warn);
 }
 #[test]
 fn continuing_applies_to_that_host_only() {
     let mut policy = HttpsPolicy::default();
     policy.allow_insecure("a.test");
-    assert_eq!(policy.decide(&url(INSECURE)), Allow);
-    assert_eq!(policy.decide(&url("http://b.a.test/")), Upgrade);
+    assert_eq!(policy.decide(&url(INSECURE), false), Allow);
+    assert_eq!(policy.decide(&url("http://b.a.test/"), false), Upgrade);
 }
 #[test]
 fn tries_https_again_after_a_secure_load() {
     let mut policy = HttpsPolicy::default();
-    policy.decide(&url(INSECURE));
-    policy.clear_upgrade("a.test");
-    assert_eq!(policy.decide(&url(INSECURE)), Upgrade);
+    policy.decide(&url(INSECURE), false);
+    policy.settle();
+    assert_eq!(policy.decide(&url(INSECURE), false), Upgrade);
 }
 #[test]
 fn warns_when_a_page_keeps_bouncing_back_to_http() {
     let mut policy = HttpsPolicy::default();
     for _ in 0..5 {
-        assert_eq!(policy.decide(&url(INSECURE)), Upgrade);
-        policy.clear_upgrade("a.test");
+        assert_eq!(policy.decide(&url(INSECURE), false), Upgrade);
+        policy.settle();
     }
-    assert_eq!(policy.decide(&url(INSECURE)), Warn);
+    assert_eq!(policy.decide(&url(INSECURE), false), Warn);
 }
 
 // Permissions
@@ -168,16 +168,16 @@ fn urls(entries: Vec<&PageEntry>) -> Vec<String> {
 #[test]
 fn history_survives_a_restart_newest_first() {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = HistoryStore::open(dir.path());
+    let mut store = HistoryStore::open(dir.path()).unwrap();
     store.add(page("https://one.test/", "")).unwrap();
     store.add(page("https://two.test/", "")).unwrap();
     assert_eq!(store.newest(), Some(&page("https://two.test/", "")));
-    assert_eq!(urls(HistoryStore::open(dir.path()).search("")), ["https://two.test/", "https://one.test/"]);
+    assert_eq!(urls(HistoryStore::open(dir.path()).unwrap().search("")), ["https://two.test/", "https://one.test/"]);
 }
 #[test]
 fn history_search_matches_title_and_address_ignoring_case() {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = HistoryStore::open(dir.path());
+    let mut store = HistoryStore::open(dir.path()).unwrap();
     store.add(page("https://one.test/", "Cat pictures")).unwrap();
     store.add(page("https://CATS.test/", "Other")).unwrap();
     store.add(page("https://three.test/", "Dogs")).unwrap();
@@ -186,20 +186,20 @@ fn history_search_matches_title_and_address_ignoring_case() {
 #[test]
 fn history_removes_one_entry_or_all() {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = HistoryStore::open(dir.path());
+    let mut store = HistoryStore::open(dir.path()).unwrap();
     store.add(page("https://one.test/", "")).unwrap();
     store.add(page("https://two.test/", "")).unwrap();
     store.remove(&page("https://one.test/", "")).unwrap();
-    assert_eq!(urls(HistoryStore::open(dir.path()).search("")), ["https://two.test/"]);
+    assert_eq!(urls(HistoryStore::open(dir.path()).unwrap().search("")), ["https://two.test/"]);
     store.clear().unwrap();
-    assert!(HistoryStore::open(dir.path()).search("").is_empty());
+    assert!(HistoryStore::open(dir.path()).unwrap().search("").is_empty());
 }
 #[test]
 fn history_drops_the_oldest_past_ten_thousand() {
     let dir = tempfile::tempdir().unwrap();
     let full: Vec<_> = (0..10_000).map(|i| page(&format!("https://{i}.test/"), "")).collect();
     json_file::save(&dir.path().join("history.json"), &full).unwrap();
-    let mut store = HistoryStore::open(dir.path());
+    let mut store = HistoryStore::open(dir.path()).unwrap();
     store.add(page("https://new.test/", "")).unwrap();
     let all = urls(store.search(""));
     assert_eq!(all.len(), 10_000);
@@ -209,23 +209,23 @@ fn history_drops_the_oldest_past_ten_thousand() {
 #[test]
 fn favorites_toggle_on_and_off_and_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
-    FavoritesStore::open(dir.path()).toggle(page("https://one.test/", "")).unwrap();
-    let mut store = FavoritesStore::open(dir.path());
+    FavoritesStore::open(dir.path()).unwrap().toggle(page("https://one.test/", "")).unwrap();
+    let mut store = FavoritesStore::open(dir.path()).unwrap();
     assert!(store.contains("https://one.test/"));
     store.toggle(page("https://one.test/", "Renamed")).unwrap();
-    assert!(FavoritesStore::open(dir.path()).search("").is_empty());
+    assert!(FavoritesStore::open(dir.path()).unwrap().search("").is_empty());
 }
 #[test]
 fn settings_have_defaults_and_survive_a_restart() {
     let dir = tempfile::tempdir().unwrap();
-    let mut store = SettingsStore::open(dir.path());
+    let mut store = SettingsStore::open(dir.path()).unwrap();
     assert_eq!(store.search_prefix(), "https://duckduckgo.com/?q=");
     assert_eq!(store.theme(), Theme::System);
     assert!(store.restore_tabs());
     store.set_search_prefix("https://www.google.com/search?q=").unwrap();
     store.set_theme(Theme::Dark).unwrap();
     store.set_restore_tabs(false).unwrap();
-    let again = SettingsStore::open(dir.path());
+    let again = SettingsStore::open(dir.path()).unwrap();
     assert_eq!(again.search_prefix(), "https://www.google.com/search?q=");
     assert_eq!(again.theme(), Theme::Dark);
     assert!(!again.restore_tabs());
@@ -234,22 +234,22 @@ fn settings_have_defaults_and_survive_a_restart() {
 fn a_search_address_that_is_not_https_falls_back_to_the_default() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("settings.json"), r#"{"search_prefix":"http://evil.test/?q="}"#).unwrap();
-    assert_eq!(SettingsStore::open(dir.path()).search_prefix(), DEFAULT_SEARCH);
+    assert_eq!(SettingsStore::open(dir.path()).unwrap().search_prefix(), DEFAULT_SEARCH);
 }
 #[test]
 fn session_survives_a_restart() {
     let dir = tempfile::tempdir().unwrap();
     let session = Session { urls: vec!["https://one.test/".into(), "https://two.test/".into()], active: 1 };
     SessionStore::open(dir.path()).save(&session).unwrap();
-    assert_eq!(SessionStore::open(dir.path()).load(), session);
+    assert_eq!(SessionStore::open(dir.path()).load().unwrap(), session);
 }
 fn survives_damage(content: &str) {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("history.json"), content).unwrap();
-    let mut store = HistoryStore::open(dir.path());
+    let mut store = HistoryStore::open(dir.path()).unwrap();
     assert!(store.search("").is_empty());
     store.add(page("https://one.test/", "")).unwrap();
-    assert_eq!(HistoryStore::open(dir.path()).search("").len(), 1);
+    assert_eq!(HistoryStore::open(dir.path()).unwrap().search("").len(), 1);
 }
 cases! { survives_damage:
     survives_broken_json("{ not json");
@@ -261,7 +261,7 @@ cases! { survives_damage:
 fn a_damaged_file_is_kept_as_bad() {
     let dir = tempfile::tempdir().unwrap();
     fs::write(dir.path().join("settings.json"), "{ not json").unwrap();
-    assert_eq!(SettingsStore::open(dir.path()).theme(), Theme::System);
+    assert_eq!(SettingsStore::open(dir.path()).unwrap().theme(), Theme::System);
     assert_eq!(fs::read_to_string(dir.path().join("settings.json.bad")).unwrap(), "{ not json");
 }
 #[test]
@@ -278,9 +278,52 @@ fn closed_tabs_come_back_latest_first_and_keep_25() {
 fn an_insecure_request_may_be_sent_only_after_continuing() {
     let mut policy = HttpsPolicy::default();
     assert!(!policy.may_send(&url(INSECURE)));
-    policy.decide(&url(INSECURE));
+    policy.decide(&url(INSECURE), false);
     assert!(!policy.may_send(&url(INSECURE)));
     policy.allow_insecure("a.test");
     assert!(policy.may_send(&url(INSECURE)));
     assert!(policy.may_send(&url("https://b.test/")) && policy.may_send(&url("http://localhost:3000/")));
+}
+#[test]
+fn a_secure_page_on_another_host_settles_the_upgrade() {
+    let mut policy = HttpsPolicy::default();
+    policy.decide(&url("http://a.test/"), false);
+    policy.settle(); // https://www.a.test/ loaded
+    assert_eq!(policy.decide(&url("http://a.test/"), false), Upgrade);
+}
+#[test]
+fn clicking_a_second_link_to_the_same_host_does_not_warn() {
+    let mut policy = HttpsPolicy::default();
+    assert_eq!(policy.decide(&url("http://a.test/1"), true), Upgrade);
+    assert_eq!(policy.decide(&url("http://a.test/2"), true), Upgrade);
+}
+#[test]
+fn tabs_share_what_was_allowed_but_not_their_attempts() {
+    let mut first = HttpsPolicy::default();
+    let mut second = first.for_another_tab();
+    first.decide(&url(INSECURE), false);
+    assert_eq!(second.decide(&url(INSECURE), false), Upgrade);
+    first.allow_insecure("a.test");
+    assert_eq!(second.decide(&url(INSECURE), false), Allow);
+}
+#[test]
+fn a_guessed_scheme_keeps_the_http_address_as_a_fallback() {
+    let fallback = |text| address::resolve_typed(text, DEFAULT_SEARCH).1.map(String::from);
+    assert_eq!(fallback("192.168.1.1").as_deref(), Some("http://192.168.1.1/"));
+    assert_eq!(fallback("router.test:8080/x").as_deref(), Some("http://router.test:8080/x"));
+    assert_eq!(fallback("https://example.com"), None);
+    assert_eq!(fallback("localhost:3000"), None);
+    assert_eq!(fallback("cats"), None);
+}
+#[test]
+fn an_unreadable_file_is_an_error_not_an_empty_list() {
+    let dir = tempfile::tempdir().unwrap();
+    fs::create_dir(dir.path().join("favorites.json")).unwrap();
+    assert!(FavoritesStore::open(dir.path()).is_err());
+}
+cases! { risky:
+    flags_a_deployment_link("a.appref-ms");
+    flags_a_diagnostic_package("a.diagcab");
+    flags_a_windows_update_file("a.msu");
+    flags_a_remote_desktop_file("a.rdp");
 }

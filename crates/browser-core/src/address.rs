@@ -8,11 +8,21 @@ const QUERY: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.'
 
 /// Only http and https are ever opened; all other text becomes a search.
 pub fn resolve(text: &str, search_prefix: &str) -> Url {
+    resolve_typed(text, search_prefix).0
+}
+
+/// Also gives the http version when https was only our guess, to offer if https does not work.
+pub fn resolve_typed(text: &str, search_prefix: &str) -> (Url, Option<Url>) {
     let text = text.trim();
-    typed_url(text).or_else(|| guessed_url(text)).unwrap_or_else(|| {
-        let query = utf8_percent_encode(text, QUERY);
-        Url::parse(&format!("{search_prefix}{query}")).expect("search prefix is a checked https address")
-    })
+    if let Some(url) = typed_url(text) {
+        return (url, None);
+    }
+    if let Some(url) = guessed_url(text) {
+        let fallback = if url.scheme() == "https" { Url::parse(&format!("http://{text}")).ok() } else { None };
+        return (url, fallback);
+    }
+    let query = utf8_percent_encode(text, QUERY);
+    (Url::parse(&format!("{search_prefix}{query}")).expect("search prefix is a checked https address"), None)
 }
 
 /// The host the page really comes from, with non-ASCII letters shown as punycode.

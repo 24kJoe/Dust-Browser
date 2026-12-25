@@ -41,9 +41,9 @@ pub struct HistoryStore {
 }
 
 impl HistoryStore {
-    pub fn open(dir: &Path) -> Self {
+    pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("history.json");
-        Self { items: json_file::load(&path), path }
+        Ok(Self { items: json_file::load(&path)?, path })
     }
 
     pub fn add(&mut self, entry: PageEntry) -> io::Result<()> {
@@ -77,9 +77,9 @@ pub struct FavoritesStore {
 }
 
 impl FavoritesStore {
-    pub fn open(dir: &Path) -> Self {
+    pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("favorites.json");
-        Self { items: json_file::load(&path), path }
+        Ok(Self { items: json_file::load(&path)?, path })
     }
 
     pub fn search(&self, text: &str) -> Vec<&PageEntry> {
@@ -120,9 +120,9 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
-    pub fn open(dir: &Path) -> Self {
+    pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("settings.json");
-        Self { data: json_file::load(&path), path }
+        Ok(Self { data: json_file::load(&path)?, path })
     }
 
     pub fn search_prefix(&self) -> &str {
@@ -167,9 +167,9 @@ impl SessionStore {
         json_file::save(&self.path, session)
     }
 
-    pub fn load(&self) -> Session {
-        let mut session: Session = json_file::load(&self.path);
+    pub fn load(&self) -> io::Result<Session> {
+        let mut session: Session = json_file::load(&self.path)?;
         session.active = session.active.min(session.urls.len().saturating_sub(1));
-        session
+        Ok(session)
     }
 }

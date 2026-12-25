@@ -3,6 +3,7 @@ const RISKY: &[&str] = &[
     "dll", "sys", "bat", "cmd", "ps1", "psm1", "vbs", "vbe", "js", "jse", "wsf", "wsh", "hta", "jar", "reg", "lnk",
     "url", "website", "inf", "chm", "msc", "application", "gadget", "scf", "library-ms", "settingcontent-ms",
     "iso", "img", "vhd", "vhdx", "docm", "xlsm", "pptm", "dotm", "xltm", "xll", "py", "pyw",
+    "appref-ms", "diagcab", "msu", "rdp", "ws", "wsc", "sct", "vb", "xlam", "ppam",
 ];
 
 /// True when opening the file could run code. Only the last extension counts, as in Windows.

@@ -25,6 +25,7 @@ const server = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${req.url.slice(6)}"` });
     return res.end("harmless text");
   }
+  if (req.url === "/204") { res.writeHead(204); return res.end(); }
   if (req.url === "/to-insecure") { res.writeHead(302, { Location: "http://redirected.test/page" }); return res.end(); }
   if (req.url === "/slow-file") {
     res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Length": 1e6, "Content-Disposition": `attachment; filename="slow-${stamp}.bin"` });
@@ -74,8 +75,8 @@ let front = 0; // which window
 const ui = async () => (await uis())[front];
 const state = async () => run(await ui(), "state");
 const send = async (cmd, data = {}) => run(await ui(), `send(${JSON.stringify(cmd)}, ${JSON.stringify(data)})`);
-const click = async selector => run(await ui(), `document.querySelector(${JSON.stringify(selector)}).click()`);
-const clickText = async text => run(await ui(), `[...document.querySelectorAll("button")].find(b => b.textContent === ${JSON.stringify(text)}).click()`);
+const click = async selector => { await sleep(650); return run(await ui(), `document.querySelector(${JSON.stringify(selector)}).click()`); };
+const clickText = async text => { await sleep(650); return run(await ui(), `[...document.querySelectorAll("button")].find(b => b.textContent === ${JSON.stringify(text)}).click()`); };
 const site = async part => (await targets()).find(t => t.url.includes(part) && !t.url.startsWith("https://browser-ui"));
 async function until(what, check, ms = 8000) {
   const end = Date.now() + ms;
@@ -134,6 +135,22 @@ try {
     const t = await until("popup page", () => site("/second?linked"));
     same(await run(t, "window.opener !== null"), true, "opener");
     same((await state()).tabs.length, 3, "tabs");
+  });
+  await test("a pop-up cannot borrow the name of a site that has not loaded", async () => {
+    const from = await site("/popup");
+    await run(from, `window.fake = window.open("http://silent.test/bank"); 0`, { userGesture: true });
+    await until("pop-up tab", async () => (await state()).tabs.length === 4);
+    for (let i = 0; i < 8; i++) {
+      const s = await state();
+      if (s.view === "web" && (s.address.includes("silent.test") || s.security === "secure")) throw new Error(`shows ${s.address} as ${s.security}`);
+      await sleep(100);
+    }
+    await run(from, `fake.document.body.textContent = "Sign in to your bank"; fake.location = "${base}/204"; 0`);
+    await sleep(400);
+    const s = await state();
+    if (s.address.includes("silent.test") || s.security === "secure") throw new Error(`afterwards shows ${s.address} as ${s.security}`);
+    await send("close_tab", { id: s.active });
+    await until("closed", async () => (await state()).tabs.length === 3);
   });
   await test("tabs reorder, close and reopen", async () => {
     let s = await state();
@@ -194,6 +211,27 @@ try {
     }
     await go(base, "Home");
   });
+  await test("a typed name that only works without https offers to continue", async () => {
+    await go(base, "Home");
+    await send("go", { text: "router.test" });
+    await until("warning", async () => { const s = await state(); return s.view === "insecure" && s.host === "router.test"; });
+    same(plainRequests.filter(r => r.startsWith("router")), [], "requests");
+    await clickText("Continue anyway");
+    await until("page", async () => { const s = await state(); return s.view === "web" && s.host === "router.test" && s.security === "insecure"; });
+  });
+  await test("a click meant for something else cannot answer a question", async () => {
+    await send("new_tab");
+    await until("start page", async () => (await state()).view === "start");
+    await go(base + "/second", "Second");
+    run(await site(base + "/second"), `navigator.geolocation.getCurrentPosition(() => {})`, { userGesture: true }).catch(() => {});
+    await until("prompt", async () => (await state()).prompt);
+    await run(await ui(), `$("allow").click(); send("answer", { id: 0, allow: true })`);
+    await sleep(250);
+    same(!!(await state()).prompt, true, "question still open");
+    await click("#deny");
+    await until("answered", async () => !(await state()).prompt);
+    await send("close_tab", { id: (await state()).active });
+  });
   await test("warns when the secure address never answers", async () => {
     await send("go", { text: "http://silent.test/" });
     await until("warning", async () => (await state()).view === "insecure", 14000);
@@ -218,6 +256,19 @@ try {
     same((await state()).downloads.find(x => x.id === d.id).done, false, "finished");
     await send("download_cancel", { id: d.id });
     await until("canceled", async () => (await state()).downloads.find(x => x.id === d.id).status === "Canceled");
+  });
+  await test("a program download from a new tab can still be answered", async () => {
+    await go(base, "Home");
+    const count = (await state()).tabs.length;
+    await run(await site(base + "/"), `window.open("/file/tab-browser-test-${stamp}.exe"); 0`, { userGesture: true });
+    const d = await until("download", async () => (await state()).downloads.find(d => d.name.startsWith("tab-browser")));
+    same((await state()).view, "web", "view that holds the prompt");
+    await send("show_downloads");
+    await clickText("Review");
+    await until("back at the prompt", async () => (await state()).view === "web");
+    await send("download_cancel", { id: d.id });
+    await until("canceled", async () => !(await state()).downloads.find(x => x.id === d.id).active);
+    await until("the empty tab closes once answered", async () => (await state()).tabs.length === count);
   });
   await test("closing a tab lets its download continue; cancel stops it", async () => {
     await send("new_tab");

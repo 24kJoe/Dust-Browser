@@ -41,6 +41,7 @@ pub enum Event {
     PageCrashed(TabId),
     EngineExited,
     FindChanged,
+    CleanerReady(Result<ICoreWebView2Controller>),
     DataCleared(bool),
 }
 
@@ -104,8 +105,8 @@ pub enum Command {
     Menu { x: i32, y: i32 },
     CloseView,
     InsecureBack,
-    InsecureContinue,
-    Answer { allow: bool },
+    InsecureContinue { url: String },
+    Answer { id: usize, allow: bool },
     Find { text: String },
     FindNext,
     FindPrevious,
@@ -119,6 +120,7 @@ pub enum Command {
     ClearData,
     ShowDownloads,
     DownloadCancel { id: usize },
+    DownloadReview { id: usize },
     DownloadOpen { id: usize },
     DownloadShow { id: usize },
     Minimize,

@@ -1,5 +1,5 @@
 use crate::engine::text;
-use crate::events::TabId;
+use crate::events::{TabId, WindowId};
 use browser_core::{Url, address::display_host, download_risk::is_risky};
 use serde_json::{Value, json};
 use std::path::PathBuf;
@@ -8,7 +8,7 @@ use webview2_com::Microsoft::Web::WebView2::Win32::*;
 pub struct Download {
     pub id: usize,
     pub tab: TabId,
-    pub private: bool,
+    pub window: WindowId,
     pub path: PathBuf,
     pub from: String,
     pub operation: ICoreWebView2DownloadOperation,
@@ -19,10 +19,10 @@ pub struct Download {
 }
 
 impl Download {
-    pub fn new(id: usize, tab: TabId, private: bool, path: String, operation: ICoreWebView2DownloadOperation) -> Self {
+    pub fn new(id: usize, tab: TabId, window: WindowId, path: String, operation: ICoreWebView2DownloadOperation) -> Self {
         let from = Url::parse(&text(|v| unsafe { operation.Uri(v) })).map(|u| display_host(&u)).unwrap_or_default();
         let mut download = Self {
-            id, tab, private, path: path.into(), from, operation,
+            id, tab, window, path: path.into(), from, operation,
             state: COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, reason: Default::default(), received: 0, total: -1,
         };
         download.update();
@@ -39,6 +39,11 @@ impl Download {
             let _ = self.operation.InterruptReason(&mut self.reason);
             let _ = self.operation.State(&mut self.state);
         }
+        // "Save as" in the engine's prompt can change where the file goes.
+        let path = text(|v| unsafe { self.operation.ResultFilePath(v) });
+        if !path.is_empty() {
+            self.path = path.into();
+        }
     }
 
     pub fn active(&self) -> bool {
@@ -49,6 +54,11 @@ impl Download {
         self.state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
     }
 
+    /// Held by the engine until its own prompt is answered.
+    pub fn needs_answer(&self) -> bool {
+        self.active() && is_risky(&self.name())
+    }
+
     pub fn name(&self) -> String {
         self.path.file_name().unwrap_or_default().to_string_lossy().into_owned()
     }
@@ -57,8 +67,7 @@ impl Download {
         let status = if self.active() {
             let progress =
                 if self.total > 0 { format!("{} of {}", size(self.received), size(self.total)) } else { size(self.received) };
-            // The engine holds these until its own prompt is answered.
-            if is_risky(&self.name()) { format!("{progress}. Choose what to do in the download prompt.") } else { progress }
+            if self.needs_answer() { format!("{progress}. Choose what to do in the download prompt.") } else { progress }
         } else if self.done() {
             format!("Done, {} from {}", size(self.received), self.from)
         } else {
@@ -71,7 +80,7 @@ impl Download {
                 _ => "Didn't finish. Try downloading it again.".into(),
             }
         };
-        json!({ "id": self.id, "name": self.name(), "status": status, "active": self.active(), "done": self.done(),
+        json!({ "id": self.id, "name": self.name(), "status": status, "active": self.active(), "review": self.needs_answer(), "done": self.done(),
                 "received": self.received, "total": self.total })
     }
 }

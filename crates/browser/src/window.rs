@@ -1,12 +1,16 @@
 //! The native window: a normal Windows frame without a title bar.
 
 use crate::events::*;
+use serde::{Deserialize, Serialize};
 use std::{ffi::c_void, path::Path};
 use windows::Win32::{
     Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM},
     Graphics::{
         Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute},
-        Gdi::{CreateSolidBrush, DeleteObject, FillRect, HDC, InvalidateRect, ScreenToClient, ClientToScreen},
+        Gdi::{
+            ClientToScreen, CreateSolidBrush, DeleteObject, FillRect, GetMonitorInfoW, HDC, HMONITOR, InvalidateRect,
+            MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
+        },
     },
     System::{LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
     UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Shell::ShellExecuteW, WindowsAndMessaging::*},
@@ -34,8 +38,42 @@ pub fn register_classes() -> Result<HINSTANCE> {
     }
 }
 
+/// Where a window was, in screen pixels.
+#[derive(Clone, Copy, Serialize, Deserialize)]
+pub struct Placement {
+    left: i32,
+    top: i32,
+    right: i32,
+    bottom: i32,
+    pub maximized: bool,
+}
+
+pub fn placement(hwnd: HWND) -> Option<Placement> {
+    let mut now = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
+    unsafe { GetWindowPlacement(hwnd, &mut now).ok()? };
+    let r = now.rcNormalPosition;
+    Some(Placement { left: r.left, top: r.top, right: r.right, bottom: r.bottom, maximized: now.showCmd == SW_SHOWMAXIMIZED.0 as u32 })
+}
+
+fn monitor(handle: HMONITOR) -> MONITORINFO {
+    let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+    unsafe {
+        let _ = GetMonitorInfoW(handle, &mut info);
+    }
+    info
+}
+
+/// Fits a window into the part of a screen that the taskbar leaves free.
+fn fit(wanted: RECT, area: RECT) -> RECT {
+    let width = (wanted.right - wanted.left).min(area.right - area.left);
+    let height = (wanted.bottom - wanted.top).min(area.bottom - area.top);
+    let left = wanted.left.clamp(area.left, area.right - width);
+    let top = wanted.top.clamp(area.top, area.bottom - height);
+    RECT { left, top, right: left + width, bottom: top + height }
+}
+
 /// Created hidden; shown once its interface has loaded.
-pub fn create(id: WindowId, dark: bool) -> Result<HWND> {
+pub fn create(id: WindowId, dark: bool, before: Option<Placement>) -> Result<HWND> {
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         let hwnd = CreateWindowExW(
@@ -45,7 +83,19 @@ pub fn create(id: WindowId, dark: bool) -> Result<HWND> {
         let dpi = GetDpiForWindow(hwnd) as i32;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, id as isize);
         set_dark(hwnd, dark);
-        SetWindowPos(hwnd, None, 0, 0, 1280 * dpi / 96, 860 * dpi / 96, SWP_NOMOVE | SWP_NOZORDER | SWP_FRAMECHANGED)?;
+        let mut now = RECT::default();
+        GetWindowRect(hwnd, &mut now)?;
+        let mut wanted = RECT { right: now.left + 1280 * dpi / 96, bottom: now.top + 860 * dpi / 96, ..now };
+        let mut screen = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+        if let Some(p) = before {
+            let saved = RECT { left: p.left, top: p.top, right: p.right, bottom: p.bottom };
+            let found = MonitorFromRect(&saved, MONITOR_DEFAULTTONULL);
+            if !found.is_invalid() && p.right - p.left >= 300 && p.bottom - p.top >= 200 {
+                (wanted, screen) = (saved, found);
+            }
+        }
+        let r = fit(wanted, monitor(screen).rcWork);
+        SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED)?;
         Ok(hwnd)
     }
 }
@@ -83,12 +133,10 @@ fn has_frame(hwnd: HWND) -> bool {
 
 /// Covers the whole screen, and returns what is needed to undo it.
 pub fn enter_fullscreen(hwnd: HWND) -> WINDOWPLACEMENT {
-    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow};
     let mut before = WINDOWPLACEMENT { length: size_of::<WINDOWPLACEMENT>() as u32, ..Default::default() };
     unsafe {
         let _ = GetWindowPlacement(hwnd, &mut before);
-        let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-        let _ = GetMonitorInfoW(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST), &mut info);
+        let info = monitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST));
         let style = GetWindowLongPtrW(hwnd, GWL_STYLE);
         SetWindowLongPtrW(hwnd, GWL_STYLE, style & !(WS_OVERLAPPEDWINDOW.0 as isize));
         let r = info.rcMonitor;
@@ -111,12 +159,16 @@ pub fn in_background() -> bool {
     cfg!(debug_assertions) && std::env::var_os("BROWSER_TEST_BACKGROUND").is_some()
 }
 
-pub fn show(hwnd: HWND) {
+pub fn show(hwnd: HWND, maximized: bool) {
     unsafe {
         if in_background() {
             let _ = SetWindowPos(hwnd, None, -5000, 100, 0, 0, SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
         }
-        let _ = ShowWindow(hwnd, if in_background() { SW_SHOWNOACTIVATE } else { SW_SHOW });
+        let _ = ShowWindow(hwnd, match maximized {
+            _ if in_background() => SW_SHOWNOACTIVATE,
+            true => SW_SHOWMAXIMIZED,
+            false => SW_SHOW,
+        });
     }
 }
 
@@ -223,5 +275,19 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             _ => {}
         }
         DefWindowProcW(hwnd, message, wparam, lparam)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_window_never_reaches_behind_the_taskbar_or_off_the_screen() {
+        let area = RECT { left: 0, top: 0, right: 1920, bottom: 1032 };
+        let tall = RECT { left: 100, top: 50, right: 2020, bottom: 1340 };
+        assert_eq!(fit(tall, area), RECT { left: 0, top: 0, right: 1920, bottom: 1032 });
+        let fine = RECT { left: 10, top: 20, right: 900, bottom: 700 };
+        assert_eq!(fit(fine, area), fine);
     }
 }

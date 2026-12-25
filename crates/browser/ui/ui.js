@@ -79,8 +79,12 @@ addEventListener("pointerup", () => { dragging = null; });
 
 // Questions and find
 
-$("allow").onclick = () => send("answer", { allow: true });
-$("deny").onclick = () => send("answer", { allow: false });
+// A click aimed at the page must not land on a question that has only just appeared.
+const SETTLE_MS = 500;
+let promptId = null, promptSince = 0, viewSince = 0;
+const answer = allow => { if (state.prompt && performance.now() - promptSince > SETTLE_MS) send("answer", { id: state.prompt.id, allow }); };
+$("allow").onclick = () => answer(true);
+$("deny").onclick = () => answer(false);
 $("find").onsubmit = e => { e.preventDefault(); send("find_next"); };
 $("find-text").oninput = e => send("find", { text: e.target.value });
 $("find-text").onkeydown = e => {
@@ -91,6 +95,8 @@ $("find-previous").onclick = () => send("find_previous");
 $("find-done").onclick = () => send("find_close");
 
 function showBars() {
+  const id = state.prompt?.id ?? null;
+  if (id !== promptId) { promptId = id; promptSince = performance.now(); }
   $("prompt").hidden = !state.prompt;
   if (state.prompt) {
     $("prompt-text").textContent = state.prompt.text;
@@ -134,7 +140,7 @@ const views = {
   },
   insecure() {
     const actions = el("div", { className: "actions" }, button("Go back", () => send("insecure_back"), "primary"),
-      button("Continue anyway", () => send("insecure_continue")));
+      button("Continue anyway", () => { if (performance.now() - viewSince > SETTLE_MS) send("insecure_continue", { url: state.address }); }));
     return el("section", { className: "sheet start" }, el("h1", { textContent: "This connection isn't secure" }),
       el("p", { textContent: `${state.host} couldn't be opened over a secure connection. Other people on your network could read or change what you see and type there.` }), actions);
   },
@@ -148,6 +154,7 @@ const views = {
       const text = el("div", { className: "open" }, el("span", { textContent: d.name, title: d.name }), el("small", { textContent: d.status }));
       if (d.active) text.append(el("progress", d.total > 0 ? { max: d.total, value: d.received } : {}));
       const row = el("div", { className: "row" }, text);
+      if (d.review) row.append(button("Review", () => send("download_review", { id: d.id })));
       if (d.active) row.append(button("Cancel", () => send("download_cancel", { id: d.id })));
       if (d.done) row.append(button("Open", () => send("download_open", { id: d.id })), button("Show in folder", () => send("download_show", { id: d.id })));
       return row;
@@ -196,9 +203,10 @@ function showList({ kind, items }) {
 function showView() {
   // Rebuild only when something this view shows has changed, so typing in it is not lost.
   const key = JSON.stringify([state.active, state.view, state.private,
-    { start: state.favorites, insecure: state.host, downloads: state.downloads, settings: state.settings }[state.view]]);
+    { start: state.favorites, insecure: state.address, downloads: state.downloads, settings: state.settings }[state.view]]);
   if (key === shownView) return;
   shownView = key;
+  viewSince = performance.now();
   $("view").replaceChildren(...(views[state.view] ? [views[state.view]()] : []));
 }
 

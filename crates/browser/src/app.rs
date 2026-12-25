@@ -7,10 +7,11 @@ use browser_core::{
     closed_tabs::ClosedTabs,
     download_risk::is_risky,
     https_policy::HttpsPolicy,
+    json_file,
     stores::*,
 };
 use serde_json::json;
-use std::{cell::RefCell, collections::HashSet, path::PathBuf, rc::Rc, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{collections::HashSet, path::PathBuf, time::{Instant, SystemTime, UNIX_EPOCH}};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::{Foundation::{HWND, RECT}, UI::WindowsAndMessaging::*};
 use windows::core::{HSTRING, Result};
@@ -23,6 +24,38 @@ const ENGINES: [(&str, &str); 4] = [
 ];
 const LIST_LIMIT: usize = 300;
 
+/// What the browser remembers between runs.
+pub struct Data {
+    dir: PathBuf,
+    history: HistoryStore,
+    favorites: FavoritesStore,
+    settings: SettingsStore,
+    sessions: SessionStore,
+    session: Session,
+    placement: Option<window::Placement>,
+}
+
+impl Data {
+    pub fn open(dir: &std::path::Path) -> std::io::Result<Self> {
+        let sessions = SessionStore::open(dir);
+        Ok(Self {
+            history: HistoryStore::open(dir)?,
+            favorites: FavoritesStore::open(dir)?,
+            settings: SettingsStore::open(dir)?,
+            session: sessions.load()?,
+            sessions,
+            placement: json_file::load(&dir.join("window.json"))?,
+            dir: dir.to_owned(),
+        })
+    }
+}
+
+/// Where the keyboard should go once the screen is up to date.
+enum Focus {
+    Page,
+    Interface(&'static str),
+}
+
 struct Window {
     id: WindowId,
     hwnd: HWND,
@@ -32,7 +65,9 @@ struct Window {
     chrome_height: i32,
     tabs: Vec<Tab>,
     active: TabId,
-    policy: Rc<RefCell<HttpsPolicy>>,
+    policy: HttpsPolicy,
+    maximize: bool,
+    focus: Option<Focus>,
     /// Hosts whose certificate was bad; they never get a lock.
     bad_hosts: HashSet<String>,
     find: Option<String>,
@@ -56,26 +91,34 @@ impl Window {
         }
     }
 
-    fn focus_ui(&self, field: &str) {
-        if window::in_background() {
-            return;
-        }
-        if let Some((controller, _)) = &self.ui {
-            unsafe {
-                let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-            }
-        }
-        self.send(&json!({ "type": "focus", "id": field }));
+    fn focus_ui(&mut self, field: &'static str) {
+        self.focus = Some(Focus::Interface(field));
     }
 
     fn focus_page(&mut self) {
+        self.focus = Some(Focus::Page);
+    }
+
+    /// Runs after the layout and state are sent: hidden views cannot take the keyboard.
+    fn move_focus(&mut self) {
+        let Some(focus) = self.focus.take() else { return };
         if window::in_background() {
             return;
         }
-        if let Some(controller) = self.tab().filter(|t| t.is_web()).and_then(|t| t.controller.clone()) {
+        let page = self.tab().filter(|t| t.is_web()).and_then(|t| t.controller.clone());
+        let interface = self.ui.as_ref().map(|(controller, _)| controller.clone());
+        let (controller, field) = match (focus, page) {
+            (Focus::Page, Some(page)) => (Some(page), ""),
+            (Focus::Page, None) => (interface, ""),
+            (Focus::Interface(field), _) => (interface, field),
+        };
+        if let Some(controller) = controller {
             unsafe {
                 let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
+        }
+        if !field.is_empty() {
+            self.send(&json!({ "type": "focus", "id": field }));
         }
     }
 }
@@ -93,31 +136,35 @@ pub struct App {
     next_id: usize,
     downloads: Vec<Download>,
     /// Closed tabs kept alive, blank and hidden, until their downloads finish.
-    finishing: Vec<(TabId, ICoreWebView2Controller)>,
+    finishing: Vec<(WindowId, TabId, ICoreWebView2Controller)>,
+    /// A view that exists only while website data is being cleared.
+    cleaner: Option<ICoreWebView2Controller>,
+    data_dir: PathBuf,
+    placement: Option<window::Placement>,
     windows_dark: bool,
-    clear_when_ready: bool,
     started: Instant,
 }
 
 impl App {
-    pub fn new(data_dir: PathBuf) -> webview2_com::Result<Self> {
-        let environment = engine::create_environment(&data_dir)?;
-        let sessions = SessionStore::open(&data_dir);
+    pub fn new(data: Data) -> webview2_com::Result<Self> {
+        let environment = engine::create_environment(&data.dir)?;
         Ok(Self {
             engine_version: engine::text(|v| unsafe { environment.BrowserVersionString(v) }),
             environment,
-            history: HistoryStore::open(&data_dir),
-            favorites: FavoritesStore::open(&data_dir),
-            settings: SettingsStore::open(&data_dir),
-            saved_session: sessions.load(),
-            sessions,
+            history: data.history,
+            favorites: data.favorites,
+            settings: data.settings,
+            saved_session: data.session,
+            sessions: data.sessions,
+            data_dir: data.dir,
+            placement: data.placement,
+            cleaner: None,
             closed: ClosedTabs::default(),
             windows: Vec::new(),
             next_id: 1,
             downloads: Vec::new(),
             finishing: Vec::new(),
             windows_dark: window::windows_is_dark(),
-            clear_when_ready: false,
             started: Instant::now(),
         })
     }
@@ -137,7 +184,8 @@ impl App {
 
     pub fn open_window(&mut self, private: bool) -> Result<()> {
         let id = self.id();
-        let hwnd = window::create(id, self.dark(private))?;
+        let hwnd = window::create(id, self.dark(private), self.placement.filter(|_| !private))?;
+        let policy = HttpsPolicy::default();
         let mut urls = Vec::new();
         let mut selected = 0;
         if !private && self.settings.restore_tabs() {
@@ -145,13 +193,14 @@ impl App {
             urls = self.saved_session.urls.iter().filter_map(|u| Url::parse(u).ok())
                 .filter(|u| matches!(u.scheme(), "http" | "https")).collect();
         }
-        let mut tabs: Vec<Tab> = urls.into_iter().map(|u| Tab::new(self.id(), Some(u))).collect();
+        let mut tabs: Vec<Tab> = urls.into_iter().map(|u| Tab::new(self.id(), Some(u), policy.for_another_tab())).collect();
         if tabs.is_empty() {
-            tabs.push(Tab::new(self.id(), None));
+            tabs.push(Tab::new(self.id(), None, policy.for_another_tab()));
         }
         let active = tabs[selected.min(tabs.len() - 1)].id;
         self.windows.push(Window {
-            id, hwnd, private, ui: None, ready: false, chrome_height: 0, tabs, active, policy: Rc::default(),
+            id, hwnd, private, ui: None, ready: false, chrome_height: 0, tabs, active, policy, focus: None,
+            maximize: !private && self.placement.is_some_and(|p| p.maximized),
             bad_hosts: HashSet::new(), find: None, notice: String::new(), fullscreen: None, last_state: String::new(),
             last_layout: None,
         });
@@ -219,8 +268,8 @@ impl App {
                 if let Some(t) = self.find_tab(tab) {
                     t.loading = true;
                     t.prompts.clear();
-                    let host = |u: &Option<Url>| u.as_ref().and_then(|u| u.host_str().map(str::to_owned));
-                    if t.upgrade.is_some() && host(&t.upgrade) != host(&url) {
+                    let host = |u: Option<&Url>| u.and_then(|u| u.host_str().map(str::to_owned));
+                    if t.upgrade.is_some() && host(t.upgrade.as_ref().map(|u| &u.original)) != host(url.as_ref()) {
                         t.set_upgrade(None);
                     }
                 }
@@ -229,13 +278,13 @@ impl App {
                 if let Some(t) = self.find_tab(tab) {
                     let mut secure = url.clone();
                     if secure.set_scheme("https").is_ok() {
-                        t.navigate(secure);
-                        t.set_upgrade(Some(url));
+                        t.load(&secure);
+                        t.set_upgrade(Some(Upgrade { original: url, guessed: false }));
                     }
                 }
             }
             Event::UpgradeTimeout(tab) => {
-                if let Some(url) = self.find_tab(tab).and_then(|t| t.upgrade.clone()) {
+                if let Some(url) = self.find_tab(tab).and_then(|t| Some(t.upgrade.as_ref()?.original.clone())) {
                     if let Some(core) = self.find_tab(tab).and_then(|t| t.core.clone()) {
                         unsafe {
                             let _ = core.Stop();
@@ -248,8 +297,10 @@ impl App {
             Event::Loaded { tab, error_page } => {
                 if let Some(t) = self.find_tab(tab) {
                     t.sync();
+                    t.error_page = error_page;
                     if !error_page {
                         t.set_upgrade(None);
+                        t.policy.borrow_mut().settle();
                     }
                 }
             }
@@ -265,19 +316,21 @@ impl App {
                 }
             }
             Event::Permission { tab, request } => {
+                let id = self.id();
                 if let Some(t) = self.find_tab(tab) {
                     match t.decisions.get(&(request.origin.origin().ascii_serialization(), request.kind)) {
                         Some(true) => request.allow(),
                         Some(false) => {}
-                        None => t.prompts.push_back(Prompt::Permission(request)),
+                        None => t.prompts.push_back((id, Prompt::Permission(request))),
                     }
                 }
             }
             Event::NewWindow { tab, opener } => {
                 let id = self.id();
                 if let Some(w) = self.window_of(tab) {
-                    let mut new = Tab::new(id, None);
+                    let mut new = Tab::new(id, None, w.policy.for_another_tab());
                     new.view = View::Web;
+                    new.from_page = true;
                     new.opener = Some(opener);
                     let at = w.tabs.iter().position(|t| t.id == tab).map_or(w.tabs.len(), |i| i + 1);
                     w.tabs.insert(at, new);
@@ -286,32 +339,42 @@ impl App {
                 }
             }
             Event::PopupBlocked { tab, url } => {
+                let id = self.id();
                 if let (Some(t), Ok(url)) = (self.find_tab(tab), Url::parse(&url))
                     && matches!(url.scheme(), "http" | "https")
-                    && !t.prompts.iter().any(|p| matches!(p, Prompt::Popup { .. }))
+                    && !t.prompts.iter().any(|(_, p)| matches!(p, Prompt::Popup { .. }))
                 {
                     let from = t.committed.as_ref().map(display_host).unwrap_or_default();
-                    t.prompts.push_back(Prompt::Popup { from, url });
+                    t.prompts.push_back((id, Prompt::Popup { from, url }));
                 }
             }
-            Event::PageClosedItself(tab) => self.close_tab(tab),
+            Event::PageClosedItself(tab) => {
+                // The engine also asks this of a tab that only held a download.
+                if self.downloads.iter().any(|d| d.tab == tab && d.needs_answer()) {
+                    if let Some(t) = self.find_tab(tab) {
+                        t.closes_when_answered = true;
+                    }
+                } else {
+                    self.close_tab(tab);
+                }
+            }
             Event::Download { tab, operation, path } => {
                 let id = self.id();
-                let private = self.window_of(tab).is_some_and(|w| w.private);
+                let window = self.window_of(tab).map_or(0, |w| w.id);
+                let download = Download::new(id, tab, window, path, operation);
                 if let Some(t) = self.find_tab(tab) {
-                    t.set_upgrade(None);
-                    t.loading = false;
-                    if t.committed.is_none() && t.is_web() {
-                        t.pending = None;
+                    t.settle();
+                    // The engine's prompt belongs to the page's view, so that must stay visible for it.
+                    if t.committed.is_none() && t.is_web() && !download.needs_answer() {
                         t.view = View::Downloads;
                     }
                 }
-                self.downloads.insert(0, Download::new(id, tab, private, path, operation));
+                self.downloads.insert(0, download);
             }
             Event::DownloadChanged => {
                 self.downloads.iter_mut().for_each(Download::update);
                 let downloads = &self.downloads;
-                self.finishing.retain(|(tab, controller)| {
+                self.finishing.retain(|(_, tab, controller)| {
                     let busy = downloads.iter().any(|d| d.tab == *tab && d.active());
                     if !busy {
                         unsafe {
@@ -320,6 +383,15 @@ impl App {
                     }
                     busy
                 });
+                let answered: Vec<TabId> = self.windows.iter()
+                    .filter(|w| w.tabs.len() > 1)
+                    .flat_map(|w| &w.tabs)
+                    .filter(|t| t.closes_when_answered && !self.downloads.iter().any(|d| d.tab == t.id && d.needs_answer()))
+                    .map(|t| t.id)
+                    .collect();
+                for tab in answered {
+                    self.close_tab(tab);
+                }
             }
             Event::PageCrashed(tab) => {
                 if let Some(t) = self.find_tab(tab) {
@@ -330,9 +402,24 @@ impl App {
             }
             Event::EngineExited => self.restart(),
             Event::FindChanged => {}
+            Event::CleanerReady(result) => {
+                let started = result.and_then(|controller| {
+                    let core = unsafe { controller.CoreWebView2()? };
+                    self.cleaner = Some(controller);
+                    engine::clear_data(&core)
+                });
+                if started.is_err() {
+                    post(Event::DataCleared(false));
+                }
+            }
             Event::DataCleared(ok) => {
+                if let Some(controller) = self.cleaner.take() {
+                    unsafe {
+                        let _ = controller.Close();
+                    }
+                }
                 let notice = if ok { "Browsing data cleared." } else { "Some browsing data couldn't be cleared. Try again." };
-                self.windows.iter_mut().filter(|w| !w.private).for_each(|w| w.notice = notice.into());
+                self.windows.iter_mut().for_each(|w| w.notice = notice.into());
             }
         }
         self.refresh();
@@ -346,7 +433,14 @@ impl App {
 
     fn ui_ready(&mut self, id: WindowId, result: Result<ICoreWebView2Controller>) {
         let environment = self.environment.clone();
-        let Some(w) = self.window(id) else { return };
+        let Some(w) = self.window(id) else {
+            if let Ok(controller) = result {
+                unsafe {
+                    let _ = controller.Close();
+                }
+            }
+            return;
+        };
         match result.and_then(|c| engine::setup_interface(&environment, &c, id).map(|core| (c, core))) {
             Ok(ui) => w.ui = Some(ui),
             Err(error) => {
@@ -366,14 +460,14 @@ impl App {
             }
             return;
         };
-        let (window, policy, private) = (w.id, w.policy.clone(), w.private);
+        let (window, private) = (w.id, w.private);
         w.last_layout = None;
+        let Some(policy) = w.tabs.iter().find(|t| t.id == id).map(|t| t.policy.clone()) else { return };
         let result = result.and_then(|controller| {
             let core = engine::setup_site(&environment, &controller, window, id, policy)?;
             Ok((controller, core))
         });
         let dark = self.dark(private);
-        let mut clear = None;
         if let Some(t) = self.find_tab(id) {
             t.creating = false;
             match result {
@@ -385,7 +479,6 @@ impl App {
                         let _ = core.Navigate(&HSTRING::from(url.as_str()));
                     }
                     t.controller = Some(controller);
-                    clear = Some(core.clone());
                     t.core = Some(core);
                 },
                 Err(_) => {
@@ -394,20 +487,14 @@ impl App {
                 }
             }
         }
-        if let (true, false, Some(core)) = (self.clear_when_ready, private, clear) {
-            self.clear_when_ready = false;
-            let _ = engine::clear_data(&core);
-        }
         if let Some(w) = self.window(window).filter(|w| w.active == id) {
             w.focus_page();
         }
     }
 
     fn warn_insecure(&mut self, tab: TabId, url: Url, after_error: bool) {
-        if let Some(w) = self.window_of(tab) {
-            w.policy.borrow_mut().upgrade_failed(url.host_str().unwrap_or_default());
-        }
         if let Some(t) = self.find_tab(tab) {
+            t.policy.borrow_mut().upgrade_failed(url.host_str().unwrap_or_default());
             t.set_upgrade(None);
             t.loading = false;
             t.pending = None;
@@ -419,14 +506,10 @@ impl App {
         let Some(t) = self.find_tab(tab) else { return };
         t.sync();
         if ok {
-            t.loading = false;
-            t.set_upgrade(None);
+            t.settle();
             let Some(url) = t.committed.clone() else { return };
             let title = t.title.clone();
             let Some(w) = self.window_of(tab) else { return };
-            if url.scheme() == "https" {
-                w.policy.borrow_mut().clear_upgrade(url.host_str().unwrap_or_default());
-            }
             let private = w.private;
             if !private && matches!(url.scheme(), "http" | "https")
                 && self.history.newest().is_none_or(|p| p.url != url.as_str())
@@ -441,20 +524,25 @@ impl App {
             COREWEBVIEW2_WEB_ERROR_STATUS_OPERATION_CANCELED | COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED => {
                 if t.upgrade.is_none() {
                     t.loading = false;
+                    // Nothing came of it, such as an empty answer, so its address must not stay.
+                    if status == COREWEBVIEW2_WEB_ERROR_STATUS_CONNECTION_ABORTED {
+                        t.pending = None;
+                    }
                 }
             }
             COREWEBVIEW2_WEB_ERROR_STATUS_HOST_NAME_NOT_RESOLVED | COREWEBVIEW2_WEB_ERROR_STATUS_DISCONNECTED => {
-                t.loading = false;
-                let failed = t.upgrade.clone();
-                t.set_upgrade(None);
-                if let (Some(url), Some(w)) = (failed, self.window_of(tab)) {
-                    w.policy.borrow_mut().clear_upgrade(url.host_str().unwrap_or_default());
-                }
+                t.settle();
             }
             _ => {
-                t.loading = false;
-                if let Some(url) = t.upgrade.clone() {
-                    self.warn_insecure(tab, url, true);
+                let certificate = matches!(status, COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_COMMON_NAME_IS_INCORRECT
+                    | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_EXPIRED
+                    | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_REVOKED
+                    | COREWEBVIEW2_WEB_ERROR_STATUS_CERTIFICATE_IS_INVALID
+                    | COREWEBVIEW2_WEB_ERROR_STATUS_CLIENT_CERTIFICATE_CONTAINS_ERRORS);
+                // A bad certificate on a name typed without a scheme keeps the engine's stronger warning.
+                match t.upgrade.take() {
+                    Some(u) if !(u.guessed && certificate) => self.warn_insecure(tab, u.original, true),
+                    _ => t.settle(),
                 }
             }
         }
@@ -501,17 +589,30 @@ impl App {
     fn new_tab(&mut self, window: WindowId, url: Option<Url>) {
         let id = self.id();
         if let Some(w) = self.window(window) {
-            w.tabs.push(Tab::new(id, url));
+            w.tabs.push(Tab::new(id, url, w.policy.for_another_tab()));
             self.select(window, id);
         }
     }
 
     fn close_tab(&mut self, id: TabId) {
         let Some(w) = self.window_of(id) else { return };
-        let window = w.id;
+        let (window, hwnd) = (w.id, w.hwnd);
         if w.tabs.len() == 1 {
             return self.close_window(window);
         }
+        // Its prompt would be gone with the tab, so the download could never finish.
+        if self.downloads.iter().any(|d| d.tab == id && d.needs_answer()) {
+            if !window::confirm(hwnd, "A download in this tab is waiting for your answer. Close the tab and cancel the download?") {
+                return;
+            }
+            for download in self.downloads.iter().filter(|d| d.tab == id && d.needs_answer()) {
+                unsafe {
+                    let _ = download.operation.Cancel();
+                }
+            }
+            self.downloads.iter_mut().for_each(Download::update);
+        }
+        let Some(w) = self.window(window) else { return };
         let private = w.private;
         let Some(at) = w.tabs.iter().position(|t| t.id == id) else { return };
         let mut tab = w.tabs.remove(at);
@@ -528,7 +629,7 @@ impl App {
                     if let Some(core) = &tab.core {
                         let _ = core.Navigate(windows::core::w!("about:blank"));
                     }
-                    self.finishing.push((id, controller));
+                    self.finishing.push((window, id, controller));
                 } else {
                     let _ = controller.Close();
                 }
@@ -542,7 +643,7 @@ impl App {
     fn close_window(&mut self, id: WindowId) {
         let Some(w) = self.windows.iter().find(|w| w.id == id) else { return };
         let (hwnd, private) = (w.hwnd, w.private);
-        let busy = |d: &Download| d.active() && d.private == private;
+        let busy = |d: &Download| d.active() && d.window == id;
         if self.downloads.iter().any(busy)
             && !window::confirm(hwnd, "A download hasn't finished. Close the window and stop the download?")
         {
@@ -553,9 +654,11 @@ impl App {
                 let _ = download.operation.Cancel();
             }
         }
-        // Files stay; the private list of them does not.
-        if private {
-            self.downloads.retain(|d| !d.private);
+        // Files stay; the window's list of them does not.
+        self.downloads.retain(|d| d.window != id);
+        if !private && !window::in_background() && let Some(now) = window::placement(hwnd) {
+            self.placement = Some(now);
+            let _ = json_file::save(&self.data_dir.join("window.json"), &self.placement);
         }
         let Some(at) = self.windows.iter().position(|w| w.id == id) else { return };
         let mut w = self.windows.remove(at);
@@ -569,11 +672,12 @@ impl App {
             if let Some((controller, _)) = w.ui.take() {
                 let _ = controller.Close();
             }
-            if !private {
-                for (_, controller) in self.finishing.drain(..) {
+            self.finishing.retain(|(window, _, controller)| {
+                if *window == id {
                     let _ = controller.Close();
                 }
-            }
+                *window != id
+            });
             let _ = DestroyWindow(hwnd);
         }
     }
@@ -603,21 +707,18 @@ impl App {
             if let Some(t) = w.tab() {
                 t.view = view;
             }
-            if let Some((controller, _)) = &w.ui {
-                unsafe {
-                    let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
-                }
-            }
+            w.focus_ui("");
         }
     }
 
     /// Leaves one of our own pages for the website underneath, or the start page.
     fn close_view(&mut self, window: WindowId) {
+        let waiting: Vec<TabId> = self.downloads.iter().filter(|d| d.needs_answer()).map(|d| d.tab).collect();
         let Some(w) = self.window(window) else { return };
         w.notice.clear();
         let id = w.active;
         if let Some(t) = w.tab() {
-            t.view = if t.committed.is_some() || t.pending.is_some() { View::Web } else { View::Start };
+            t.view = if t.committed.is_some() || t.pending.is_some() || waiting.contains(&t.id) { View::Web } else { View::Start };
         }
         self.select(window, id);
     }
@@ -662,10 +763,7 @@ impl App {
             Shortcut::Find => {
                 if w.tab().is_some_and(|t| t.is_web() && t.core.is_some()) {
                     w.find.get_or_insert_default();
-                    self.refresh();
-                    if let Some(w) = self.window(id) {
-                        w.focus_ui("find-text");
-                    }
+                    w.focus_ui("find-text");
                 }
             }
             Shortcut::FindNext => self.command(id, Command::FindNext),
@@ -743,15 +841,18 @@ impl App {
                 w.ready = true;
                 w.last_state.clear();
                 w.last_layout = None;
-                let active = w.active;
+                let (active, maximize) = (w.active, w.maximize);
                 self.refresh();
-                window::show(hwnd);
+                window::show(hwnd, maximize);
                 self.select(id, active);
             }
             Command::ChromeHeight { height } => w.chrome_height = height.clamp(0, 1000),
             Command::Go { text } => {
-                let url = address::resolve(&text, self.settings.search_prefix());
+                let (url, fallback) = address::resolve_typed(&text, self.settings.search_prefix());
                 self.navigate(id, url);
+                if let Some(t) = self.window(id).and_then(Window::tab) {
+                    t.set_upgrade(fallback.map(|original| Upgrade { original, guessed: true }));
+                }
             }
             Command::Open { url } => {
                 if let Some(url) = Url::parse(&url).ok().filter(|u| matches!(u.scheme(), "http" | "https")) {
@@ -773,8 +874,7 @@ impl App {
             }
             Command::Stop => {
                 if let Some(t) = w.tab() {
-                    t.set_upgrade(None);
-                    t.loading = false;
+                    t.settle();
                 }
                 self.page(id, |_, core| unsafe {
                     let _ = core.Stop();
@@ -813,16 +913,19 @@ impl App {
                     self.close_view(id);
                 }
             }
-            Command::InsecureContinue => {
-                if let Some(View::Insecure { url, .. }) = w.tab().map(|t| &t.view) {
+            Command::InsecureContinue { url: shown } => {
+                if let Some(View::Insecure { url, .. }) = w.tab().map(|t| &t.view)
+                    && url.as_str() == shown
+                {
                     let url = url.clone();
-                    w.policy.borrow_mut().allow_insecure(url.host_str().unwrap_or_default());
+                    w.policy.allow_insecure(url.host_str().unwrap_or_default());
                     self.navigate(id, url);
                 }
             }
-            Command::Answer { allow } => {
-                let Some(t) = w.tab() else { return };
-                match t.prompts.pop_front() {
+            Command::Answer { id: prompt, allow } => {
+                // Only the question that was on screen can be answered.
+                let Some(t) = w.tab().filter(|t| t.prompts.front().is_some_and(|(id, _)| *id == prompt)) else { return };
+                match t.prompts.pop_front().map(|(_, p)| p) {
                     Some(Prompt::Permission(request)) => {
                         t.decisions.insert((request.origin.origin().ascii_serialization(), request.kind), allow);
                         if allow {
@@ -916,6 +1019,19 @@ impl App {
                     }
                 }
             }
+            Command::DownloadReview { id: download } => {
+                let Some(tab) = self.downloads.iter().find(|d| d.id == download && d.needs_answer()).map(|d| d.tab) else { return };
+                if let Some(t) = self.find_tab(tab) {
+                    t.view = View::Web;
+                    self.select(id, tab);
+                    // The prompt can only open on a view that is showing.
+                    self.refresh();
+                    self.page(id, |_, core| unsafe {
+                        use windows::core::Interface;
+                        let _ = core.cast::<ICoreWebView2_9>().and_then(|c| c.OpenDefaultDownloadDialog());
+                    });
+                }
+            }
             Command::DownloadOpen { id: download } => {
                 let Some(d) = self.downloads.iter().find(|d| d.id == download && d.done()) else { return };
                 let name = d.name();
@@ -948,7 +1064,7 @@ impl App {
     fn clear_data(&mut self) {
         let saved = self.history.clear();
         self.closed = ClosedTabs::default();
-        self.downloads.retain(|d| d.active() || d.private);
+        self.downloads.retain(Download::active);
         self.check(saved);
         let normal = self.windows.iter().filter(|w| !w.private);
         if let Some(core) = normal.flat_map(|w| &w.tabs).find_map(|t| t.core.clone()) {
@@ -957,15 +1073,11 @@ impl App {
             }
             return;
         }
-        // No website is open yet, so start the engine for one tab just to clear its data.
-        let environment = self.environment.clone();
-        if let Some(w) = self.windows.iter_mut().find(|w| !w.private) {
-            let hwnd = w.hwnd;
-            if let Some(t) = w.tab().filter(|t| !t.creating) {
-                let id = t.id;
-                t.creating = engine::create_view(&environment, hwnd, Profile::Normal, move |r| post(Event::TabReady(id, r))).is_ok();
-            }
-            self.clear_when_ready = true;
+        // No normal page is open, so make a hidden view just to clear the data.
+        if let Some(w) = self.windows.first()
+            && engine::create_view(&self.environment, w.hwnd, Profile::Normal, |r| post(Event::CleanerReady(r))).is_err()
+        {
+            post(Event::DataCleared(false));
         }
     }
 
@@ -996,6 +1108,7 @@ impl App {
             let dark = self.dark(self.windows[i].private);
             self.layout(i, dark);
             self.send_state(i, dark);
+            self.windows[i].move_focus();
         }
         self.save_session();
         if self.windows.is_empty() {
@@ -1053,13 +1166,16 @@ impl App {
         let w = &self.windows[i];
         let Some(t) = w.tabs.iter().find(|t| t.id == w.active) else { return };
         let url = t.url();
+        let loaded = t.committed.is_some() && !t.error_page;
         let security = match url {
             None => "none",
-            Some(u) if u.scheme() == "https" && !u.host_str().is_some_and(|h| w.bad_hosts.contains(h)) => "secure",
+            Some(u) if u.host_str().is_some_and(|h| w.bad_hosts.contains(h)) => "insecure",
+            // The lock is only for a secure page that has really loaded.
+            Some(u) if u.scheme() == "https" => if loaded { "secure" } else { "none" },
             Some(u) if is_local(u) => "local",
             Some(_) => "insecure",
         };
-        let prompt = t.prompts.front().filter(|_| t.is_web()).map(|p| match p {
+        let prompt = t.prompts.front().filter(|_| t.is_web()).map(|(id, p)| match p {
             Prompt::Permission(request) => {
                 let wish = match request.kind {
                     "Camera" => "use your camera",
@@ -1069,10 +1185,10 @@ impl App {
                     "MultipleDownloads" => "download several files",
                     _ => "see what you have copied",
                 };
-                json!({ "text": format!("{} wants to {wish}.", display_host(&request.origin)), "allow": "Allow", "deny": "Don't allow" })
+                json!({ "text": format!("{} wants to {wish}.", display_host(&request.origin)), "id": id, "allow": "Allow", "deny": "Don't allow" })
             }
             Prompt::Popup { from, url } => json!({
-                "text": format!("{from} tried to open a new window from {}.", display_host(url)), "allow": "Open", "deny": "Ignore" }),
+                "text": format!("{from} tried to open a new window from {}.", display_host(url)), "id": id, "allow": "Open", "deny": "Ignore" }),
         });
         let find = w.find.as_ref().map(|text| {
             let (mut count, mut index) = (0, 0);
@@ -1084,17 +1200,18 @@ impl App {
             }
             json!({ "text": text, "count": count.max(0), "index": index.max(0) })
         });
+        let blank = if t.is_web() && t.from_page { "about:blank" } else { "" };
         let engine = ENGINES.iter().find(|(_, p)| *p == self.settings.search_prefix()).map(|(n, _)| *n);
         let state = json!({
             "type": "state", "private": w.private, "dark": dark, "maximized": window::is_maximized(w.hwnd),
             "fullscreen": w.fullscreen.is_some(), "active": w.active, "view": t.view_name(),
             "tabs": w.tabs.iter().map(|t| json!({ "id": t.id, "title": t.label(), "loading": t.loading })).collect::<Vec<_>>(),
-            "address": url.map(Url::as_str).unwrap_or_default(),
-            "host": url.map(display_host).unwrap_or_default(),
+            "address": url.map_or(blank, Url::as_str),
+            "host": url.map_or(blank.to_owned(), display_host),
             "security": security, "loading": t.loading, "can_back": t.can_back() || !matches!(t.view, View::Web | View::Start),
             "can_forward": t.can_forward(), "prompt": prompt, "find": find, "notice": w.notice,
             "favorites": self.favorites.search(""),
-            "downloads": self.downloads.iter().filter(|d| d.private == w.private).map(Download::describe).collect::<Vec<_>>(),
+            "downloads": self.downloads.iter().filter(|d| d.window == w.id).map(Download::describe).collect::<Vec<_>>(),
             "settings": { "engines": ENGINES.map(|(n, _)| n), "engine": engine, "theme": self.settings.theme(),
                 "restore": self.settings.restore_tabs(), "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
         });

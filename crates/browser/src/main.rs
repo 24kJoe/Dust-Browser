@@ -8,7 +8,7 @@ mod shortcuts;
 mod tab;
 mod window;
 
-use app::App;
+use app::{App, Data};
 use events::*;
 use std::{cell::RefCell, hash::{DefaultHasher, Hash, Hasher}, path::PathBuf, thread::sleep, time::Duration};
 use windows::Win32::{
@@ -66,7 +66,9 @@ fn run() -> std::result::Result<(), String> {
         wake_existing(&name, private);
         return Ok(());
     };
-    start(&name, data_dir, private).map_err(|e| {
+    let data = Data::open(&data_dir)
+        .map_err(|e| format!("Your saved browser data couldn't be read, so the browser stopped to keep it safe. Try again in a moment.\n\nDetails: {e}"))?;
+    start(&name, data, private).map_err(|e| {
         format!("The browser couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.\n\nDetails: {e}")
     })
 }
@@ -97,12 +99,12 @@ fn wake_existing(name: &HSTRING, private: bool) {
     }
 }
 
-fn start(name: &HSTRING, data_dir: PathBuf, private: bool) -> webview2_com::Result<()> {
+fn start(name: &HSTRING, data: Data, private: bool) -> webview2_com::Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let instance = window::register_classes()?;
         set_dispatcher(create_dispatcher(instance, name)?);
-        let mut app = App::new(data_dir)?;
+        let mut app = App::new(data)?;
         app.open_window(private)?;
         APP.set(Some(app));
         drain();
