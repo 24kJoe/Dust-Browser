@@ -88,3 +88,14 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 - Looked at and left out: AI, VPN, sidebars, vertical tabs and split view, to stay simple.
 - Alt on its own (`SC_KEYMENU`) is ignored by our windows. It would open an invisible menu in which pages freeze until the next key. Only `node tests/drive.mjs --keys` can catch this: windows that are not in front never do it.
 - 0.6.1: a tab carried over another window's row opens a gap there and shows its place, and the carried window turns see-through. Within 20 px of the row counts. Esc cancels.
+
+## 0.7: made your own (2026-12-25)
+
+Asked for: everything reachable without shortcuts, full control over colors, a better downloads page, extensions, profiles, passwords and autofill, tab groups, bookmarks bar, history panel, media controls.
+
+- **Look** (`look.rs`, look.json): one color makes a whole palette, or each part has its own, separately for light and dark. Text colors are always corrected until readable. Private windows keep their own colors, so they stay recognizable.
+- **Side panels** (history, bookmarks, media, customize) are part of the interface view, which fills the window behind the website while one is open.
+- **Tab groups** belong to a window and come back with its tabs. **Downloads** are remembered (200 at most), never those of private windows.
+- **Extensions** are unpacked into the profile and only added after showing what they can do. Their own pages open only in tabs Dust opened for them. At start the engine's list is compared with Dust's own.
+- **Profiles** are separate data folders, each run by its own Dust process. There is no online account, since that needs a server.
+- Limits of the engine: saved passwords can be switched off and deleted, but not listed; Chrome's store cannot install.

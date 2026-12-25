@@ -190,7 +190,7 @@ function makeMedia(id) {
 // Customize
 
 let lookTimer = 0;
-/** Changes the look. While a colour is being dragged, only the newest one is sent. */
+/** Changes the look. While a color is being dragged, only the newest one is sent. */
 function setLook(change) {
   const look = structuredClone(state.look);
   change(look);
@@ -223,7 +223,7 @@ function customize() {
     syncs.push(() => { b.ariaPressed = String((state.look.style.color ?? "") === color); });
     return b;
   });
-  const anyColor = follow(el("input", { type: "color", ariaLabel: "Any colour", oninput: e => setLook(l => { l.style.color = e.target.value; }) }), n => { n.value = state.look.style.color ?? state.colors.accent; });
+  const anyColor = follow(el("input", { type: "color", ariaLabel: "Any color", oninput: e => setLook(l => { l.style.color = e.target.value; }) }), n => { n.value = state.look.style.color ?? state.colors.accent; });
 
   const which = heading("");
   syncs.push(() => { which.textContent = `Every part, ${state.dark ? "dark" : "light"} look`; });
@@ -292,12 +292,12 @@ function customize() {
 
   syncPanel = () => syncs.forEach(sync => sync());
   return [
-    ...(state.private ? [el("p", { textContent: "Private windows keep their own colours. Your choices show in normal windows." })] : []),
+    ...(state.private ? [el("p", { textContent: "Private windows keep their own colors. Your choices show in normal windows." })] : []),
     el("div", { className: "preview", ariaHidden: "true" }, el("div", { className: "p-strip" }, el("i"), el("i")), el("div", { className: "p-bar" }, el("i"), el("b")), el("div", { className: "p-page" }, "Aa", el("small", { textContent: "How it looks" }))),
-    segments("Light or dark", [["Light", "Light"], ["Dark", "Dark"], ["System", "Like Windows"]], () => state.settings.theme, theme => send("set_theme", { theme })),
-    heading("Colour"), el("div", { className: "swatches" }, ...swatches), setting("Any colour you like", anyColor),
+    segments("Light or dark", [["Light", "Light"], ["Dark", "Dark"], ["System", "Device"]], () => state.settings.theme, theme => send("set_theme", { theme })),
+    heading("Color"), el("div", { className: "swatches" }, ...swatches), setting("Any color you like", anyColor),
     button("Surprise me", () => setLook(l => { const [r, g, b] = crypto.getRandomValues(new Uint8Array(3)); l.style = { ...l.style, color: `#${[r, g, b].map(v => v.toString(16).padStart(2, "0")).join("")}`, light: {}, dark: {} }; }), "soft wide"),
-    which, ...parts, el("p", { textContent: "Where your text colour would be hard to read, Dust uses a clearer one." }),
+    which, ...parts, el("p", { textContent: "Where your text color would be hard to read, Dust uses a clearer one." }),
     heading("Shape and letters"), range("Round corners", 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting("Letters", font),
     segments("Space", [["compact", "Compact"], ["normal", "Normal"], ["roomy", "Roomy"]], () => state.look.density, d => setLook(l => { l.density = d; })),
     heading("My themes"), saved, name, save, button("Back to Dust's own look", () => setLook(l => { l.style = structuredClone(PLAIN); }), "soft wide"),
@@ -404,7 +404,7 @@ views.extensions = () => {
 // Profiles
 
 const dots = (now, choose) => {
-  const all = COLORS.map(c => { const b = button("", () => { all.forEach(x => { x.ariaPressed = String(x === b); }); choose(c); }); b.dataset.color = c; b.title = b.ariaLabel = `Colour ${c}`; b.ariaPressed = String(c === now); return b; });
+  const all = COLORS.map(c => { const b = button("", () => { all.forEach(x => { x.ariaPressed = String(x === b); }); choose(c); }); b.dataset.color = c; b.title = b.ariaLabel = `Color ${c}`; b.ariaPressed = String(c === now); return b; });
   return el("div", { className: "dots" }, ...all);
 };
 views.profiles = () => {

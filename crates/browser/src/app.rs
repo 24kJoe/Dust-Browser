@@ -479,13 +479,17 @@ impl App {
             }
             Event::Ui(id, command) => self.command(id, command),
             Event::TabReady(id, result) => self.tab_ready(id, result),
-            Event::Started { tab, url } => {
+            Event::Started { tab, id, url } => {
                 if let Some(t) = self.find_tab(tab) {
                     t.loading = true;
                     t.prompts.clear();
                     let host = |u: Option<&Url>| u.and_then(|u| u.host_str().map(str::to_owned));
-                    if t.upgrade.is_some() && host(t.upgrade.as_ref().map(|u| &u.original)) != host(url.as_ref()) {
-                        t.set_upgrade(None);
+                    if let Some(u) = &mut t.upgrade {
+                        if host(Some(&u.original)) == host(url.as_ref()) {
+                            u.started = Some(id);
+                        } else if u.started.is_some() {
+                            t.set_upgrade(None);
+                        }
                     }
                 }
             }
@@ -494,7 +498,7 @@ impl App {
                     let mut secure = url.clone();
                     if secure.set_scheme("https").is_ok() {
                         t.load(&secure);
-                        t.set_upgrade(Some(Upgrade { original: url, guessed: false }));
+                        t.set_upgrade(Some(Upgrade { original: url, guessed: false, started: None }));
                     }
                 }
             }
@@ -509,7 +513,7 @@ impl App {
                 }
             }
             Event::Insecure { tab, url } => self.warn_insecure(tab, url, false),
-            Event::Loaded { tab, error_page } => {
+            Event::Loaded { tab, id, error_page } => {
                 if let Some(t) = self.find_tab(tab) {
                     t.sync();
                     t.error_page = error_page;
@@ -525,7 +529,7 @@ impl App {
                     if let Some(core) = &t.core {
                         let _ = engine::check_connection(core);
                     }
-                    if !error_page {
+                    if !error_page && !t.is_old_news(id) {
                         t.set_upgrade(None);
                         t.policy.borrow_mut().settle();
                     }
@@ -550,7 +554,7 @@ impl App {
                 }
                 self.send_icon(tab);
             }
-            Event::Finished { tab, ok, status } => self.finished(tab, ok, status),
+            Event::Finished { tab, id, ok, status } => self.finished(tab, id, ok, status),
             Event::Changed(tab) => {
                 if let Some(t) = self.find_tab(tab) {
                     t.sync();
@@ -787,11 +791,17 @@ impl App {
         }
     }
 
-    fn finished(&mut self, tab: TabId, ok: bool, status: COREWEBVIEW2_WEB_ERROR_STATUS) {
+    fn finished(&mut self, tab: TabId, id: u64, ok: bool, status: COREWEBVIEW2_WEB_ERROR_STATUS) {
         let Some(t) = self.find_tab(tab) else { return };
         t.sync();
-        if ok {
+        if t.is_old_news(id) {
+            if !ok {
+                return;
+            }
+        } else if ok {
             t.settle();
+        }
+        if ok {
             if let Some(core) = &t.core {
                 let _ = engine::read_article(core, tab, false);
             }
@@ -1722,7 +1732,7 @@ impl App {
                 }
                 self.navigate(id, url);
                 if let Some(t) = self.window(id).and_then(Window::tab) {
-                    t.set_upgrade(fallback.map(|original| Upgrade { original, guessed: true }));
+                    t.set_upgrade(fallback.map(|original| Upgrade { original, guessed: true, started: None }));
                 }
             }
             Command::Open { url } => {

@@ -53,7 +53,7 @@ const base = `http://127.0.0.1:${port}`;
 const wantedPart = Number(process.argv.find(a => a.startsWith("--part="))?.slice(7) ?? 0);
 let debugPort, child;
 async function launch(...more) {
-  debugPort = 9400 + Math.floor(Math.random() * 500);
+  debugPort = 9400 + 100 * (wantedPart || 0) + Math.floor(Math.random() * 100); // parts run at the same time
   child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP *.test 127.0.0.1:${port}"` } });
   const mine = child;
@@ -389,6 +389,13 @@ if (withKeys) {
     }
     await go(base, "Home");
   });
+  await test("a name typed while the last page is still finishing gets the same warning", async () => {
+    for (let wait = 0; wait < 100; wait += 6) {
+      await go(base, "Home");
+      await run(await ui(), `send("go", { text: "${base}/second" }); setTimeout(() => send("go", { text: "hurry.test" }), ${wait})`);
+      await until(`warning after ${wait} ms`, async () => { const s = await state(); return s.view === "insecure" && s.host === "hurry.test"; }, 3000);
+    }
+  });
   await test("a typed name that only works without https offers to continue", async () => {
     await go(base, "Home");
     await send("go", { text: "router.test" });
@@ -496,6 +503,7 @@ if (withKeys) {
     await until("private state", () => run(fresh, "state?.private"));
     await run(fresh, `send("go", { text: "${base}/second?private" })`);
     const p = await until("private page", () => site("/second?private"));
+    await until("loaded", () => run(p, `location.href.includes("private") && document.readyState === "complete"`));
     same(await run(p, "document.cookie"), "", "cookies seen in private");
     await run(p, `document.cookie = "secret=1; max-age=9999"`);
     await run(fresh, `send("close")`);
@@ -931,6 +939,7 @@ if (withKeys) {
   });
   await test("the Customize panel sets every part, and a theme can be saved and used again", async () => {
     await send("set_theme", { theme: "Light" });
+    await until("light controls", async () => (await css("html", "colorScheme")) === "light");
     await panel("customize");
     await run(await ui(), `(i => { i.value = "#204060"; i.dispatchEvent(new Event("input", { bubbles: true })); i.dispatchEvent(new Event("change", { bubbles: true })); })(document.querySelector('[data-part="strip"]'))`);
     await until("tab row", async () => (await css("#strip", "backgroundColor")) === "rgb(32, 64, 96)");
@@ -1138,6 +1147,7 @@ if (withKeys) {
     await seen("shown", `document.querySelector(".backdrop")?.naturalWidth === 16`);
     await send("set_background", { picture: "https://evil.test/x.png" }); await sleep(300);
     await seen("not replaced", `document.querySelector(".backdrop")?.src.startsWith("data:")`);
+    await click(".customize"); await until("customize", async () => (await state()).panel === "customize"); await send("panel", { name: null });
     await setLook("look.clock = false"); await seen("no clock", `!document.querySelector(".clock")`);
     await setLook("look.clock = true; look.picture = false"); await seen("no picture", `!document.querySelector(".backdrop") && !!document.querySelector(".clock")`);
   });

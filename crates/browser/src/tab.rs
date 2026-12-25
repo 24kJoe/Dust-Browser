@@ -27,6 +27,8 @@ pub struct Upgrade {
     pub original: Url,
     /// The address was typed without a scheme, so https was our guess.
     pub guessed: bool,
+    /// The engine's number for this attempt, once it has begun. The page before it may still finish after that.
+    pub started: Option<u64>,
 }
 
 pub enum Prompt {
@@ -137,6 +139,11 @@ impl Tab {
             self.heard |= self.playing;
             self.muted = flag(|v| unsafe { sound.IsMuted(v) });
         }
+    }
+
+    /// Whether news from the engine is still about the page before this attempt.
+    pub fn is_old_news(&self, id: u64) -> bool {
+        self.upgrade.as_ref().is_some_and(|u| u.started != Some(id))
     }
 
     pub fn set_upgrade(&mut self, upgrade: Option<Upgrade>) {

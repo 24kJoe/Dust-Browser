@@ -317,9 +317,10 @@ pub fn setup_site(
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
+                let id = get(|v| args.NavigationId(v));
                 let url = Url::parse(&text(|v| args.Uri(v))).ok();
                 let Some(url) = url else {
-                    post(Event::Started { tab, url: None });
+                    post(Event::Started { tab, id, url: None });
                     return Ok(());
                 };
                 let allowed = url.scheme() == "chrome-extension" && EXTENSION_TABS.with_borrow(|t| t.get(&tab).is_some_and(|id| url.host_str() == Some(id)));
@@ -327,12 +328,12 @@ pub fn setup_site(
                     return args.SetCancel(true);
                 }
                 if allowed {
-                    post(Event::Started { tab, url: Some(url) });
+                    post(Event::Started { tab, id, url: Some(url) });
                     return Ok(());
                 }
                 let fresh = flag(|v| args.IsUserInitiated(v)) && !flag(|v| args.IsRedirected(v));
                 match policy.borrow_mut().decide(&url, fresh) {
-                    HttpsAction::Allow => post(Event::Started { tab, url: Some(url) }),
+                    HttpsAction::Allow => post(Event::Started { tab, id, url: Some(url) }),
                     HttpsAction::Upgrade => {
                         args.SetCancel(true)?;
                         post(Event::Upgrade { tab, url });
@@ -349,14 +350,15 @@ pub fn setup_site(
         core.add_NavigationCompleted(
             &NavigationCompletedEventHandler::create(Box::new(move |_, args| {
                 let Some(args) = args else { return Ok(()) };
-                post(Event::Finished { tab, ok: flag(|v| args.IsSuccess(v)), status: get(|v| args.WebErrorStatus(v)) });
+                post(Event::Finished { tab, id: get(|v| args.NavigationId(v)), ok: flag(|v| args.IsSuccess(v)), status: get(|v| args.WebErrorStatus(v)) });
                 Ok(())
             })),
             &mut 0,
         )?;
         core.add_ContentLoading(
             &ContentLoadingEventHandler::create(Box::new(move |_, args| {
-                post(Event::Loaded { tab, error_page: args.is_some_and(|a| flag(|v| a.IsErrorPage(v))) });
+                let Some(args) = args else { return Ok(()) };
+                post(Event::Loaded { tab, id: get(|v| args.NavigationId(v)), error_page: flag(|v| args.IsErrorPage(v)) });
                 Ok(())
             })),
             &mut 0,

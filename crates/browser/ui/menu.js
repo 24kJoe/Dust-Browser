@@ -9,7 +9,7 @@ const glyphs = {
   add: "\uE710", window: "\uE78B", private: "\uE727", focus: "\uE7B3", search: "\uE721", favorite: "\uE734", favorite_on: "\uE735", favorites: "\uE728",
   history: "\uE81C", downloads: "\uE896", reader: "\uE736", find: "\uE773", print: "\uE749", save: "\uE74E", settings: "\uE713", keyboard: "\uE765",
   fullscreen: "\uE740", zoom: "\uE71E", reload: "\uE72C", duplicate: "\uE7C4", pin: "\uE718", unpin: "\uE77A", mute: "\uE74F", unmute: "\uE767",
-  code: "\uE943", media: "\uEC4F", extension: "\uEA86", paint: "\uE790", person: "\uE77B", key: "\uE8D7", group: "\uE8EC", ungroup: "\uE711", fold: "\uE70E", unfold: "\uE70D", remove: "\uE74D",
+  code: "\uE943", media: "\uEC4F", extension: "\uEA86", paint: "\uE790", person: "\uE77B", key: "\uE8D7", group: "\uE8EC", ungroup: "\uE8A7", fold: "\uE70E", unfold: "\uE70D", remove: "\uE74D",
   close: "\uE711", undo: "\uE7A7", tab: "\uE737", globe: "\uE774",
   back: "\uE72B", forward: "\uE72A", saveAs: "\uE74E", copy: "\uE8C8", cut: "\uE8C6", paste: "\uE77F", pasteAndMatchStyle: "\uE77F", redo: "\uE7A6",
   selectAll: "\uE8B3", openLinkInNewWindow: "\uE8A7", copyLinkLocation: "\uE71B", saveLinkAs: "\uE74E", saveImageAs: "\uE74E", copyImage: "\uE8B9",
@@ -55,7 +55,7 @@ const shows = {
     box.oninput = edit;
     box.onkeydown = e => { if (e.key === "Enter") send("close"); };
     const dots = palette.map(c => {
-      const dot = el("button", { title: c, ariaLabel: `Colour ${c}`, onclick: () => { color = c; dots.forEach(d => { d.ariaPressed = String(d === dot); }); edit(); } });
+      const dot = el("button", { title: c, ariaLabel: `Color ${c}`, onclick: () => { color = c; dots.forEach(d => { d.ariaPressed = String(d === dot); }); edit(); } });
       dot.dataset.color = c;
       dot.ariaPressed = String(c === color);
       return dot;

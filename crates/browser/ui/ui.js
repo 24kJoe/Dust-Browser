@@ -428,7 +428,9 @@ const views = {
       air.append(el("img", { className: "backdrop", alt: "", src: ownPicture ?? "data:," }), shade);
       if (!ownPicture) send("background");
     } else if (look.motes) air.append(el("canvas", { id: "motes" }));
-    return [air, home];
+    const customize = button("", () => openPanel("customize"), "customize");
+    customize.append(el("span", { className: "icon", ariaHidden: "true", textContent: "\uE70F" }), "Customize");
+    return [air, home, customize];
   },
   insecure() {
     const actions = el("div", { className: "actions" }, button("Go back", () => send("insecure_back"), "primary"),
@@ -456,7 +458,7 @@ const views = {
       card("Appearance",
         ...[["System", "Match Windows"], ["Light", "Light"], ["Dark", "Dark"]].map(([theme, label]) =>
           choice("radio", "theme", label, theme === s.theme, () => send("set_theme", { theme }))),
-        el("div", { className: "actions" }, button("Colours, toolbar and homepage", () => openPanel("customize")))),
+        el("div", { className: "actions" }, button("Colors, toolbar and homepage", () => openPanel("customize")))),
       card("Passwords and autofill",
         choice("checkbox", "passwords", "Offer to save passwords, and fill them in", s.passwords, e => send("set_passwords", { on: e.target.checked })),
         choice("checkbox", "autofill", "Remember names, addresses and other form entries", s.autofill, e => send("set_autofill", { on: e.target.checked })),
@@ -610,7 +612,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio);
   if (data.type === "focus") { const box = $(data.id); box.focus(); box.select(); return; }
   state = data;
-  paint({ ...state, ...state.look.style });
+  paint({ ...state.look.style, ...state });
   document.documentElement.dataset.density = state.look.density;
   document.documentElement.classList.toggle("address-left", state.look.address_left);
   $("chrome").hidden = state.fullscreen;
