@@ -93,6 +93,14 @@ impl Profiles {
         id
     }
 
+    /// Puts a profile at another place in the row.
+    pub fn place(&mut self, id: &str, to: usize) {
+        if let Some(from) = self.list.iter().position(|p| p.id == id) {
+            let moved = self.list.remove(from);
+            self.list.insert(to.min(self.list.len()), moved);
+        }
+    }
+
     pub fn edit(&mut self, id: &str, name: &str, wanted: &str) {
         if let Some(p) = self.list.iter_mut().find(|p| p.id == id) {
             let name = short(name, 40);

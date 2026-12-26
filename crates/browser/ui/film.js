@@ -26,12 +26,48 @@
   const answer = getOwnPropertyDescriptor(XMLHttpRequest.prototype, "response");
   if (answer?.get) defineProperty(XMLHttpRequest.prototype, "response", { ...answer, get: new Proxy(answer.get, { apply: (f, self, args) => { const got = apply(f, self, args); return self.responseType === "json" ? clean(got) : got; } }) });
 
+  // YouTube holds back the first piece of a film for as long as the advertisements would have taken, when those were given out with it and then left out.
+  // So a film is asked for as one without any from the start. When a page arrives with some already in it, the player asks once more.
+  let plain = true, again = null, wanted = null;
+  wrap2(JSON, "stringify", o => { if (plain && o && typeof o === "object" && o.playbackContext?.contentPlaybackContext) { wanted = o.videoId; o.playbackContext.contentPlaybackContext.isInlinePlaybackNoAd = true; } });
+  function wrap2(on, name, before) { const now = on[name]; if (typeof now === "function") on[name] = new Proxy(now, { apply: (f, self, args) => { try { before(args[0]); } catch {} return apply(f, self, args); } }); }
+  const anew = first => {
+    const id = first?.videoDetails?.videoId, from = Number(first?.playerConfig?.playbackStartConfig?.startSeconds) || 0;
+    if (again === id || typeof id !== "string" || first.playabilityStatus?.status !== "OK" || first.videoDetails.isLive || top !== window || location.pathname !== "/watch" || new URLSearchParams(location.search).get("v") !== id) return;
+    again = id;
+    let tries = 0, told = false;
+    const load = () => {
+      const player = document.getElementById("movie_player"), here = new URLSearchParams(location.search).get("v") === id;
+      if (!here || ++tries > 600) return;
+      if (typeof player?.loadVideoById !== "function") return void setTimeout(load, 15);
+      // A page behind others does not start playing by itself.
+      if (document.hidden) return void document.addEventListener("visibilitychange", load, { once: true });
+      if (player.getCurrentTime?.() > from + .5) return;
+      wanted = null;
+      player.loadVideoById(id, from);
+      // A player that is only half there takes the call and does nothing.
+      setTimeout(() => { if (wanted !== id) load(); }, 300);
+      if (told) return;
+      told = true;
+      setTimeout(() => {
+        const list = document.querySelector("yt-playlist-manager"), data = list?.getPlaylistData?.();
+        if (data && /[?&]list=/.test(location.search) && !player.getPlaylistId?.()) { list.setPlaylistData?.(data); list.setPlayerPlaybackControlData?.({ playlistPanelRenderer: data }); }
+        // It was fine before, so this way of asking is no longer welcome.
+        const status = player.getPlayerResponse?.()?.playabilityStatus?.status;
+        if (status && status !== "OK" && new URLSearchParams(location.search).get("v") === id) { plain = false; player.loadVideoById(id, from); }
+      }, 2500);
+    };
+    load();
+  };
+  const advertises = o => !!(o && typeof o === "object" && (o.adPlacements || o.adSlots || o.playerAds));
+
   // What the page already has in it when it arrives.
   for (const root of new Set(own.map(p => p[0]))) {
     const paths = own.filter(p => p[0] === root).map(p => p.slice(1));
     const tidy = v => { try { for (const path of paths) prune(v, path); } catch {} return v; };
-    let value = tidy(window[root]);
-    try { defineProperty(window, root, { configurable: true, enumerable: true, get: () => value, set: v => { value = tidy(v); } }); } catch {}
+    const first = v => { const had = root === "ytInitialPlayerResponse" && advertises(v); tidy(v); if (had) try { anew(v); } catch {} return v; };
+    let value = first(window[root]);
+    try { defineProperty(window, root, { configurable: true, enumerable: true, get: () => value, set: v => { value = first(v); } }); } catch {}
   }
 
   let hushed = null;

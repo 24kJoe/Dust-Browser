@@ -69,7 +69,7 @@ dependencies = [
 
 [[package]]
 name = "browser"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "base64",
  "browser-core",
@@ -532,7 +532,7 @@ dependencies = [
 
 [[package]]
 name = "setup"
-version = "0.9.0"
+version = "0.10.0"
 dependencies = [
  "browser-core",
  "loader",

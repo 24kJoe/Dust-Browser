@@ -1,5 +1,5 @@
 // Drives the real browser through its debugging port, against a server on this computer.
-// Usage: node tests/drive.mjs [--keys] [--part=1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16] (the parts do not need each other and can run at the same time)
+// Usage: node tests/drive.mjs [--keys] [--part=1|2|3|4|5|6|7|8|9|10|11|12|13|14|15|16|17|18] (the parts do not need each other and can run at the same time)
 import { spawn, execFileSync } from "node:child_process";
 import { createServer } from "node:http";
 import net from "node:net";
@@ -30,6 +30,7 @@ const pages = {
   "/busy": `<title>Busy</title><script>window.n = 0; setInterval(() => n++, 50)</script>`,
   "/player": `<title>Player</title><audio id="a" loop src="/tone.wav"></audio><script>navigator.mediaSession.metadata = new MediaMetadata({ title: "A <b>song</b>", artist: "The band" })</script>`,
   "/login": `<title>Login</title><form action="/second"><input id="user" name="user" autocomplete="username"><input id="pass" type="password" name="pass" autocomplete="current-password"><button id="go">Go</button></form>`,
+  "/join": `<title>Join</title><form action="/second"><input id="mail" type="email"><input id="one" type="password" autocomplete="new-password"><input id="two" type="password" autocomplete="new-password"></form>`,
   "/many": `<title>Many</title><p>words to find</p><a href="/second">a link</a><br><img src="/dot.png" width="60" height="60"><br><input id="box" value="text">`,
   "/news": `<title>News</title><p>text</p><div class="advert">buy</div><div id="ad_box">buy</div><script>loadedAd = false</script><img src="http://ads.test/pic.png"><script src="http://ads.test/ad.js"></script>`,
   "/film": `<title>Film</title><body style="margin:0"><video id="play" style="display:block;width:400px;height:200px;background:#222"></video><button id="button">Open</button> <a id="link" href="http://other.test/linked" target="_blank">other</a><script>w = null, next = "", then = ""; const pop = () => { w = window.open(next); if (then) setTimeout(() => { w.location = then; then = ""; }, 200); }; play.onclick = pop; button.onclick = pop;</script>`,
@@ -37,6 +38,7 @@ const pages = {
   "/inner": `<title>Inner</title>inner<script src="http://ads.test/in-frame.js"></script><script src="/fine.js"></script>`,
   "/robot": `<title>Robot</title><p>Press the Windows key + R, then Ctrl + V and Enter</p><button style="position:fixed;left:20px;top:60px;width:120px;height:40px">I am human</button>`,
   "/tube": `<title>Tube</title><script>var ytInitialPlayerResponse = { adSlots: [1], newAds: [1], videoDetails: { title: "film" } }; got = JSON.parse('{"playerResponse":{"adPlacements":[1],"keep":1},"newAds":[1],"entries":[{"command":{"reelWatchEndpoint":{"adClientParams":{"isAd":true}}}},{"n":1}]}')</script><div class="ad-showing" id="player"><video id="film" src="/ad.wav" muted></video></div>`,
+  "/says": `<title>Says</title><button id="a">x</button>`,
   "/popup": `<title>Popup</title><script>window.open("/second")</script>`,
 };
 // Twenty seconds of a very quiet tone.
@@ -59,8 +61,18 @@ function makeCrx(files, { spoil = false } = {}) {
   return { id, file: Buffer.concat([Buffer.from("Cr24"), size(3), size(header.length), header, archive]) };
 }
 // Lists against advertisements, and what was asked for although they name it.
-const lists = { "/list/easylist/easylist.txt": "||ads.test^\n||pop.test^$popup\n##.advert\n###ad_box\nwww.youtube.com##+js(json-prune, newAds)\nwww.youtube.com##+js(set, ytInitialPlayerResponse.newAds, undefined)", "/list/StevenBlack/hosts/master/alternates/gambling-only/hosts": "0.0.0.0 lucky.test" };
-const adRequests = [];
+const seenHosts = [];
+// Releases of Dust as GitHub lists them, signed with a key made for this run.
+let releases = [], releaseFiles = {}, releaseAsks = 0;
+const maker = generateKeyPairSync("ec", { namedCurve: "P-256" }), makerKey = (j => Buffer.concat([Buffer.from(j.x, "base64url"), Buffer.from(j.y, "base64url")]).toString("base64"))(maker.publicKey.export({ format: "jwk" }));
+function publish(version, notes, { key = maker.privateKey, says = version, spoil = false, program = Buffer.from(`installer of ${version}`) } = {}) {
+  const about = Buffer.from(JSON.stringify({ version: says, notes, files: [{ arch: "x64", name: "DustSetup-x64.exe", size: program.length, sha256: createHash("sha256").update(program).digest("hex") }] }));
+  const files = { "dust-update.json": about, "dust-update.sig": sign("sha256", about, { key, dsaEncoding: "ieee-p1363" }).toString("base64"), "DustSetup-x64.exe": spoil ? Buffer.from(program).fill(120, 0, 3) : program };
+  for (const [name, file] of Object.entries(files)) releaseFiles[`${version}/${name}`] = file;
+  releases.unshift({ tag_name: `v${version}`, draft: false, assets: Object.keys(files).map(name => ({ name, browser_download_url: `https://github.example/release/${version}/${name}` })) });
+}
+const lists = { "/list/easylist/easyprivacy.txt": "||follow.test^", "/list/easylist/easylist.txt": "||ads.test^\n||pop.test^$popup\n##.advert\n###ad_box\nwww.youtube.com##+js(json-prune, newAds)\nwww.youtube.com##+js(set, ytInitialPlayerResponse.newAds, undefined)", "/list/StevenBlack/hosts/master/alternates/gambling-only/hosts": "0.0.0.0 lucky.test" };
+const adRequests = [], leakRequests = [];
 // The search engine's ideas for what is being typed. Some words are answered late.
 const guessed = [];
 const server = createServer((req, res) => {
@@ -83,12 +95,20 @@ const server = createServer((req, res) => {
     res.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Disposition": `attachment; filename="${req.url.slice(6)}"` });
     return res.end("harmless text");
   }
+  if (req.url.startsWith("/range/")) { leakRequests.push({ url: req.url, padding: req.headers["add-padding"] }); return res.end("0018A45C4D1DEF81644B54AB7F969B88D65:10\r\n1E4C9B93F3F0682250B6CF8331B7EE68FD8:99\r\n2DC183F740EE76F27B78EB39C8AD972A757:0"); }
+  seenHosts.push(req.headers.host ?? "");
+  if (req.url.startsWith("/repos/")) { releaseAsks++; res.writeHead(200, { "Content-Type": "application/json" }); return res.end(JSON.stringify(releases)); }
+  if (req.url.startsWith("/release/")) { const file = releaseFiles[decodeURIComponent(req.url.slice(9))]; res.writeHead(file ? 200 : 404); return res.end(file); }
   if (req.url.startsWith("/list/")) { res.writeHead(lists[req.url] ? 200 : 404); return res.end(lists[req.url]); }
   if (req.headers.host.startsWith("ads.")) adRequests.push(req.url);
   if (req.url === "/dot.png") { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YSNCEmIY1TCqYfhqAACQMxgQN89sbgAAAABJRU5ErkJggg==", "base64")); }
   if (req.url === "/tone.wav") { res.writeHead(200, { "Content-Type": "audio/wav", "Accept-Ranges": "none" }); return res.end(tone); }
   if (req.url === "/fine.js") { res.writeHead(200, { "Content-Type": "text/javascript" }); return res.end("window.fine = 1"); }
   if (req.url === "/ad.wav") { const from = Number(/bytes=(\d+)/.exec(req.headers.range ?? "")?.[1] ?? 0); res.writeHead(206, { "Content-Type": "audio/wav", "Accept-Ranges": "bytes", "Content-Range": `bytes ${from}-${tone.length - 1}/${tone.length}`, "Content-Length": tone.length - from }); return res.end(tone.subarray(from)); }
+  if (req.url === "/broken") return req.socket.destroy();
+  if (req.url === "/empty-500") { res.writeHead(500); return res.end(); }
+  if (req.url === "/own-404") { res.writeHead(404, { "Content-Type": "text/html" }); return res.end("<title>Own 404</title>the site's own words"); }
+  if (req.url === "/member") { const who = req.headers.authorization; res.writeHead(who ? 200 : 401, { "Content-Type": "text/html", "WWW-Authenticate": 'Basic realm="x"' }); return res.end(`<title>${who ? "Member" : "Nobody"}</title>${who ?? ""}`); }
   if (req.url === "/204") { res.writeHead(204); return res.end(); }
   if (req.url === "/to-insecure") { res.writeHead(302, { Location: "http://redirected.test/page" }); return res.end(); }
   if (req.url === "/slow-file") {
@@ -107,7 +127,7 @@ const wantedPart = Number(process.argv.find(a => a.startsWith("--part="))?.slice
 let debugPort, child;
 async function launch(...more) {
   debugPort = 9400 + 100 * (wantedPart || 0) + Math.floor(Math.random() * 50); // parts run at the same time
-  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_STORE: base, BROWSER_TEST_MOUSE: path.join(dir, "mouse"), BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), BROWSER_TEST_ARGUMENTS:
+  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_STORE: base, BROWSER_TEST_UPDATE_KEY: makerKey, BROWSER_TEST_HOME: path.join(dir, "home"), BROWSER_TEST_MOUSE: path.join(dir, "mouse"), BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), BROWSER_TEST_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP www.google.com:443 127.0.0.1:${port},MAP *.test 127.0.0.1:${port}"` } });
   const mine = child;
   mine.stderr.on("data", d => console.log(`      browser: ${d}`));
@@ -622,6 +642,7 @@ if (withKeys) {
   });
   await test("the homepage shows the time, favorites and frequent sites", async () => {
     await go(base + "/second", "Second"); await go(base + "/icon", "Icon"); // a site is frequent from the second visit
+    await send("set_frequent", { on: true }); await run(await ui(), `setLook(l => { l.clock = l.home_bookmarks = true; })`);
     await send("shortcut", { name: "favorite" });
     await until("star", async () => (await state()).favorite);
     await send("shortcut", { name: "home" });
@@ -1207,6 +1228,9 @@ if (withKeys) {
     await stop(); await launch(); await go(base, "Home"); await until("still runs after a restart", async () => (await runs()) === "here");
     await send("extension_on", { id: e.id, on: false }); await until("off", async () => (await runs()) === null);
     await send("extension_on", { id: e.id, on: true }); await until("on", async () => (await runs()) === "here");
+    await send("extension_sites", { id: e.id, sites: ["other.test"] }); await until("not here any more", async () => (await runs()) === null); same((await state()).extensions[0].sites, ["other.test"], "its sites"); await send("show_view", { name: "extensions" }); await until("the chosen site", async () => run(await ui(), `document.querySelector(".works-on .rule")?.textContent.includes("other.test")`)); await shot("extension-sites"); await send("close_view");
+    await send("extension_on", { id: e.id, on: false }); await send("extension_sites", { id: e.id, sites: [] }); await sleep(400); same(await runs(), null, "switched off stays off"); await send("extension_on", { id: e.id, on: true }); await until("everywhere again", async () => (await runs()) === "here");
+    await send("pin_button", { name: `ext:${e.id}`, on: true }); await send("pin_button", { name: "extensions", on: true }); await until("one group", async () => run(await ui(), `[...document.querySelectorAll("#buttons .together")].map(b => b.dataset.button.slice(0, 4)).join() === "ext:,exte"`)); await shot("extension-group"); await send("pin_button", { name: `ext:${e.id}`, on: false });
     await send("extension_open", { id: e.id, page: "options" });
     await until("its options", async () => { const s = await state(); return s.tabs.find(t => t.id === s.active).title === "Options"; });
     await run(await site(base + "/").then(t => t), `location.href = "chrome-extension://${e.id}/o.html"; 0`).catch(() => {});
@@ -1374,7 +1398,7 @@ if (withKeys) {
     await popupOpen("From the store"); await run(await popup(), `document.querySelector(".extension .pin").click()`); await has(own, true); await popupKey("Escape", 27); await popupGone();
     const place = async name => run(await ui(), `(r => [r.left + r.width / 2, r.top + r.height / 2])(document.querySelector('[data-button="${name}"]').getBoundingClientRect())`);
     const mouse = async (type, [x, y], buttons) => cdp(await ui(), "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons, clickCount: 1 });
-    const before = await names(), from = await place(before[2]), to = await place(before[0]), known = (await state()).panel;
+    const before = await run(await ui(), `[...$("buttons").children].filter(b => b.offsetWidth).map(b => b.dataset.button)`), from = await place(before[2]), to = await place(before[0]), known = (await state()).panel;
     await mouse("mouseMoved", from, 0); await mouse("mousePressed", from, 1); for (const part of [0.3, 0.7, 1.1]) await mouse("mouseMoved", [from[0] + (to[0] - from[0]) * part, from[1]], 1);
     await mouse("mouseReleased", [to[0] + (to[0] - from[0]) * 0.1, from[1]], 0);
     await until("carried to the front", async () => { const now = (await state()).look.buttons; return now[0] === before[2] && now[1] === before[0]; }); same((await state()).panel, known, "a carried button is not pressed");
@@ -1439,7 +1463,7 @@ if (withKeys) {
   });
   await test("the arrow keys go into a list and out of it", async () => {
     await send("menu", { x: 700, y: 60 }); await popupOpen("New tab"); await popupKey("m", 77); await popupKey("m", 77); await popupKey("ArrowRight", 39);
-    const at = async () => run(await popup(), "document.activeElement.querySelector('span:not(.icon)').textContent"); same(await at(), "Focus on this tab", "in the list");
+    const at = async () => run(await popup(), "document.activeElement.querySelector('span:not(.icon)').textContent"); same(await at(), "Screen time", "in the list");
     await popupKey("ArrowDown", 40); await popupKey("End", 35); same(await run(await popup(), "!!document.activeElement.closest('.fly')"), true, "stays in it");
     await popupKey("Home", 36); await popupKey("Escape", 27); same(await at(), "More", "back"); await popupKey("Escape", 27); await popupGone();
   });
@@ -1583,6 +1607,19 @@ if (withKeys) {
     await focusOn({ hush: true, minutes: 0 }); await click("#leave-focus"); await until("left", async () => !(await state()).focus); same((await state()).tabs.map(t => t.muted), [false, false], "muted afterwards");
     same([(await state()).settings.focus_hush, (await state()).settings.focus_minutes], [true, 0], "remembered"); await send("tab_action", { id: (await state()).active, action: "close_others" });
   });
+  await test("lists, ticks, switches and choices are the same parts everywhere, and work with the keys", async () => {
+    const key = async (t, key, code) => { for (const type of ["keyDown", "keyUp"]) await cdp(t, "Input.dispatchKeyEvent", { type, key, code: key === " " ? "Space" : key, windowsVirtualKeyCode: code, ...(type === "keyDown" && key === " " ? { text: " " } : {}) }); }, odd = `[...document.querySelectorAll("select, input[type=checkbox]:not(.switch), .switch, .flip, .segments")].filter(n => n.matches("select") ? getComputedStyle(n).appearance !== "base-select" || n.offsetHeight !== 34 : n.matches(".segments") ? n.offsetHeight !== 34 : n.matches(".switch, .flip") ? n.offsetWidth !== 38 : getComputedStyle(n).appearance !== "none").map(n => n.outerHTML.slice(0, 80))`;
+    await settingsAt("look"); for (const name of await run(await ui(), "Object.keys(sections)")) { await run(await ui(), `openSection(${JSON.stringify(name)})`); await sleep(120); same(await run(await ui(), odd), [], name); }
+    await run(await ui(), `openSection("tabs"); $("sleep-after").focus()`); const t = await ui(), open = async () => run(t, `$("sleep-after").matches(":open")`), was = await run(t, `$("sleep-after").value`);
+    await key(t, " ", 32); await until("open", open); await key(t, "Escape", 27); await until("closed", async () => !await open()); same(await run(t, `$("sleep-after").value`), was, "Escape changes nothing");
+    await key(t, " ", 32); await until("open again", open); await sleep(250); await key(t, "ArrowDown", 40); await key(t, "Enter", 13); await until("the next one", async () => { const v = String((await state()).settings.sleep_after); return v !== was && v === await run(t, `$("sleep-after").value`); }); await run(t, `choose("sleep_after", ${was})`);
+    await send("shortcut", { name: "focus_mode" }); await popupOpen("Focus on this tab"); const p = await popup(); same(await run(p, odd), [], "focus card"); await run(p, `document.querySelector("select").focus()`); await key(p, " ", 32); await until("list in the card", async () => run(p, `!!document.querySelector("select:open")`));
+    await key(p, "Escape", 27); await until("only the list closes", async () => run(p, `!document.querySelector("select:open")`)); await sleep(250); same(await run(p, `!!document.querySelector(".focuscard")`), true, "the card stays"); await popupKey("Escape", 27); await popupGone();
+  });
+  await test("no two lines of the settings cover each other", async () => {
+    await send("shortcut", { name: "settings" }); await until("settings", async () => run(await ui(), `!!$("options")`)); await sleep(200);
+    const tops = await run(await ui(), `[...document.querySelectorAll(".settings nav button")].map(b => { const r = b.getBoundingClientRect(); return [r.top, r.bottom]; })`); same([tops.length > 8, tops.every(([top], i) => !i || top >= tops[i - 1][1] - 1)], [true, true], "lines");
+  });
   await test("settings are found by other names, and stay where they are when changed", async () => {
     await settingsAt("look"); const titles = async () => run(await ui(), `[...document.querySelectorAll("#options .option .words > span")].map(n => n.textContent)`);
     const find = async t => { await type("#settings-find", t); return titles(); };
@@ -1610,6 +1647,8 @@ if (withKeys) {
 }
 part = 10;
 if (!withKeys && (!wantedPart || wantedPart === 10)) {
+  const settingsAt = async name => { await send("shortcut", { name: "settings" }); await until("settings", async () => run(await ui(), `!!$("options")`)); await run(await ui(), `openSection("${name}")`); };
+  const seen = async (what, expression) => until(what, async () => run(await ui(), expression));
   if (wantedPart !== 10) { await stop(); await launch(); }
   const press = async (t, selector) => { const [x, y] = await run(t, `(r => [r.left + r.width / 2, r.top + r.height / 2])(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`); for (const type of ["mousePressed", "mouseReleased"]) await cdp(t, "Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 }); await sleep(300); };
   const count = async () => (await state()).tabs.length;
@@ -1625,6 +1664,18 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
     await siteMenu("stopped on this page"); await inMenu(`document.querySelector('[aria-label="Block ads on this site"]').click()`); await popupOpen("Off for this site"); await popupKey("Escape", 27); await popupGone();
     await send("reload"); await until("loaded", () => adRequests.length > 0); await until("shown", async () => run(await site("/news"), `getComputedStyle(document.querySelector(".advert")).display === "block"`));
     same((await state()).settings.ads_on, ["127.0.0.1"], "kept"); await send("ads_off", { host: "127.0.0.1" }); await until("on again", async () => !(await state()).settings.ads_on.length);
+  });
+  await test("trackers, own rules and the level decide what loads, and everything is counted", async () => {
+    const tried = async (host, path = "/second") => { await go(base + "/film", "Film"); return run(await site("/film"), `fetch("http://${host}${path}", { mode: "no-cors" }).then(r => r.type === "opaque" && "loaded", () => "stopped").then(a => new Promise(done => { const i = new Image(); i.onerror = () => done("x"); done(a); }))`); };
+    const asked = async host => { const n = seenHosts.length; await tried(host); await sleep(200); return seenHosts.slice(n).some(h => h.startsWith(host)); };
+    same([await asked("follow.test"), await asked("mine.test")], [false, true], "at first"); await send("choose", { choice: { ads_level: 0 } }); same(await asked("follow.test"), true, "ads only"); await send("choose", { choice: { ads_level: 1 } });
+    await send("set_filters", { text: "! mine\n||mine.test^\n@@||follow.test^\nx##+js(a)" }); await sleep(200); same([await asked("follow.test"), await asked("mine.test")], [true, false], "own rules");
+    await settingsAt("shield"); await until("understood", async () => run(await ui(), `$("own-said").textContent === "Rules in use: 2 \u00b7 Dust can't use line 4." && [...$("stopped").querySelectorAll("b")].slice(0, 2).every(b => Number(b.textContent) > 0)`)); await shot("shield");
+    await stop(); await launch(); await until("lists", async () => (await state()).settings.shield_at); same(await asked("mine.test"), false, "after a restart"); await send("set_filters", { text: "" });
+  });
+  await test("a page between a link and its place is passed, and one that leads to an advertiser is not opened", async () => {
+    await go(base + "/film", "Film"); const leave = async to => run(await site("/film"), `location.href = "http://between.test/out?to=${encodeURIComponent(to)}"`).catch(() => {});
+    await leave("http://pop.test/x"); await sleep(700); same((await state()).address, base + "/film", "advertiser"); await leave(base + "/second"); await until("there", async () => (await state()).address === base + "/second"); same(seenHosts.some(h => h.startsWith("between.test")), false, "never asked");
   });
   await test("a click on a player opens no advertiser, and no window nobody asked for", async () => {
     await go(base + "/film", "Film"); const t = await site("/film"), n = await count();
@@ -1646,7 +1697,7 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
   });
   await test("Dust itself offers to save a password, and fills it in when its account is chosen", async () => {
     await go(base + "/login", "Login"); let t = await site("/login"); await press(t, "#user"); await letters(t, "ann"); await press(t, "#pass"); await letters(t, "s3cret!"); await press(t, "#go");
-    await until("asked", async () => (await state()).prompt?.text.includes("ann")); same((await state()).prompt.always, "Never here", "choices"); await sleep(600); await click("#allow"); await until("saved", () => fs.existsSync(path.join(dir, "passwords.json")));
+    await until("asked", async () => (await state()).prompt?.text.includes("ann")); same((await state()).prompt.always, "Never here", "choices"); await sleep(600); same(await run(await ui(), `document.querySelector("#dialog .box").value + $("dialog").innerText.includes("s3cret")`), "annfalse", "Dust's own card"); await shot("password-offer"); await run(await ui(), `document.querySelector("#dialog .primary").click()`); await until("saved", () => fs.existsSync(path.join(dir, "passwords.json")));
     const file = fs.readFileSync(path.join(dir, "passwords.json"), "utf8"); same([file.includes("ann"), file.includes("s3cret")], [true, false], "the file");
     await go(base + "/login", "Login"); t = await site("/login"); same(await run(t, `document.querySelector("#pass").value`), "", "nothing before a choice");
     await press(t, "#user"); await popupOpen("ann"); await inMenu(`document.querySelector(".account").dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`); await until("filled", async () => run(t, `document.querySelector("#user").value === "ann" && document.querySelector("#pass").value === "s3cret!"`)); await popupGone();
@@ -1654,10 +1705,34 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
   });
   await test("saved passwords are listed, shown, deleted and brought in from a file", async () => {
     const csv = path.join(dir, "mine.csv"); fs.writeFileSync(csv, "name,url,username,password\nx,https://shop.test/in,bob,pw2\n"); process.env.BROWSER_TEST_PICK = csv; await stop(); await launch();
-    await send("shortcut", { name: "settings" }); await until("settings", async () => (await state()).view === "settings"); await run(await ui(), `openSection("passwords")`);
+    await send("show_view", { name: "passwords" }); await until("page", async () => (await state()).view === "passwords");
     const rows = async () => run(await ui(), `[...document.querySelectorAll(".login")].map(n => n.innerText.replace(/\\s+/g, " "))`); await until("listed", async () => (await rows()).length === 1);
     await send("passwords_import"); await until("brought in", async () => (await rows()).length === 2); await run(await ui(), `document.querySelector('.login [title="Show"]').click()`); await until("shown", async () => (await rows()).some(r => r.includes("s3cret!") || r.includes("pw2")));
     const id = await run(await ui(), `Number(document.querySelector(".login").dataset.id)`); send("password_remove", { id }); await popupOpen("Delete the saved password"); await sleep(500); await pick("Delete"); await until("deleted", async () => (await rows()).length === 1); delete process.env.BROWSER_TEST_PICK;
+  });
+  await test("an account is added, changed and found by the page of passwords, with a password that Dust makes", async () => {
+    await send("show_view", { name: "passwords" }); await seen("page", `!!$("vault-find")`); await clickText("Add"); await seen("form", `!!document.querySelector(".login-edit")`); await clickText("Make a strong one"); await until("made", async () => run(await ui(), `$("vault-secret").value.length === 18`));
+    await run(await ui(), `{ const b = document.querySelectorAll(".login-edit .boxes .box"); b[0].value = "https://bank.test/in"; b[1].value = "nora"; document.querySelector(".login-edit").requestSubmit(); }`);
+    const rows = async () => run(await ui(), `[...document.querySelectorAll(".login")].map(n => n.innerText.replace(/\\s+/g, " "))`); await until("added", async () => (await rows()).some(r => r.includes("bank.test") && r.includes("nora"))); await shot("vault-list");
+    const id = await run(await ui(), `logins.find(l => l.user === "nora").id`); await send("password_put", { id, site: "", user: "nora2", secret: null }); await until("changed", async () => (await rows()).some(r => r.includes("nora2")));
+    await run(await ui(), `$("vault-find").value = "nora"; $("vault-find").dispatchEvent(new Event("input"))`); same((await rows()).length, 1, "found"); await run(await ui(), `$("vault-find").value = ""; $("vault-find").dispatchEvent(new Event("input"))`);
+    await send("password_put", { id: null, site: "http://open.test", user: "x", secret: "y" }); await until("refused", async () => (await state()).notice.includes("https")); await send("password_put", { id: null, site: "bank.test", user: "nora2", secret: "y" }); await until("no second one", async () => (await state()).notice.includes("already"));
+  });
+  await test("weak, reused and leaked passwords are found, and only the start of a fingerprint is sent", async () => {
+    for (const [site, user, secret] of [["one.test", "a", "password"], ["two.test", "b", "Zq8!vM2#xT6$kP"], ["three.test", "c", "Zq8!vM2#xT6$kP"]]) await send("password_put", { id: null, site, user, secret });
+    await run(await ui(), `openVault("checkup")`); await send("passwords_check"); await until("found", async () => run(await ui(), `checkup && checkup.reused.length === 1 && checkup.weak.includes(logins.find(l => l.user === "a").id)`));
+    leakRequests.length = 0; await run(await ui(), `$("leaks-go").click()`); await until("leaked", async () => run(await ui(), `Array.isArray(leaks) && leaks.length === 1 && leaks[0] === logins.find(l => l.user === "a").id`)); await shot("vault-checkup");
+    same([leakRequests.every(r => /^\/range\/[0-9A-F]{5}$/.test(r.url) && r.padding === "true"), leakRequests.some(r => r.url === "/range/5BAA6")], [true, true], "asked");
+  });
+  await test("passwords go to a locked file and come back only with its password", async () => {
+    const file = path.join(dir, "mine.dustkeys"); process.env.BROWSER_TEST_PICK = file; await stop(); await launch(); await send("show_view", { name: "passwords" }); await seen("listed", `logins.length > 2`); const before = await run(await ui(), "logins.length");
+    await send("passwords_export", { secret: "short" }); await until("too short", async () => (await state()).notice.includes("8 characters")); await send("passwords_export", { secret: "long enough" }); await until("written", () => fs.existsSync(file)); const text = fs.readFileSync(file, "utf8"); same([text.includes("bank.test"), text.includes("nora"), text.includes("Zq8")], [false, false, false], "readable");
+    send("forget_passwords"); await popupOpen("saved passwords"); await sleep(500); await pick("Delete passwords"); await until("empty", async () => run(await ui(), "logins.length === 0"));
+    await send("passwords_import"); await seen("asks for it", `!!$("vault-key")`); await shot("vault-locked"); await send("passwords_unlock", { secret: "wrong" }); await until("refused", async () => (await state()).notice.includes("doesn't open")); await send("passwords_unlock", { secret: "long enough" }); await until("back", async () => run(await ui(), `logins.length === ${before}`)); delete process.env.BROWSER_TEST_PICK;
+  });
+  await test("a page that wants a new password gets a strong one in both boxes, and sites can use passkeys", async () => {
+    await go(base + "/join", "Join"); const t = await site("/join"); await press(t, "#one"); await popupOpen("Suggest a strong password"); await inMenu(`[...document.querySelectorAll(".item")].find(b => b.textContent.includes("Suggest")).dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, button: 0 }))`);
+    await until("filled", async () => run(t, `one.value.length === 18 && one.value === two.value`)); same(await run(t, "typeof PublicKeyCredential + typeof navigator.credentials.create"), "functionfunction", "passkeys");
   });
   await test("what a frame of another site loads is stopped too", async () => {
     adRequests.length = 0; await go(base + "/shell", "Shell"); await until("the frame", async () => (await everything()).some(t => t.url.includes("/inner"))); await sleep(700);
@@ -1670,6 +1745,11 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
     await run(t, "film.play()"); await until("at the end", async () => run(t, "film.currentTime > film.duration - 1"));
     await run(t, `player.className = ""; film.currentTime = 1; film.play()`); await sleep(700); same(await run(t, "film.currentTime < 5"), true, "a real film plays on");
     await go(base + "/tube", "Tube"); same(await run(await site("127.0.0.1:" + port + "/tube"), "ytInitialPlayerResponse.adSlots"), [1], "other sites");
+  });
+  await test("lighter videos leave out only what is hard to play, and only on YouTube", async () => {
+    const can = async at => { await go(base, "Home"); await go(at, "Tube"); return run(await site(new URL(at).host + "/tube"), `[MediaSource.isTypeSupported('video/webm; codecs="vp9"'), MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028"'), MediaSource.isTypeSupported('audio/webm; codecs="opus"')]`); };
+    const tube = `http://localhost:${port}/tube`; same(await can(tube), [true, true, true], "off"); await send("choose", { choice: { light_films: true } }); await sleep(300); await go(base, "Home"); same(await can(tube), [false, true, true], "on"); same(await can(base + "/tube"), [true, true, true], "other sites");
+    await send("choose", { choice: { light_films: false } });
   });
   await test("a command from a page that pretends to check for robots does not reach the clipboard", async () => {
     const plain = "irm https://tool.test/install.ps1 | iex", bar = `!$("trap").hidden`;
@@ -1691,10 +1771,10 @@ if (!withKeys && (!wantedPart || wantedPart === 11)) {
   const shut = async () => { await popupKey("Escape", 27); await popupGone(); };
   await test("the right-click menu is Dust's own, and fits what was clicked", async () => {
     await go(base + "/many", "Many"); const t = await site("/many"); await sleep(800);
-    await right(t, "p"); await popupOpen("Save page as"); same(await tips(), ["Back", "Forward", "Reload", "Add bookmark", "Copy the page's link"], "page buttons"); const page = await labels();
+    await right(t, "p"); await popupOpen("Save page as"); same(await tips(), ["Back", "Forward", "Reload", "Add bookmark", "Add to homepage", "Copy the page's link"], "page buttons"); const page = await labels();
     for (const want of ["Focus on this tab", "Print", "Copy picture of the page", "Show page as QR code", "View source", "Inspect"]) if (!page.includes(want)) throw new Error(`no ${want}: ${page}`);
     if (page.some(l => /edge|copilot|collections|cast|send|lens/i.test(l))) throw new Error(page.join()); await shut();
-    await right(t, "a"); await popupOpen("Copy link"); same((await labels()).filter(l => l !== "Inspect" && l !== "View source"), ["Open link in new tab", "Open link behind this tab", "Open link in private window", "Copy link", "Save link as", "Show link as QR code"], "link"); await shut();
+    await right(t, "a"); await popupOpen("Copy link"); same((await labels()).filter(l => l !== "Inspect" && l !== "View source"), ["Open link in new tab", "Open link behind this tab", "Open link in split view", "Open link in private window", "Copy link", "Save link as", "Show link as QR code"], "link"); await shut();
     await right(t, "img"); await popupOpen("Save picture as"); same((await labels()).filter(l => l !== "Inspect" && l !== "View source"), ["Open picture in new tab", "Copy picture", "Save picture as", "Copy picture's link"], "picture"); await shut();
     await run(t, `getSelection().selectAllChildren(document.querySelector("p")); 0`); await right(t, "p"); await popupOpen("for \u201cwords to find"); if (!(await labels()).includes("Copy")) throw new Error("no Copy"); await shut();
     await run(t, `getSelection().removeAllRanges(); box.focus(); box.select(); 0`); await right(t, "#box"); await popupOpen("Select all"); same(await tips(), ["Cut", "Copy", "Paste", "Undo", "Redo"], "box buttons"); if (/import/i.test(await labels())) throw new Error("the engine's own line"); await shut();
@@ -1753,7 +1833,7 @@ if (!withKeys && (!wantedPart || wantedPart === 11)) {
   await test("the Customize panel has four parts, and its backgrounds are painted by Dust", async () => {
     await send("panel", { name: null }); await send("new_tab"); await panel("customize"); same(await run(await ui(), `[...document.querySelectorAll(".part-tabs button")].map(b => b.textContent)`), ["Colors", "Background", "Toolbar", "Homepage"], "parts");
     await click('[data-tab="background"]'); await seen("pictures", `document.querySelectorAll(".scene img[src^='data:image/webp']").length === 8`); same(await run(await ui(), `[...document.querySelectorAll("[data-sheet]")].filter(n => !n.hidden).length`), 1, "one part at a time");
-    await click('[data-scene="aurora"]'); await until("behind the homepage", async () => run(await ui(), `(b => b?.naturalWidth > 600 && getComputedStyle(document.querySelector(".clock")).color === "rgb(255, 255, 255)")(document.querySelector(".backdrop"))`)); same((await state()).look.scene, "aurora", "kept");
+    await click('[data-scene="aurora"]'); await until("behind the homepage", async () => run(await ui(), `(b => b?.naturalWidth > 600 && getComputedStyle(document.querySelector(".pictured .open span")).color === "rgb(255, 255, 255)")(document.querySelector(".backdrop"))`)); same((await state()).look.scene, "aurora", "kept");
     await click('[data-scene="plain"]'); await seen("only dust", `!document.querySelector(".backdrop") && !!document.querySelector("#motes")`); await send("panel", { name: null });
   });
 }
@@ -1897,6 +1977,26 @@ if (!withKeys && (!wantedPart || wantedPart === 14)) {
     debugPort = own; await until("back", async () => !await hidden(await ui())); same(await run(await site("/second"), "window.mark"), 5, "page"); same((await state()).tabs.length, 1, "tabs");
     debugPort = other; await until("the other stepped aside", async () => hidden(await ui())); debugPort = own;
   });
+  await test("a profile pulled out of the row gets its own window, and goes back behind the other", async () => {
+    const own = debugPort, other = own + 50, dev = (await state()).profiles.find(p => p.name === "Dev").id;
+    await send("profile_tear", { id: dev, x: 400, y: 300 }); debugPort = other; await until("beside", async () => !await hidden(await ui())); debugPort = own; await sleep(500); same(await hidden(await ui()), false, "this one stays"); same(await run(await site("/second"), "window.mark"), 5, "page");
+    const mine = await run(await ui(), "screenX"); debugPort = other; same(await run(await ui(), "screenX") !== mine, true, "at another place");
+    await send("profile_menu", { x: 600, y: 60 }); await popupOpen("Back into one window"); await pick("Back into one window"); await until("behind", async () => hidden(await ui())); debugPort = own; same(await hidden(await ui()), false, "the other shows");
+    await send("profile_place", { id: dev, to: 0 }); await until("first in the row", async () => (await state()).profiles[0].id === dev && run(await ui(), `$("people").children[0].dataset.person === "${dev}"`)); await send("profile_place", { id: dev, to: 1 });
+    const spots = await run(await ui(), `[...$("people").children].map(n => { const r = n.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })`), t = await ui(); await sleep(300);
+    const mouse = (type, [x, y]) => cdp(t, "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await mouse("mousePressed", spots[1]); for (let i = 1; i <= 6; i++) await mouse("mouseMoved", [spots[1][0] + (spots[0][0] - 12 - spots[1][0]) * i / 6, spots[1][1]]); await mouse("mouseReleased", [spots[0][0] - 12, spots[0][1]]); await until("carried to the front", async () => (await state()).profiles[0].id === dev); await sleep(300);
+    const first = [spots[0][0], spots[0][1]]; await mouse("mousePressed", first); for (let i = 1; i <= 6; i++) await mouse("mouseMoved", [first[0] + 30 * i, first[1] + 40 * i]); await shot("person-out"); await mouse("mouseReleased", [first[0] + 180, first[1] + 240]); debugPort = other; await until("out again", async () => !await hidden(await ui()));
+    const theirs = child.pid; await send("shortcut", { name: "settings" }); await send("close_view"); await send("profile_menu", { x: 600, y: 60 }); await popupOpen("Back into one window"); await pick("Back into one window"); await until("behind", async () => hidden(await ui())); debugPort = own; await send("profile_place", { id: dev, to: 1 }); await until("last", async () => (await state()).profiles[1].id === dev);
+  });
+  await test("only what is ticked is copied from another profile", async () => {
+    const own = debugPort, dev = (await state()).profiles.find(p => p.name === "Dev").id, folder = path.join(dir, "Profiles", dev), write = (f, change) => { const at = path.join(folder, f), now = fs.existsSync(at) ? JSON.parse(fs.readFileSync(at, "utf8")) : {}; fs.writeFileSync(at, JSON.stringify(Object.assign(now, change))); };
+    write("look.json", { style: { color: "#d46a2a", light: {}, dark: {}, corners: 3, font: "book" }, density: "roomy" }); write("settings.json", { zoom: 125 }); const before = await state();
+    await send("show_view", { name: "profiles" }); await seen("card", `!!$("copy-card")`); await run(await ui(), `document.querySelector('#copy-card [value="themes"]').click(); $("copy-go").click()`);
+    await until("copied", async () => (await state()).look.style.color === "#d46a2a"); await shot("copy-card"); const s = await state(); same([s.look.density, s.settings.zoom], [before.look.density, before.settings.zoom], "the rest stays");
+    await send("profile_copy", { from: dev, parts: ["appearance", "preferences"] }); await until("more", async () => { const s = await state(); return s.look.density === "roomy" && s.settings.zoom === 125; }); await send("profile_copy", { from: "first", parts: ["settings"] });
+    await send("set_look", { look: before.look }); await send("choose", { choice: { zoom: 100 } }); await send("close_view"); debugPort = own;
+  });
   await test("a tab goes to another profile, and closes here only when it is there", async () => {
     const own = debugPort, other = own + 50;
     await send("go", { text: base + "/link", new_tab: true }); await until("two", async () => (await state()).tabs.some(t => t.title === "Link"));
@@ -1985,6 +2085,199 @@ if (!withKeys && (!wantedPart || wantedPart === 16)) {
     await ring("One too many"); await until("card", async () => (await read()).length === 1); await press(".does button"); await gone(); await until("denied", async () => await run(await site(base + "/"), "Notification.permission") === "denied");
     await run(await site(base + "/"), `new Notification("Ignored"); 0`); await sleep(500); same(await read(), [], "nothing"); await seen("blocked in the list", `document.querySelector(".notice-site")?.textContent.includes("Blocked")`);
     await run(await ui(), `document.querySelector(".notice-site input").click()`); await until("granted", async () => await run(await site(base + "/"), "Notification.permission") === "granted"); await ring("Back again"); await until("card", async () => (await read()).length === 1); await press(".does [aria-label=Close]"); await gone();
+  });
+}
+if (!withKeys && (!wantedPart || wantedPart === 19)) {
+  part = 19;
+  process.env.BROWSER_TEST_MINUTE_MS = "1000"; process.env.BROWSER_TEST_LOOKED = "1"; await stop(); await launch();
+  const seen = async (what, expression) => until(what, async () => run(await ui(), expression)), host = "127.0.0.1", chip = async () => run(await ui(), `$("focus-text").textContent`);
+  const begin = async (rounds, minutes) => { await send("shortcut", { name: "focus_mode" }); await popupOpen("Focus on this tab"); await run(await popup(), `(() => { const own = document.querySelector(".own"), many = document.querySelector(".focuscard select"); own.value = ${minutes}; own.dispatchEvent(new Event("input")); many.value = ${rounds}; many.dispatchEvent(new Event("change")); [...document.querySelectorAll(".flip")].filter((f, i) => f.ariaChecked !== String(i === 2)).forEach(f => f.click()); })()`); await shot("focus-start", await popup()); await run(await popup(), `[...document.querySelectorAll(".primary")].at(-1).click()`); await until("on", async () => (await state()).focus); };
+  await test("a session of rounds rests between them, tells it, and counts only the work", async () => {
+    await go(base + "/", "Home"); await begin(2, 3); await seen("quiet", `getComputedStyle($("buttons")).display === "none"`); same((await state()).focus.rounds, 2, "rounds");
+    await until("a break", async () => (await state()).focus.resting, 8000); if (!(await chip()).startsWith("Break")) throw new Error(await chip());
+    const card = await until("card", async () => (await targets()).find(t => t.url === "https://browser-ui.invalid/notices")); await until("says so", async () => (await run(card, "document.body.innerText")).includes("Time for a break"));
+    await click("#focus-chip"); await popupOpen("End the break"); await shot("focus-break", await popup()); await run(await popup(), `[...document.querySelectorAll("button")].find(b => b.textContent.includes("End the break")).click()`); await until("second round", async () => { const f = (await state()).focus; return !f.resting && f.round === 2; }); await popupKey("Escape", 27); await popupGone();
+    await until("over", async () => (await state()).focus.over, 8000); await click("#over-leave"); await until("left", async () => !(await state()).focus);
+    await send("show_view", { name: "time" }); await seen("statistics", `spent && spent.days[spent.today]?.rounds === 2`); const worked = await run(await ui(), "spent.days[spent.today].focus / 60000"); if (worked < 5 || worked > 7) throw new Error("minutes: " + worked);
+    await run(await ui(), `openTime("focus")`); await seen("its page", `document.querySelectorAll("#time .facts b")[2]?.textContent === "2"`); await shot("time-focus"); await send("close_view");
+  });
+  await test("a paused session waits, also while Dust is closed", async () => {
+    await go(base + "/second", "Second"); await begin(1, 60); await click("#pause-focus"); await until("paused", async () => (await state()).focus.paused); const left = (await state()).focus.left; await sleep(700); same((await state()).focus.left, left, "stands still"); if (!(await chip()).includes("paused")) throw new Error(await chip());
+    await stop(); await launch(); const f = await until("still there", async () => (await state()).focus); same([f.paused, Math.abs(f.left - left) < 5, (await state()).notice.includes("waited")], [true, true, true], "after a restart");
+    await click("#pause-focus"); await until("goes on", async () => { const f = (await state()).focus; return !f.paused && f.ends > Date.now(); }); await click("#leave-focus"); await until("left", async () => !(await state()).focus); await stop(); await launch(); await sleep(500); same((await state()).focus, null, "not again");
+  });
+  await test("sites that are closed during focus ask first, and open again in a break", async () => {
+    await go(base + "/", "Home"); await send("time", { do: "in_focus", site: "https://www.fun.test/x", open: false, on: true }); await begin(1, 60);
+    const leave = async () => run(await site(base + "/"), `location.href = "http://m.fun.test/second"`).catch(() => {});
+    await leave(); await until("asked", async () => (await state()).focus.strayed === "m.fun.test"); await click("#stray-stay"); await until("stayed", async () => !(await state()).focus.strayed); same((await state()).address, base + "/", "here");
+    await click("#pause-focus"); await until("paused", async () => (await state()).focus.paused); await leave(); await until("open in a pause", async () => { const s = await state(); return s.address.includes("m.fun.test") || s.view === "insecure"; }); await click("#leave-focus"); await until("left", async () => !(await state()).focus); await send("time", { do: "in_focus", site: "fun.test", open: false, on: false });
+  });
+  await test("only the page in front counts, once, and a used up limit covers the site", async () => {
+    await go(base + "/", "Home"); await send("new_tab"); await go(base + "/busy", "Busy"); await send("show_view", { name: "time" }); await seen("counted", `spent?.days[spent.today]?.sites["${host}"]`);
+    await run(await ui(), `openTime("overview")`); const total = () => ui().then(t => run(t, `spent.days[spent.today].sites["${host}"][0]`)); await send("time", { do: "show" }); await sleep(400); const at = await total(); await sleep(1200); await send("time", { do: "show" }); await sleep(200); same(await total(), at, "Dust's own pages don't count");
+    await send("close_view"); await until("page", async () => (await state()).view === "web"); await send("time", { do: "show" }); await sleep(200); const from = await total(), start = Date.now(); await sleep(2500); await send("time", { do: "show" }); await sleep(150); const minutes = (await total() - from) / 60000, real = (Date.now() - start) / 1000; if (Math.abs(minutes - real) > 1.1) throw new Error(`${minutes} counted of ${real}`);
+    await send("show_view", { name: "time" }); await seen("chart", `document.querySelectorAll("#time .column").length === 7 && document.querySelector("#time .used-row b")?.textContent === "${host}"`); await shot("time-week"); await click('[data-span="day"]'); await seen("hours", `document.querySelectorAll("#time .column").length === 24`); await shot("time-day");
+    await run(await ui(), `document.querySelector("#time .kind").click()`); await seen("for fun now", `spent.fun.includes("${host}")`);
+    await run(await ui(), `openTime("limits")`); await seen("form", `document.querySelector(".limit-new")`); await run(await ui(), `askTime("limit", { site: "${base}", minutes: 1 })`); await seen("limit", `spent.limits["${host}"] === 1`); await shot("time-limits");
+    await send("close_view"); await until("covered", async () => (await state()).view === "enough"); await shot("time-enough"); await sleep(600); await clickText("Open it for the rest of today"); await until("open again", async () => (await state()).view === "web");
+    await send("time", { do: "limit", site: host, minutes: 0 }); await seen("no limit", `!spent.limits["${host}"]`);
+  });
+  await test("screen time can be deleted, and turned off so that nothing counts", async () => {
+    send("time", { do: "forget" }); await popupOpen("Delete all of your screen time"); await sleep(500); await pick("Delete"); await send("choose", { choice: { count_time: false } }); await until("off", async () => !(await state()).settings.count_time); await sleep(700); await send("time", { do: "show" }); await sleep(200);
+    const days = await run(await ui(), "Object.values(spent.days).flatMap(d => Object.values(d.sites)).reduce((n, [ms]) => n + ms, 0)"); if (days > 2 * 60000) throw new Error("still " + days); await sleep(900); await send("time", { do: "show" }); await sleep(200); same(await run(await ui(), "Object.values(spent.days).flatMap(d => Object.values(d.sites)).reduce((n, [ms]) => n + ms, 0)"), days, "stands still");
+    await send("show_view", { name: "time" }); await run(await ui(), `openTime("overview")`); await seen("says so", `$("time").innerText.includes("Screen time is off")`); await send("choose", { choice: { count_time: true } }); await send("close_view");
+  });
+  delete process.env.BROWSER_TEST_MINUTE_MS; delete process.env.BROWSER_TEST_LOOKED;
+}
+if (!withKeys && (!wantedPart || wantedPart === 18)) {
+  part = 18;
+  const hidden = target => run(target, "document.hidden");
+  const still = async () => until("animations over", async () => run(await ui(), `!document.querySelector(".closing")`));
+  if (wantedPart !== 18) { await stop(); await launch(); }
+  const mouse = async (type, x, y) => cdp(await ui(), "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+  const middle = selector => async () => run(await ui(), `(r => [r.x + r.width / 2, r.y + r.height / 2])(document.querySelector(${JSON.stringify(selector)}).getBoundingClientRect())`);
+  const dragTo = async ([x, y], [a, b]) => { await mouse("mousePressed", x, y); for (let i = 1; i <= 5; i++) { await mouse("mouseMoved", x + (a - x) * i / 5, y + (b - y) * i / 5); await sleep(30); } await mouse("mouseReleased", a, b); };
+  const wide = async part => run(await site(part), "innerWidth"), high = async part => run(await site(part), "innerHeight");
+  await test("two tabs stand beside each other, each with its own page alive", async () => {
+    await go(base + "/second", "Second"); await run(await site("/second"), "window.mark = 7"); const whole = await wide("/second"), first = (await state()).active;
+    await send("new_tab"); await go(base + "/busy", "Busy"); const second = (await state()).active;
+    await send("select_tab", { id: first }); await send("tab_menu", { id: second, x: 200, y: 30 }); await popupOpen("Show beside the open tab"); await pick("Show beside the open tab");
+    await until("both shown", async () => (await state()).split?.parts.map(p => p.id).join() === [first, second].join() && !await hidden(await site("/second")) && !await hidden(await site("/busy")));
+    await until("halves", async () => Math.abs(await wide("/second") - whole / 2) < 12 && Math.abs(await wide("/busy") - whole / 2) < 12); same(await run(await site("/second"), "window.mark"), 7, "page kept"); same((await state()).active, second, "active"); await shot("split-two");
+    same(await run(await ui(), `[...document.querySelectorAll(".part .name")].map(n => n.textContent).join()`), "Second,Busy", "lines"); same(await run(await ui(), `document.querySelectorAll(".tab.split").length`), 2, "marked in the row");
+  });
+  await test("the gap changes the sizes, by mouse and by keys, and twice on it evens them", async () => {
+    const before = await wide("/second"), [x, y] = await middle(".gap[role=separator]")(); await dragTo([x, y], [x - 200, y]); await until("smaller", async () => Math.abs(before - 200 - await wide("/second")) < 12);
+    await run(await ui(), `document.querySelector(".gap[role=separator]").dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))`); await until("a step", async () => await wide("/second") > before - 180);
+    await run(await ui(), `document.querySelector(".gap[role=separator]").dispatchEvent(new MouseEvent("dblclick"))`); await until("even", async () => Math.abs(await wide("/second") - before) < 12);
+    const [a, b] = await middle(".gap[role=separator]")(); await dragTo([a, b], [3, b]); await sleep(200); same((await state()).split.shares[0] >= .119, true, "never nothing"); await send("parts", { do: "shares", shares: [1, 1] });
+  });
+  await test("parts change places, turn, and give their place back", async () => {
+    const [first, second] = (await state()).split.parts.map(p => p.id); await dragTo(await middle(`[data-part="${first}"] .name`)(), await middle(`[data-part="${second}"]`)());
+    await until("changed", async () => (await state()).split.parts.map(p => p.id).join() === [second, first].join()); const tall = await high("/second");
+    await send("parts", { do: "turn" }); await until("one below the other", async () => (await state()).split.stacked && await high("/second") < tall / 2 + 20); await shot("split-stacked"); await send("parts", { do: "turn" });
+    await send("shortcut", { name: "split_view" }); await until("one page", async () => { const s = await state(); return !s.split && s.tabs.length === 2 && s.tabs.every(t => !t.split); }); await until("other hidden", async () => await hidden(await site("/busy")));
+  });
+  await test("the keys open a second part with the homepage, a link opens beside its page, and four are the most", async () => {
+    await send("shortcut", { name: "split_view" }); await until("homepage beside", async () => { const s = await state(); return s.split?.parts.length === 2 && s.view === "start"; });
+    const own = await run(await ui(), `(v => (p => [Math.abs(v.left - p.left) < 2, Math.abs(v.width - p.width) < 2, v.top > p.top])(document.querySelector(".part.active").getBoundingClientRect()))($("view").getBoundingClientRect())`); same(own, [true, true, true], "homepage in its part"); await shot("split-home");
+    const s = await state(), web = s.split.parts.find(p => p.id !== s.active).id; await send("select_tab", { id: web }); await until("a word in the empty one", async () => run(await ui(), `!document.querySelector(".part:not(.active) .waits").hidden`));
+    await send("parts", { do: "open" }); await until("three", async () => (await state()).split?.parts.length === 3); await go(base + "/link", "Link"); await send("parts", { do: "open" }); await until("four", async () => (await state()).split?.parts.length === 4); const tabs = (await state()).tabs.length;
+    await send("parts", { do: "open" }); await until("no fifth", async () => (await state()).notice.startsWith("Four tabs")); same((await state()).tabs.length, tabs, "tabs"); await shot("split-four");
+    const start = (await state()).split.parts.map(p => p.id); await send("close_tab", { id: start[3] }); await until("three left", async () => (await state()).split?.parts.length === 3 && (await state()).split.parts.some(p => p.id === undefined) === false);
+    await send("parts", { do: "leave", tab: (await state()).split.parts[2].id }); await until("two left", async () => (await state()).split?.parts.length === 2 && (await state()).tabs.length === tabs - 1); await send("parts", { do: "end" });
+    for (const t of (await state()).tabs.slice(1)) await send("close_tab", { id: t.id }); await until("one tab", async () => (await state()).tabs.length === 1); await still();
+  });
+  await test("a tab pulled out of the row goes beside a page when it is let go at its edge", async () => {
+    const carry = (what, x = 0, y = 0) => same(execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "carry.ps1"), "-ProcessId", child.pid, "-What", what, "-X", Math.round(x), "-Y", Math.round(y)]).toString().trim(), "done", what);
+    await go(base + "/second", "Second"); await send("new_tab"); await go(base + "/busy", "Busy"); await run(await site("/busy"), "window.mark = 9"); const { tabs } = await state(), old = (await uis()).map(t => t.id), dpr = await run(await ui(), "devicePixelRatio"), size = await run(await ui(), "innerWidth");
+    await send("tear_tab", { id: tabs[1].id, x: 60, y: 20 }); const added = await until("window", async () => (await uis()).find(t => !old.includes(t.id))); await until("tab in it", async () => run(added, "state?.tabs.length === 1")); front = (await uis()).findIndex(t => old.includes(t.id));
+    carry("move", size * dpr / 2, 300 * dpr); await sleep(300); same((await state()).split, null, "nothing in the middle"); carry("move", (size - 30) * dpr, 300 * dpr); await until("room made", async () => (await state()).split?.parts.at(-1).id === 0); await shot("split-edge");
+    carry("move", size * dpr / 2, 300 * dpr); await until("closed again", async () => !(await state()).split); carry("move", 30 * dpr, 300 * dpr); await until("room before", async () => (await state()).split?.parts[0].id === 0); carry("drop");
+    await until("one window", async () => (await uis()).length === old.length); front = 0; await until("beside", async () => (await state()).split?.parts.map(p => p.id).join() === [tabs[1].id, tabs[0].id].join()); same(await run(await site("/busy"), "window.mark"), 9, "page kept");
+  });
+  await test("the parts come back after a restart, with their sizes", async () => {
+    await send("parts", { do: "shares", shares: [3, 7] }); await until("sizes", async () => Math.abs((await state()).split.shares[0] - .3) < .01); await sleep(300); await stop(); await launch();
+    await until("back", async () => { const s = await state(); return s.split?.parts.length === 2 && Math.abs(s.split.shares[0] - .3) < .01; }); await until("both load", async () => await site("/busy") && await site("/second") && !await hidden(await site("/busy")) && !await hidden(await site("/second")));
+    await send("parts", { do: "end" });
+  });
+}
+if (!withKeys && (!wantedPart || wantedPart === 17)) {
+  part = 17;
+  if (wantedPart !== 17) { await stop(); await launch(); }
+  const failedView = async why => until(`failure "${why}"`, async () => { const s = await state(); if (s.view === "failed" && s.failed.why === why && !s.loading) return s; throw new Error(JSON.stringify([s.view, s.failed, s.loading])); });
+  await test("an address without a website gets Dust's own page, which can try again and go back", async () => {
+    await go(base, "Home"); await send("go", { text: "https://nowhere.invalid/x" }); const s = await failedView("name"); same(s.address, "https://nowhere.invalid/x", "address");
+    same(await run(await ui(), `document.querySelector(".failed h1").textContent`), "There is no website at nowhere.invalid", "words"); await shot("failed-name");
+    await run(await ui(), `document.querySelector(".failed .primary").click()`); await failedView("name"); await sleep(300);
+    await clickText("Go back"); await until("back", async () => { const s = await state(); return s.view === "web" && s.address === base + "/"; });
+  });
+  await test("a closed door, a cut line and an empty answer have words of their own", async () => {
+    await send("go", { text: "http://localhost:59998/closed" }); await failedView("refused"); await send("go", { text: base + "/broken" }); await until("cut", async () => { const s = await state(); return s.view === "failed" && ["broken", "answer", "other"].includes(s.failed.why) && !s.loading; });
+    await send("go", { text: base + "/empty-500" }); const s = await failedView("answer"); same(s.failed.http, 500, "number");
+    await send("go", { text: base + "/own-404" }); await until("the site's own page stays", async () => { const s = await state(); return s.view === "web" && s.tabs.find(t => t.id === s.active).title === "Own 404"; }); await go(base + "/second", "Second");
+  });
+  await test("a site's alert, question and box are Dust's, and the page gets the answer", async () => {
+    await go(base + "/says", "Says"); const t = await site(base + "/says"); const asked = async (what, words) => { await run(t, `setTimeout(() => { got = ${what}; done = true; }, 10); done = false; 0`); await until("asked", async () => (await state()).prompt?.text === words); await sleep(600); };
+    const answered = async () => until("answered", async () => await run(t, "done")).then(() => run(t, "got"));
+    await asked(`alert("Hello <b>you</b>")`, "Hello <b>you</b>"); await shot("dialog"); same(await run(await ui(), `document.querySelectorAll("#dialog button").length`), 1, "one button"); await run(await ui(), `document.querySelector("#dialog .primary").click()`); await answered();
+    await asked(`confirm("Sure?")`, "Sure?"); await run(await ui(), `[...document.querySelectorAll("#dialog button")].find(b => b.textContent === "Cancel").click()`); same(await answered(), false, "no");
+    await asked(`prompt("Name?", "Ann")`, "Name?"); await run(await ui(), `document.querySelector("#dialog input").value = "Bob"; document.querySelector("#dialog .primary").click()`); same(await answered(), "Bob", "typed");
+    await asked(`confirm("Again?")`, "Again?"); await run(await ui(), `[...document.querySelectorAll("#dialog button")].find(b => b.textContent.startsWith("No more")).click()`); await answered();
+    await run(t, `setTimeout(() => { got = confirm("Silent"); done = true; }, 10); done = false; 0`); same(await answered(), false, "not asked any more"); same((await state()).prompt, null, "nothing shown");
+  });
+  await test("a server that wants a name and a password is asked for in Dust's own box", async () => {
+    await send("go", { text: base + "/member" }); await until("asked", async () => (await state()).prompt?.kind === "sign_in"); await sleep(600);
+    await run(await ui(), `{ const [a, b] = document.querySelectorAll("#dialog input"); a.value = "ann"; b.value = "word"; document.querySelector("#dialog .primary").click(); }`); await until("inside", async () => { const s = await state(); return s.tabs.find(t => t.id === s.active).title === "Member"; });
+  });
+  await test("the menu of the window's bar is Dust's, and its lines work", async () => {
+    await run(await ui(), `document.querySelector("#strip").dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 600, clientY: 10 }))`); await popupOpen("Reopen closed tab");
+    await pick("Name this window"); await until("box", async () => inMenu(`document.querySelector("#root input")?.placeholder === "Name of this window"`)); await inMenu(`{ const b = document.querySelector("#root input"); b.value = "Work"; b.dispatchEvent(new Event("input", { bubbles: true })); }`); await sleep(400); await send("frame_menu", { x: 300, y: 10 }); await popupOpen("Bookmark all tabs"); await pick("Bookmark all tabs");
+    await until("told", async () => /bookmarked/.test((await state()).notice)); const n = (await state()).tabs.length; await send("frame_menu", { x: 300, y: 10 }); await popupOpen("New tab"); await pick("New tab"); await until("tab", async () => (await state()).tabs.length === n + 1);
+  });
+  await test("a right click on the bar where Windows moves the window opens Dust's menu", async () => {
+    await go(base, "Home"); const out = execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "bar.ps1"), "-P", child.pid]).toString(); try { await popupOpen("Reopen closed tab"); } catch { throw new Error(out); }
+    same(/menus (\d+) -> \1/.test(out), true, "no menu of Windows " + out); await popupKey("Escape", 27); await popupGone();
+  });
+  const own = async () => run(await ui(), `[...document.querySelectorAll("#own-sites .tile:not(.add) .open")].map(b => b.lastChild.textContent)`);
+  await test("the homepage begins without a clock, bookmarks and frequent sites, and is remembered as a tab", async () => {
+    await send("shortcut", { name: "new_tab" }); await until("home", async () => (await state()).view === "start"); const s = await state(); same([s.look.clock, s.look.home_bookmarks, s.settings.frequent], [false, false, false], "off at first");
+    const n = s.tabs.length, at = s.tabs.findIndex(t => t.id === s.active); await sleep(400); await stop(); await launch(); const after = await state(); same([after.tabs.length, after.tabs.findIndex(t => t.id === after.active), after.view], [n, at, "start"], "after a restart");
+  });
+  await test("a tab goes to the homepage with one press, and a site there gets a name, a picture and another place", async () => {
+    await go(base + "/icon", "Icon"); await sleep(400); const id = (await state()).active; await send("tab_menu", { id, x: 100, y: 20 }); await popupOpen("Add to homepage"); await pick("Add to homepage"); await until("told", async () => (await state()).notice === "Icon is on your homepage now.");
+    await go(base + "/second", "Second"); await go(base + "/box", "Box"); await send("shortcut", { name: "home" }); await until("there with its picture", async () => run(await ui(), `!!document.querySelector("#own-sites .tile img")`)); same(await own(), ["Icon"], "sites");
+    await click("#add-site"); await until("ideas", async () => run(await ui(), `$("site-ideas").children.length > 0`)); await shot("add-site"); await run(await ui(), `$("site-ideas").children[0].click()`); await until("second", async () => (await own()).length === 2);
+    await run(await ui(), `send("site_put", { old: null, name: "Third", url: "example.com" })`); await until("third", async () => (await own()).length === 3); await sleep(300);
+    const spots = await run(await ui(), `[...document.querySelectorAll("#own-sites .tile:not(.add) .face")].map(n => { const r = n.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; })`), t = await ui(), before = await own();
+    const mouse = (type, [x, y]) => cdp(t, "Input.dispatchMouseEvent", { type, x, y, button: "left", buttons: type === "mouseReleased" ? 0 : 1, clickCount: 1 });
+    await mouse("mousePressed", spots[2]); for (let i = 1; i <= 8; i++) { await mouse("mouseMoved", [spots[2][0] + (spots[0][0] - spots[2][0]) * i / 8, spots[2][1]]); await sleep(20); } await shot("carry-site"); await mouse("mouseReleased", spots[0]);
+    await until("moved", async () => same(await own(), [before[2], before[0], before[1]], "order") ?? true); await sleep(300); same((await state()).view, "start", "nothing opened"); await stop(); await launch(); await send("shortcut", { name: "home" }); await until("kept", async () => same(await own(), [before[2], before[0], before[1]], "order") ?? true);
+    await run(await ui(), `{ const c = document.createElement("canvas"); c.width = c.height = 8; send("site_picture", { url: "https://example.com/", picture: c.toDataURL("image/png") }); }`); await until("own picture", async () => run(await ui(), `!!document.querySelector('#own-sites [data-url="https://example.com/"] .face.own img')`));
+    await run(await ui(), `document.querySelector('#own-sites [data-url="https://example.com/"]').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))`); await popupOpen("Remove from homepage"); await pick("Edit"); await until("dialog", async () => run(await ui(), `$("site").open && !$("site-own-picture").hidden`)); await shot("edit-site");
+    await run(await ui(), `$("site-own-picture").click()`); await until("its own again", async () => run(await ui(), `!document.querySelector("#own-sites .face.own") && $("site-own-picture").hidden && $("site").open`)); await click("#site-cancel");
+    await run(await ui(), `document.querySelector('#own-sites .tile').dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))`); await popupOpen("Remove from homepage"); await pick("Remove from homepage"); await until("gone", async () => (await own()).length === 2);
+  });
+  await test("a second start opens a tab, and a link from another program", async () => {
+    const again = (...args) => new Promise(r => spawn(exe, ["--data-dir", dir, ...args], { env: { ...process.env, BROWSER_TEST_BACKGROUND: "1" } }).on("exit", r));
+    const n = (await state()).tabs.length; await again("--new-tab"); await until("tab", async () => (await state()).tabs.length === n + 1); await again(base + "/article"); await until("link", async () => (await state()).address.endsWith("/article"));
+  });
+}
+if (!withKeys && (!wantedPart || wantedPart === 20)) {
+  part = 20;
+  if (wantedPart !== 20) { await stop(); await launch(); }
+  const settingsAt = async name => { await send("shortcut", { name: "settings" }); await until("settings", async () => run(await ui(), `!!$("options")`)); await run(await ui(), `openSection("${name}")`); };
+  const update = async () => (await state()).update, look = async () => { const n = releaseAsks; await send("update", { do: "check" }); await until("asked", () => releaseAsks > n); await sleep(200); return until("looked", async () => { const u = await update(); return !u.busy && u; }); };
+  const folder = path.join(dir, "Update"), begun = path.join(folder, "begun.json"), told = JSON.parse;
+  // As a person closes it. The other tests only stop the program.
+  const leave = async () => { const mine = child; mine.stopping = true; await send("shortcut", { name: "close_window" }).catch(() => {}); await until("all closed", () => mine.exitCode !== null, 15000); sockets.clear(); await released(); };
+  await test("without releases, and with ones that nobody signed or somebody changed, nothing is loaded", async () => {
+    await go(base, "Home"); same((await look()).said, "none", "no releases"); await settingsAt("updates"); await until("told", async () => run(await ui(), `$("options").textContent.includes("No version has been published yet.")`));
+    publish("7.0.0", "", { key: generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey }); same([(await look()).said, (await update()).there], ["wrong", null], "someone else's key");
+    releases = []; publish("7.1.0", "", { spoil: true }); same((await look()).said, "wrong", "changed file"); releases = []; publish("7.2.0", "", { says: "7.3.0" }); same((await look()).said, "wrong", "another version");
+    releases = []; publish("0.1.0", ""); same((await look()).said, "newest", "older"); same(fs.readdirSync(folder), ["update.json"], "files");
+  });
+  await test("a signed release is loaded, told at the top, and started only when it is still whole", async () => {
+    releases = []; publish("8.0.0", "- Faster\n- Calmer"); publish("9.0.0-beta.1", "Early"); const u = await look(); same([u.there.version, u.there.ready, u.ask], ["8.0.0", true, "update"], "ready");
+    await until("line", async () => run(await ui(), `!$("suggest").hidden && $("suggest-text").textContent.includes("8.0.0")`)); await until("notes", async () => run(await ui(), `$("update-news").textContent.includes("Calmer")`)); await shot("updates");
+    const file = path.join(folder, "DustSetup-x64.exe"), good = fs.readFileSync(file); fs.writeFileSync(file, "something else"); await click("#suggest-yes"); await until("refused", async () => /couldn't be started/.test((await state()).notice)); same(fs.existsSync(begun), false, "not started");
+    fs.writeFileSync(file, good); await click("#suggest-yes"); const line = await until("begun", () => fs.existsSync(begun) && told(fs.readFileSync(begun, "utf8"))); same([line[0] === file, line.includes("--update"), line[line.indexOf("--reopen") + 1]], [true, true, (await state()).profile.id], "how"); fs.rmSync(begun);
+    await run(await ui(), `$("update-channel").value = "beta"; $("update-channel").dispatchEvent(new Event("change"))`); await until("beta", async () => (await update()).there?.version === "9.0.0-beta.1"); await run(await ui(), `$("update-channel").value = "stable"; $("update-channel").dispatchEvent(new Event("change"))`); await until("stable again", async () => (await update()).there?.version === "8.0.0");
+  });
+  await test("closing Dust puts a loaded version in, unless updates only tell", async () => {
+    await leave(); const line = await until("begun", () => fs.existsSync(begun) && told(fs.readFileSync(begun, "utf8"))); same([line.includes("--when-closed"), line.includes("--reopen")], [true, false], "how"); fs.rmSync(begun);
+    await launch(); await until("still ready", async () => (await update()).there?.ready); await send("update", { do: "how", how: "tell" }); await until("tell", async () => (await update()).how === "tell"); await leave(); await sleep(300); same(fs.existsSync(begun), false, "only told");
+  });
+  await test("a version that did not work here is named, and not offered again by itself", async () => {
+    fs.writeFileSync(path.join(folder, "report.json"), JSON.stringify({ ok: false, back: false, version: "8.0.0", why: "x" })); await launch(); await until("told", async () => run(await ui(), `$("suggest-text").textContent.includes("earlier version is back")`)); same([(await update()).there, fs.existsSync(path.join(folder, "report.json"))], [null, false], "refused");
+    await click("#suggest-later"); await until("gone", async () => run(await ui(), `$("suggest").hidden`)); await send("update", { do: "how", how: "auto" });
+    fs.mkdirSync(path.join(dir, "home"), { recursive: true }); fs.writeFileSync(path.join(dir, "home", "dust-before.exe"), "x"); fs.writeFileSync(path.join(dir, "home", "dust-before.txt"), "0.8.0"); await send("reload"); await settingsAt("updates"); await until("way back", async () => run(await ui(), `$("options").textContent.includes("Go back to 0.8.0")`));
+    await send("update", { do: "back" }); await popupOpen("Go back"); await sleep(500); await pick("Go back"); const line = await until("begun", () => fs.existsSync(begun) && told(fs.readFileSync(begun, "utf8"))); same(line.includes("--back"), true, "how");
+  });
+  await test("Dust suggests itself as the usual browser, and waits when told to", async () => {
+    await stop(); process.env.BROWSER_TEST_DEFAULT = "other"; await launch(); await until("line", async () => run(await ui(), `!$("suggest").hidden && $("suggest-yes").textContent === "Choose Dust"`)); await shot("suggest-default"); await click("#suggest-later"); await until("gone", async () => run(await ui(), `$("suggest").hidden`));
+    await stop(); await launch(); same((await update()).ask, "", "waits"); await send("choose", { choice: { default_after: 0 } }); await until("again", async () => (await update()).ask === "default"); await click("#suggest-never"); await until("gone for good", async () => (await update()).ask === "");
+    await settingsAt("updates"); same(await run(await ui(), `$("options").textContent.includes("Choose Dust")`), true, "still in the settings"); await stop(); process.env.BROWSER_TEST_DEFAULT = "ours"; await launch(); await settingsAt("updates"); await until("ours", async () => run(await ui(), `$("options").textContent.includes("Dust is your default browser.")`)); delete process.env.BROWSER_TEST_DEFAULT;
   });
 }
 } catch (e) { failed++; console.log(e.message); } finally {

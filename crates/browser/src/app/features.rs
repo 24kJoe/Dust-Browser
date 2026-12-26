@@ -49,7 +49,7 @@ impl App {
         self.apply_theme();
     }
 
-    fn save_look(&mut self) {
+    pub(super) fn save_look(&mut self) {
         let saved = self.look.save(&self.data_dir);
         self.check(saved);
     }
@@ -227,6 +227,10 @@ impl App {
                 let group = *group;
                 self.edit_kept(group, &name, &color);
             }
+            Kind::WindowName => if let Some(w) = self.window(window) {
+                w.name = browser_core::look::short(&name, 60);
+                w.last_state.clear();
+            },
             Kind::Bookmark(url) => {
                 let url = url.clone();
                 self.rename_favorite(&url, &name);
@@ -473,7 +477,13 @@ impl App {
     }
 
     pub(super) fn extension_added(&mut self, result: std::result::Result<String, String>) {
-        let Some((window, Candidate { manifest: m, folder, store, .. })) = self.candidate.take() else { return };
+        let Some((window, Candidate { manifest: m, folder, store, .. })) = self.candidate.take() else {
+            // It was read again after its sites changed, which also switches it on.
+            if let Some(e) = result.ok().and_then(|id| self.extensions.iter().find(|e| e.id == id && !e.on)) {
+                self.switch_extension(e.id.clone(), false);
+            }
+            return;
+        };
         match result {
             Ok(id) => {
                 // One that opens something gets a button at once, unless it was here before.
@@ -482,12 +492,19 @@ impl App {
                     self.save_look();
                 }
                 // The same one again replaces the old copy.
+                let mut sites = Vec::new();
                 if let Some(at) = self.extensions.iter().position(|e| e.id == id) {
-                    extensions::throw_away(&self.data_dir, &self.extensions.remove(at).folder);
+                    let old = self.extensions.remove(at);
+                    extensions::throw_away(&self.data_dir, &old.folder);
+                    sites = old.sites;
                 }
+                let known = id.clone();
                 self.notice(window, &say!("\"{0}\" was added. Reload open pages to use it there.", m.name));
-                self.extensions.push(extensions::Extension { id, name: m.name, version: m.version, about: m.about, powers: m.powers, options: m.options, popup: m.popup, on: true, folder, store });
+                self.extensions.push(extensions::Extension { id, name: m.name, version: m.version, about: m.about, powers: m.powers, options: m.options, popup: m.popup, on: true, folder, store, sites: Vec::new() });
                 self.save_extensions();
+                if !sites.is_empty() {
+                    self.limit_extension(window, &known, &sites);
+                }
                 self.send_extension_pictures();
             }
             Err(problem) => {
@@ -508,6 +525,31 @@ impl App {
     fn save_extensions(&mut self) {
         let saved = json_file::save(&extensions::list_file(&self.data_dir), &self.extensions);
         self.check(saved);
+    }
+
+    /// The engine has no switch for this, so it reads the extension again with fewer sites in what it asks for.
+    pub(super) fn limit_extension(&mut self, window: WindowId, id: &str, sites: &[String]) {
+        let mut names: Vec<String> = sites.iter().filter_map(|s| browser_core::extension::site_name(s)).collect();
+        names.sort();
+        names.dedup();
+        names.truncate(100);
+        if names.is_empty() && !sites.is_empty() {
+            return self.notice(window, "That isn't the address of a site.");
+        }
+        let Some(root) = self.extensions.iter().find(|e| e.id == id).and_then(|e| extensions::root_of(&self.data_dir, &e.folder)) else { return };
+        if let Err(problem) = browser_core::extension::limit(&root, &names) {
+            return self.notice(window, &problem);
+        }
+        if let Some(e) = self.extensions.iter_mut().find(|e| e.id == id) {
+            e.sites = names;
+        }
+        self.save_extensions();
+        self.notice(window, "Changed. Reload open pages to see it there.");
+        self.on_profile(Box::new(move |core| {
+            if let Err(e) = engine::add_extension(core, &root) {
+                post(Event::ExtensionAdded(Err(e.message())));
+            }
+        }));
     }
 
     pub(super) fn switch_extension(&mut self, id: String, on: bool) {
@@ -611,7 +653,7 @@ impl App {
         let list: Vec<String> = self.extensions.iter().map(|e| e.id.clone()).collect();
         let rows: Vec<_> = self.extensions.iter().enumerate().map(|(i, e)| {
             let picture = extensions::root_of(&self.data_dir, &e.folder).and_then(|r| extensions::picture(&r));
-            json!({ "id": 100 + i, "image": picture, "name": e.name, "reach": tr(reach(&e.powers)), "on": e.on, "switch": 3000 + i, "opens": e.on && (e.popup.is_some() || e.options.is_some()),
+            json!({ "id": 100 + i, "image": picture, "name": e.name, "reach": if e.sites.is_empty() { tr(reach(&e.powers)) } else { say!("Only on {0}", e.sites.join(", ")) }, "on": e.on, "switch": 3000 + i, "opens": e.on && (e.popup.is_some() || e.options.is_some()),
                 "pin": { "id": 1000 + i, "on": self.look.buttons.contains(&format!("ext:{}", e.id)) } })
         }).collect();
         self.open_popup(window, anchor, Kind::Extensions(list), json!({ "type": "extensions", "rows": rows, "all": 4000 }));
@@ -837,7 +879,7 @@ impl App {
 
     pub(super) fn add_profile(&mut self, window: WindowId, name: &str, color: &str, open: bool) {
         if let Some(id) = self.change_profiles(|p| p.add(name, color)).filter(|_| open) {
-            self.switch_profile(window, &id, None);
+            self.switch_profile(window, &id, None, None);
         }
     }
 

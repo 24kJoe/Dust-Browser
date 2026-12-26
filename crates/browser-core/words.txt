@@ -958,3 +958,333 @@ Notifications from {0} | إشعارات {0} | Notificaciones de {0}
 Ask me again about {0} | اسألني مجددًا عن {0} | Volver a preguntarme por {0}
 Last one {0} | آخر إشعار {0} | La última, {0}
 No site has asked yet. When one does, you decide, and it is listed here. | لم يطلب أي موقع بعد. عندما يطلب موقع، تقرر أنت، ويظهر هنا. | Ningún sitio lo ha pedido todavía. Cuando uno lo haga, tú decides y aparecerá aquí.
+
+# Pages that could not be shown, what websites say, and the window's own menu
+There is no website at {0} | لا يوجد موقع على العنوان {0} | No hay ningún sitio en {0}
+The address may have a typing mistake, or the site is gone. | قد يكون في العنوان خطأ في الكتابة، أو أن الموقع لم يعد موجودًا. | Puede que la dirección tenga un error o que el sitio ya no exista.
+Look at the address once more | راجع العنوان مرة أخرى | Revisa la dirección otra vez
+Search for the name instead | ابحث عن الاسم بدلًا من ذلك | Busca el nombre
+If other sites don't open either, restart your router | إذا لم تفتح المواقع الأخرى أيضًا فأعد تشغيل الراوتر | Si tampoco se abren otros sitios, reinicia el router
+You're not connected | أنت غير متصل بالإنترنت | No tienes conexión
+Dust opens this page by itself as soon as the internet is back. | سيفتح Dust هذه الصفحة تلقائيًا فور عودة الإنترنت. | Dust abrirá esta página en cuanto vuelva internet.
+Is Wi-Fi on, and airplane mode off? | هل الواي فاي يعمل ووضع الطيران مغلق؟ | ¿Está activado el Wi-Fi y desactivado el modo avión?
+Is the cable plugged in, and the router on? | هل الكابل موصول والراوتر يعمل؟ | ¿Está conectado el cable y encendido el router?
+{0} takes too long to answer | يتأخر {0} كثيرًا في الرد | {0} tarda demasiado en responder
+The site may be busy, or your connection is slow right now. | قد يكون الموقع مشغولًا أو أن اتصالك بطيء الآن. | Puede que el sitio esté saturado o que tu conexión sea lenta ahora.
+Try again in a moment | حاول مرة أخرى بعد قليل | Inténtalo de nuevo en un momento
+See whether other sites open | تأكد مما إذا كانت المواقع الأخرى تفتح | Comprueba si se abren otros sitios
+{0} doesn't let anyone in right now | لا يستقبل {0} أحدًا الآن | {0} no deja entrar a nadie ahora mismo
+The computer behind this address doesn't answer. | الجهاز الموجود خلف هذا العنوان لا يرد. | El equipo que hay tras esta dirección no responde.
+The site may be down for a while. Try again later | قد يكون الموقع متوقفًا لفترة. حاول لاحقًا | Puede que el sitio esté caído un rato. Inténtalo más tarde
+A firewall, VPN or proxy can also be in the way | قد يكون السبب أيضًا جدار حماية أو VPN أو بروكسي | También puede impedirlo un cortafuegos, una VPN o un proxy
+The connection to {0} was cut | انقطع الاتصال مع {0} | Se cortó la conexión con {0}
+It broke off before the page arrived. | انقطع قبل أن تصل الصفحة. | Se interrumpió antes de que llegara la página.
+If a VPN is on, try without it | إذا كان الـ VPN يعمل فجرّب من دونه | Si usas una VPN, prueba sin ella
+{0} sends you round in circles | يعيد {0} توجيهك في حلقة مفرغة | {0} te hace dar vueltas en círculo
+The site passes you on again and again without ever arriving. | ينقلك الموقع من صفحة إلى أخرى دون أن يصل. | El sitio te redirige una y otra vez sin llegar nunca.
+Old cookies of the site often cause this. Delete them from the menu behind the lock | غالبًا ما تكون ملفات تعريف الارتباط القديمة هي السبب. احذفها من القائمة خلف القفل | Suele deberse a cookies antiguas del sitio. Bórralas en el menú del candado
+{0} can't prove that it is {0} | لا يستطيع {0} إثبات أنه {0} | {0} no puede demostrar que es {0}
+Its certificate is wrong or has expired. Someone could be standing between you and the site, so don't type passwords or card numbers there. | شهادة الموقع خاطئة أو انتهت صلاحيتها. قد يكون هناك من يتنصت بينك وبين الموقع، فلا تكتب فيه كلمات مرور أو أرقام بطاقات. | Su certificado es incorrecto o ha caducado. Alguien podría estar entre tú y el sitio, así que no escribas contraseñas ni números de tarjeta.
+Is the date of your computer right? | هل تاريخ جهازك صحيح؟ | ¿Es correcta la fecha de tu equipo?
+On a public network, sign in to that network first | في الشبكات العامة سجّل الدخول إلى الشبكة أولًا | En una red pública, inicia sesión primero en esa red
+{0} sent nothing to show | لم يرسل {0} شيئًا لعرضه | {0} no envió nada que mostrar
+The site has a problem of its own. Nothing is wrong with your computer. | المشكلة في الموقع نفسه وليست في جهازك. | El problema es del sitio. A tu equipo no le pasa nada.
+{0} didn't open | لم يفتح {0} | {0} no se abrió
+Opening it was stopped before the page arrived. | توقف فتحه قبل أن تصل الصفحة. | Se detuvo antes de que llegara la página.
+Something went wrong on the way. | حدث خطأ في الطريق إليه. | Algo salió mal por el camino.
+Opening {0}… | جارٍ فتح {0}… | Abriendo {0}…
+Details and other ways | التفاصيل وخيارات أخرى | Detalles y otras opciones
+Search for “{0}” | ابحث عن "{0}" | Buscar “{0}”
+The site answered with the number {0}. | رد الموقع بالرقم {0}. | El sitio respondió con el número {0}.
+{0} says | يقول {0} | {0} dice
+{0} has a message without words. | لدى {0} رسالة بلا كلمات. | {0} tiene un mensaje sin texto.
+Leave this page? What you changed may not be saved. | هل تريد مغادرة هذه الصفحة؟ قد لا يُحفظ ما غيّرته. | ¿Salir de esta página? Puede que no se guarden tus cambios.
+Leave the page | مغادرة الصفحة | Salir de la página
+OK | موافق | Aceptar
+No more messages from this page | منع المزيد من رسائل هذه الصفحة | No más mensajes de esta página
+{0} asks for a name and a password. | يطلب {0} اسمًا وكلمة مرور. | {0} pide un nombre y una contraseña.
+Sign in | تسجيل الدخول | Iniciar sesión
+Password | كلمة المرور | Contraseña
+Move | نقل | Mover
+Size | تغيير الحجم | Tamaño
+Bookmark all tabs | إضافة كل علامات التبويب إلى الإشارات | Añadir todas las pestañas a marcadores
+Name this window | تسمية هذه النافذة | Poner nombre a esta ventana
+Name of this window | اسم هذه النافذة | Nombre de esta ventana
+All of these tabs are bookmarked already. | كل هذه التبويبات محفوظة في الإشارات بالفعل. | Todas estas pestañas ya están en marcadores.
+One tab was bookmarked. | حُفظ تبويب واحد في الإشارات. | Se guardó una pestaña en marcadores.
+{0} tabs were bookmarked. | حُفظ {0} تبويبًا في الإشارات. | Se guardaron {0} pestañas en marcadores.
+
+# The homepage's sites
+Add to homepage | إضافة إلى الصفحة الرئيسية | Añadir a la página de inicio
+Remove from homepage | إزالة من الصفحة الرئيسية | Quitar de la página de inicio
+Add with one click | أضف بنقرة واحدة | Añadir con un clic
+Choose a picture | اختر صورة | Elegir una imagen
+Use the site's picture | استخدم صورة الموقع | Usar la imagen del sitio
+{0} is on your homepage now. | {0} موجود الآن في صفحتك الرئيسية. | {0} ya está en tu página de inicio.
+{0} was taken off your homepage. | أُزيل {0} من صفحتك الرئيسية. | {0} se quitó de tu página de inicio.
+
+# Profiles beside each other
+Back into one window | العودة إلى نافذة واحدة | Volver a una sola ventana
+Copied from {0}. Passwords and cookies stayed there. | تم النسخ من {0}. كلمات المرور وملفات تعريف الارتباط بقيت هناك. | Copiado de {0}. Las contraseñas y cookies se quedaron allí.
+Copy from | النسخ من | Copiar de
+Colors and themes | الألوان والسمات | Colores y temas
+Toolbar and layout | شريط الأدوات والترتيب | Barra y disposición
+Sites on the homepage | مواقع الصفحة الرئيسية | Sitios de la página de inicio
+Preferences, such as language and focus | التفضيلات مثل اللغة والتركيز | Preferencias, como idioma y concentración
+Settings for search, downloads and privacy | إعدادات البحث والتنزيلات والخصوصية | Ajustes de búsqueda, descargas y privacidad
+Copy to this profile | نسخ إلى هذا الملف الشخصي | Copiar a este perfil
+Bring something from another profile | إحضار أشياء من ملف شخصي آخر | Traer algo de otro perfil
+Passwords, cookies, sign-ins, history and bookmarks are never copied. | لا تُنسخ أبدًا كلمات المرور أو ملفات تعريف الارتباط أو عمليات تسجيل الدخول أو السجل أو الإشارات. | Nunca se copian contraseñas, cookies, inicios de sesión, historial ni marcadores.
+
+# Split view
+Four tabs beside each other are the most. Take one out first. | أقصى عدد أربع علامات تبويب جنبًا إلى جنب. أخرج واحدة أولًا. | Cuatro pestañas juntas es el máximo. Saca una primero.
+Split view | تقسيم الشاشة | Vista dividida
+Split view, or back to one page | تقسيم الشاشة أو العودة إلى صفحة واحدة | Vista dividida, o volver a una página
+Split view with a new tab | تقسيم الشاشة مع علامة تبويب جديدة | Vista dividida con una pestaña nueva
+Show beside the open tab | العرض بجانب علامة التبويب المفتوحة | Mostrar junto a la pestaña abierta
+Put side by side | ترتيب جنبًا إلى جنب | Poner lado a lado
+Put one below the other | ترتيب واحدة تحت الأخرى | Poner una debajo de otra
+Side by side, or one below the other | جنبًا إلى جنب أو واحدة تحت الأخرى | Lado a lado o una debajo de otra
+Take out of split view | إخراج من تقسيم الشاشة | Sacar de la vista dividida
+Open link in split view | فتح الرابط في تقسيم الشاشة | Abrir enlace en vista dividida
+Let go to show it here | أفلت لعرضها هنا | Suelta para mostrarla aquí
+Go on here | المتابعة هنا | Seguir aquí
+Change the size of the parts | تغيير حجم الأجزاء | Cambiar el tamaño de las partes
+
+# Passwords
+Passkeys | مفاتيح المرور | Claves de acceso
+Checkup | الفحص | Revisión
+Name copied. | تم نسخ الاسم. | Nombre copiado.
+Saved. | تم الحفظ. | Guardado.
+Suggest a strong password | اقتراح كلمة مرور قوية | Sugerir una contraseña segura
+A strong password was filled in. Dust offers to remember it when you go on. | تم إدخال كلمة مرور قوية. سيعرض Dust حفظها عندما تتابع. | Se ha escrito una contraseña segura. Dust ofrecerá recordarla cuando sigas.
+Dust can't make sure that it's you, because this Windows account has no PIN. Go on? | لا يستطيع Dust التأكد من هويتك لأن حساب Windows هذا بلا رمز PIN. هل تتابع؟ | Dust no puede comprobar que eres tú, porque esta cuenta de Windows no tiene PIN. ¿Seguir?
+Enter the address of a site with https, and a password. | أدخل عنوان موقع يستخدم https وكلمة مرور. | Escribe la dirección de un sitio con https y una contraseña.
+There is already an account with this name on that site. | يوجد حساب بهذا الاسم على ذلك الموقع بالفعل. | Ya hay una cuenta con ese nombre en ese sitio.
+Give the file a password of at least 8 characters. | اختر للملف كلمة مرور من 8 أحرف على الأقل. | Dale al archivo una contraseña de al menos 8 caracteres.
+Save your passwords | حفظ كلمات المرور | Guardar tus contraseñas
+Locked passwords (*.dustkeys) | كلمات مرور مقفلة (*.dustkeys) | Contraseñas bloqueadas (*.dustkeys)
+{0} passwords were written to a locked file. Without its password nobody can open it, not even you. | كُتبت {0} كلمة مرور في ملف مقفل. لا أحد يستطيع فتحه دون كلمة مروره، ولا حتى أنت. | Se han escrito {0} contraseñas en un archivo bloqueado. Sin su contraseña nadie puede abrirlo, ni siquiera tú.
+The file couldn't be written. | تعذرت كتابة الملف. | No se pudo escribir el archivo.
+That password doesn't open the file. | كلمة المرور هذه لا تفتح الملف. | Esa contraseña no abre el archivo.
+Open passwords | فتح كلمات المرور | Abrir contraseñas
+Sealed with your Windows account. It never leaves this computer. | محمية بحساب Windows الخاص بك ولا تغادر هذا الكمبيوتر أبدًا. | Protegida con tu cuenta de Windows. Nunca sale de este equipo.
+Copy name | نسخ الاسم | Copiar nombre
+Address of the site | عنوان الموقع | Dirección del sitio
+Name or email | الاسم أو البريد الإلكتروني | Nombre o correo
+New password, or empty to keep it | كلمة مرور جديدة، أو اتركها فارغة للإبقاء عليها | Contraseña nueva, o vacío para conservarla
+Length | الطول | Longitud
+Make a strong one | إنشاء كلمة قوية | Crear una segura
+Digits | أرقام | Dígitos
+Signs | رموز | Símbolos
+Search passwords | البحث في كلمات المرور | Buscar contraseñas
+Nothing found. | لم يُعثر على شيء. | No se encontró nada.
+Passkeys are kept by Windows | يحتفظ Windows بمفاتيح المرور | Windows guarda las claves de acceso
+Sites can use them in Dust with your face, finger or PIN. Windows makes and keeps them, so they are listed and deleted there. | تستطيع المواقع استخدامها في Dust بوجهك أو إصبعك أو رمز PIN. ينشئها Windows ويحتفظ بها، لذلك تُعرض وتُحذف هناك. | Los sitios pueden usarlas en Dust con tu cara, dedo o PIN. Windows las crea y guarda, así que se ven y borran allí.
+Open in Windows | فتح في Windows | Abrir en Windows
+Weak and reused passwords | كلمات المرور الضعيفة والمكررة | Contraseñas débiles y repetidas
+Looked for on this computer only. Nothing is sent. | يتم الفحص على هذا الكمبيوتر فقط ولا يُرسل شيء. | Se buscan solo en este equipo. No se envía nada.
+Check | فحص | Comprobar
+Check again | فحص مرة أخرى | Comprobar de nuevo
+Passwords from known leaks | كلمات مرور من تسريبات معروفة | Contraseñas de filtraciones conocidas
+Asks Have I Been Pwned. It gets the first 5 of 40 characters of a fingerprint, which many passwords share, and never a password, name or site. | يسأل موقع Have I Been Pwned. يصله أول 5 أحرف من 40 من بصمة تشترك فيها كلمات مرور كثيرة، ولا تصله أبدًا كلمة مرور أو اسم أو موقع. | Pregunta a Have I Been Pwned. Recibe los 5 primeros de los 40 caracteres de una huella que comparten muchas contraseñas, y nunca una contraseña, nombre o sitio.
+The list of leaks couldn't be reached. Try again later. | تعذر الوصول إلى قائمة التسريبات. حاول لاحقًا. | No se pudo consultar la lista de filtraciones. Inténtalo más tarde.
+Leaked: {0} | مسرّبة: {0} | Filtradas: {0}
+Change these first. Others know them. | غيّر هذه أولًا، فهناك من يعرفها. | Cambia estas primero. Otros las conocen.
+None of your passwords is on the list. | لا توجد أي من كلمات مرورك في القائمة. | Ninguna de tus contraseñas está en la lista.
+Leaked | مسرّبة | Filtrada
+Reused: {0} | مكررة: {0} | Repetidas: {0}
+If one of these sites is broken into, the others are open too. | إذا اختُرق أحد هذه المواقع أصبحت البقية مكشوفة أيضًا. | Si entran en uno de estos sitios, los otros también quedan abiertos.
+Every account has its own password. | لكل حساب كلمة مروره الخاصة. | Cada cuenta tiene su propia contraseña.
+Same password | نفس كلمة المرور | Misma contraseña
+Weak: {0} | ضعيفة: {0} | Débiles: {0}
+These are quick to guess. | هذه سهلة التخمين. | Estas son fáciles de adivinar.
+None of them is easy to guess. | لا توجد كلمة سهلة التخمين. | Ninguna es fácil de adivinar.
+Weak | ضعيفة | Débil
+Password for the file | كلمة مرور الملف | Contraseña del archivo
+Export | تصدير | Exportar
+Ask Windows before filling in | سؤال Windows قبل التعبئة | Preguntar a Windows antes de rellenar
+With your face, finger or PIN. It asks again after three minutes. | بوجهك أو إصبعك أو رمز PIN. يسأل مجددًا بعد ثلاث دقائق. | Con tu cara, dedo o PIN. Vuelve a preguntar a los tres minutos.
+A CSV file from Chrome, Edge or Firefox, or a locked file from Dust. | ملف CSV من Chrome أو Edge أو Firefox، أو ملف مقفل من Dust. | Un archivo CSV de Chrome, Edge o Firefox, o un archivo bloqueado de Dust.
+Export to a locked file | التصدير إلى ملف مقفل | Exportar a un archivo bloqueado
+Encrypted with the password you give it, at least 8 characters. Dust never writes passwords to a file that anyone can read. | مشفّر بكلمة المرور التي تختارها، 8 أحرف على الأقل. لا يكتب Dust كلمات المرور أبدًا في ملف يستطيع أي شخص قراءته. | Cifrado con la contraseña que le des, de al menos 8 caracteres. Dust nunca escribe contraseñas en un archivo que cualquiera pueda leer.
+Delete all saved passwords | حذف كل كلمات المرور المحفوظة | Eliminar todas las contraseñas guardadas
+This file is locked | هذا الملف مقفل | Este archivo está bloqueado
+
+# Where extensions work
+Only on {0} | فقط على {0} | Solo en {0}
+That isn't the address of a site. | هذا ليس عنوان موقع. | Eso no es la dirección de un sitio.
+Changed. Reload open pages to see it there. | تم التغيير. أعد تحميل الصفحات المفتوحة لترى الأثر. | Cambiado. Recarga las páginas abiertas para verlo.
+Where it works | أين تعمل | Dónde funciona
+Every site it asked for | كل المواقع التي طلبتها | Todos los sitios que pidió
+Only these sites | هذه المواقع فقط | Solo estos sitios
+Address of a site | عنوان موقع | Dirección de un sitio
+Take away {0} | إزالة {0} | Quitar {0}
+What it blocks with the engine's own rules is blocked everywhere all the same. | ما تحجبه بقواعد المحرك نفسه يظل محجوبًا في كل مكان. | Lo que bloquea con las reglas del motor se bloquea igualmente en todas partes.
+Hide from the toolbar | إخفاء من شريط الأدوات | Ocultar de la barra
+Show in the toolbar | إظهار في شريط الأدوات | Mostrar en la barra
+
+# Focus rounds and screen time
+Screen time | وقت الاستخدام | Tiempo de uso
+Time limits | حدود الوقت | Límites de tiempo
+less than a minute | أقل من دقيقة | menos de un minuto
+{0} h {1} min | {0} س {1} د | {0} h {1} min
+{0} h | {0} س | {0} h
+{0} min | {0} د | {0} min
+In focus sessions | في جلسات التركيز | En sesiones de concentración
+For fun | ترفيه | Ocio
+Not for fun | ليس ترفيهًا | No es ocio
+Everything else | غير ذلك | Todo lo demás
+Screen time is off | وقت الاستخدام متوقف | El tiempo de uso está desactivado
+Nothing is counted. | لا يُحسب أي شيء. | No se cuenta nada.
+Turn on | تشغيل | Activar
+Time range | الفترة | Periodo
+Day | يوم | Día
+7 days | 7 أيام | 7 días
+30 days | 30 يومًا | 30 días
+Earlier | أقدم | Antes
+Later | أحدث | Después
+than the day before | من اليوم السابق | que el día anterior
+than yesterday | من أمس | que ayer
+than the 7 days before | من الأيام السبعة السابقة | que los 7 días anteriores
+than the 30 days before | من الثلاثين يومًا السابقة | que los 30 días anteriores
+As long as before | مثل السابق | Igual que antes
+{0} more {1~} | أكثر {1~} بـ {0} | {0} más {1~}
+{0} less {1~} | أقل {1~} بـ {0} | {0} menos {1~}
+Nothing was counted here yet. Time counts only while a page is in front of you. | لم يُحسب شيء هنا بعد. يُحسب الوقت فقط والصفحة أمامك. | Aún no se ha contado nada aquí. El tiempo cuenta solo mientras tienes una página delante.
+On an average day | المتوسط في اليوم | En un día normal
+Looked at | مدة المشاهدة | Tiempo de uso
+In all | الإجمالي | En total
+Most used sites | المواقع الأكثر استخدامًا | Sitios más usados
+Limit for {0} | حد {0} | Límite de {0}
+Press to change what this site is for | اضغط لتغيير نوع هذا الموقع | Pulsa para cambiar para qué es este sitio
+Show all {0} | عرض الكل ({0}) | Mostrar los {0}
+Tabs that are open now | العلامات المفتوحة الآن | Pestañas abiertas ahora
+{0} a day | {0} في اليوم | {0} al día
+Time a day | الوقت في اليوم | Tiempo al día
+When a site has had its time for the day, Dust covers it. You can still give it more. | عندما ينتهي وقت الموقع لليوم يغطيه Dust. ويمكنك منحه وقتًا إضافيًا. | Cuando un sitio agota su tiempo del día, Dust lo cubre. Aún puedes darle más.
+Limits wait while screen time is off. | لا تعمل الحدود ووقت الاستخدام متوقف. | Los límites esperan mientras el tiempo de uso está desactivado.
+{0} of {1} today | {0} من {1} اليوم | {0} de {1} hoy
+No limits yet. | لا توجد حدود بعد. | Aún no hay límites.
+That's enough of {0} for today | يكفي {0} لهذا اليوم | Basta de {0} por hoy
+You wanted at most {0} a day there. It opens again tomorrow. | اخترت {0} في اليوم كحد أقصى هنا. سيفتح مجددًا غدًا. | Querías como mucho {0} al día ahí. Se abre de nuevo mañana.
+Open it for the rest of today | فتحه بقية اليوم | Abrirlo el resto del día
+Change the limit | تغيير الحد | Cambiar el límite
+Last 7 days | آخر 7 أيام | Últimos 7 días
+Finished rounds | الجولات المكتملة | Rondas terminadas
+Days in a row | أيام متتالية | Días seguidos
+You are focusing now | أنت في جلسة تركيز الآن | Te estás concentrando ahora
+Start a focus session | بدء جلسة تركيز | Empezar una sesión
+Closed during focus | مغلقة أثناء التركيز | Cerrados durante la concentración
+Dust asks before one of these opens. | يسألك Dust قبل فتح أي منها. | Dust pregunta antes de abrir uno de estos.
+Always open during focus | مفتوحة دائمًا أثناء التركيز | Siempre abiertos durante la concentración
+These open without a question, also when you stay on one site. | تفتح دون سؤال، حتى عند البقاء في موقع واحد. | Se abren sin preguntar, también si te quedas en un sitio.
+Breaks and quiet | الراحة والهدوء | Descansos y calma
+Length of a break | مدة الراحة | Duración del descanso
+Every fourth break is three times as long. | كل راحة رابعة أطول بثلاث مرات. | Cada cuarto descanso dura el triple.
+Tell me when a round or a break is over | تنبيهي عند انتهاء جولة أو راحة | Avisarme al acabar una ronda o un descanso
+With a card in the corner of the screen. | ببطاقة في زاوية الشاشة. | Con una tarjeta en la esquina de la pantalla.
+Put buttons and bookmarks away | إخفاء الأزرار والإشارات المرجعية | Guardar botones y marcadores
+Only the address and the menu stay during a session. | يبقى العنوان والقائمة فقط أثناء الجلسة. | Solo quedan la dirección y el menú durante la sesión.
+Only the address and the menu stay | يبقى العنوان والقائمة فقط | Solo quedan la dirección y el menú
+Count screen time | حساب وقت الاستخدام | Contar el tiempo de uso
+Only pages in front of you count, not tabs behind them, and not while you are away. Private windows never count. | تُحسب الصفحات التي أمامك فقط، لا العلامات في الخلفية ولا وأنت بعيد. والنوافذ الخاصة لا تُحسب أبدًا. | Solo cuentan las páginas que tienes delante, no las pestañas de detrás ni mientras no estás. Las ventanas privadas nunca cuentan.
+Delete everything that was counted | حذف كل ما حُسب | Borrar todo lo contado
+Limits and lists of sites stay. | تبقى الحدود وقوائم المواقع. | Los límites y las listas de sitios se quedan.
+All of this stays in this profile on this computer, for 100 days. Nothing is sent anywhere. | كل هذا يبقى في هذا الملف الشخصي على هذا الجهاز لمدة 100 يوم، ولا يُرسل إلى أي مكان. | Todo esto se queda en este perfil y en este equipo durante 100 días. No se envía a ningún sitio.
+Delete all of your screen time and focus statistics? This can't be undone. | حذف كل بيانات وقت الاستخدام وإحصاءات التركيز؟ لا يمكن التراجع عن ذلك. | ¿Borrar todo tu tiempo de uso y las estadísticas de concentración? No se puede deshacer.
+Your focus session waited for you. Press Resume to go on. | جلسة التركيز في انتظارك. اضغط استئناف للمتابعة. | Tu sesión de concentración te esperaba. Pulsa Reanudar para seguir.
+Resume | استئناف | Reanudar
+paused | متوقفة مؤقتًا | en pausa
+Paused | متوقفة مؤقتًا | En pausa
+Break | راحة | Descanso
+Time for a break | وقت الراحة | Hora de descansar
+You have {0} minutes. Look away from the screen and move a little. | أمامك {0} دقائق. أبعد نظرك عن الشاشة وتحرك قليلًا.^أمامك {0} دقيقة. أبعد نظرك عن الشاشة وتحرك قليلًا. | Tienes {0} minutos. Aparta la vista de la pantalla y muévete un poco.
+The break is over | انتهت الراحة | El descanso ha terminado
+The next round has begun. | بدأت الجولة التالية. | La siguiente ronda ha empezado.
+Focus session finished | انتهت جلسة التركيز | Sesión terminada
+Well done. Take as long a break as you like. | أحسنت. خذ راحة كما تحب. | Bien hecho. Descansa cuanto quieras.
+Calm sound | صوت هادئ | Sonido relajante
+Rain | مطر | Lluvia
+Waves | أمواج | Olas
+Deep noise | ضوضاء عميقة | Ruido grave
+Statistics and settings | الإحصاءات والإعدادات | Estadísticas y ajustes
+Take a break before you go on. | خذ راحة قبل أن تكمل. | Descansa antes de seguir.
+Round {0} of {1} | الجولة {0} من {1} | Ronda {0} de {1}
+End the break | إنهاء الراحة | Terminar el descanso
+Take the break now | الراحة الآن | Descansar ahora
+Rounds | الجولات | Rondas
+One, without breaks | واحدة بلا راحة | Una, sin descansos
+{0} rounds, breaks of {1} min | {0} جولات، راحة {1} د | {0} rondas, descansos de {1} min
+Work and rest by turns, as in Pomodoro | عمل ثم راحة بالتناوب، مثل بومودورو | Trabajo y descanso por turnos, como en Pomodoro
+One site is closed meanwhile. | موقع واحد مغلق خلال ذلك. | Un sitio está cerrado mientras tanto.
+{0} sites are closed meanwhile. | {0} مواقع مغلقة خلال ذلك.^{0} موقعًا مغلقًا خلال ذلك. | {0} sitios están cerrados mientras tanto.
+Rounds, closed sites and statistics | الجولات والمواقع المغلقة والإحصاءات | Rondas, sitios cerrados y estadísticas
+They have a page of their own, together with screen time. | لها صفحة خاصة مع وقت الاستخدام. | Tienen su propia página, junto con el tiempo de uso.
+Open screen time | فتح وقت الاستخدام | Abrir tiempo de uso
+
+# The shield
+Your own rules | قواعدك الخاصة | Tus propias reglas
+One on each line, written as for uBlock Origin or AdGuard. They come before the lists. | قاعدة في كل سطر، بصيغة uBlock Origin أو AdGuard. ولها الأولوية على القوائم. | Una por línea, como en uBlock Origin o AdGuard. Van antes que las listas.
+Saved. Reload open pages to see it there. | تم الحفظ. أعد تحميل الصفحات المفتوحة لترى الأثر. | Guardado. Recarga las páginas abiertas para verlo.
+How much is stopped | مستوى الحماية | Cuánto se bloquea
+Strict also closes windows that Dust would otherwise ask about. If a site stops working, choose less or turn protection off there. | المستوى الصارم يغلق أيضًا النوافذ التي يسأل عنها Dust عادةً. إذا تعطل موقع فاختر مستوى أقل أو أوقف الحماية فيه. | El estricto también cierra ventanas por las que Dust preguntaría. Si un sitio deja de funcionar, elige menos o desactiva la protección allí.
+Ads only | الإعلانات فقط | Solo anuncios
+Ads and trackers | الإعلانات وأدوات التتبع | Anuncios y rastreadores
+Go past pages between links | تخطي الصفحات الوسيطة بين الروابط | Saltar páginas intermedias
+Google, Facebook, YouTube and others show one before they open a link. Dust goes where the link says at once. Waiting pages that hide where they lead can't be passed. | يعرض Google وFacebook وYouTube وغيرها صفحة قبل فتح الرابط، فينتقل Dust مباشرة إلى وجهته. أما صفحات الانتظار التي تخفي وجهتها فلا يمكن تخطيها. | Google, Facebook, YouTube y otros muestran una antes de abrir un enlace. Dust va directo a donde dice el enlace. Las páginas de espera que ocultan su destino no se pueden saltar.
+Nothing is stopped there. | لا يُحجب فيها أي شيء. | Allí no se bloquea nada.
+Rules in use: {0} | القواعد المستخدمة: {0} | Reglas en uso: {0}
+Dust can't use line {0}. | لا يستطيع Dust استخدام السطر {0}. | Dust no puede usar la línea {0}.
+Ads stopped | إعلانات محجوبة | Anuncios bloqueados
+Trackers stopped | أدوات تتبع محجوبة | Rastreadores bloqueados
+Windows and visits stopped | نوافذ وتحويلات محجوبة | Ventanas y visitas bloqueadas
+Pages passed | صفحات تم تخطيها | Páginas saltadas
+Since {0} | منذ {0} | Desde el {0}
+
+# Updates and the default browser
+Go back to the version from before the last update? Dust closes and opens again. Your data stays. | هل تريد الرجوع إلى الإصدار السابق للتحديث الأخير؟ سيُغلق Dust ثم يُفتح من جديد، وتبقى بياناتك. | ¿Volver a la versión anterior a la última actualización? Dust se cierra y se abre de nuevo. Tus datos se quedan.
+Windows doesn't know this copy of Dust. Install Dust with its installer first. | لا يعرف Windows هذه النسخة من Dust. ثبّت Dust ببرنامج التثبيت أولًا. | Windows no conoce esta copia de Dust. Instala Dust con su instalador primero.
+The installer couldn't be started. Your version of Dust is unchanged. | تعذر تشغيل برنامج التثبيت. لم يتغير إصدار Dust لديك. | No se pudo iniciar el instalador. Tu versión de Dust no ha cambiado.
+Open links from other programs in Dust? Choose it as your default browser in Windows. | هل تريد فتح روابط البرامج الأخرى في Dust؟ اختره متصفحًا افتراضيًا في Windows. | ¿Abrir en Dust los enlaces de otros programas? Elígelo como navegador predeterminado en Windows.
+Choose Dust | اختيار Dust | Elegir Dust
+Don't ask again | لا تسأل مجددًا | No volver a preguntar
+Dust is now version {0}. | أصبح Dust بالإصدار {0}. | Dust ahora es la versión {0}.
+You are back on version {0}. | عدت إلى الإصدار {0}. | Has vuelto a la versión {0}.
+The update to {0} didn't work here, so your earlier version is back. Nothing was lost. | لم ينجح التحديث إلى {0} على هذا الجهاز، فعاد إصدارك السابق. لم يُفقد شيء. | La actualización a {0} no funcionó aquí, así que ha vuelto tu versión anterior. No se perdió nada.
+What's new | ما الجديد | Novedades
+Dust {0} is ready. It goes in when you close Dust, or now. | Dust {0} جاهز. سيُثبَّت عند إغلاق Dust، أو الآن. | Dust {0} está listo. Se instala al cerrar Dust, o ahora.
+Restart now | إعادة التشغيل الآن | Reiniciar ahora
+Dust {0} is out. | صدر Dust {0}. | Ha salido Dust {0}.
+See it | عرض | Verla
+Updates | التحديثات | Actualizaciones
+By itself | تلقائيًا | Automáticamente
+Tell me first | أخبرني أولًا | Avisarme primero
+Only when I ask | عندما أطلب فقط | Solo cuando lo pida
+Stable | المستقر | Estable
+Beta | التجريبي | Beta
+Nightly | اليومي | Nocturna
+This copy was built without the key that proves a release is real, so it can't be updated from here yet. | بُنيت هذه النسخة دون المفتاح الذي يثبت صحة الإصدارات، لذا لا يمكن تحديثها من هنا بعد. | Esta copia se creó sin la clave que prueba que una versión es auténtica, así que aún no se puede actualizar desde aquí.
+Looking for a newer version… | جارٍ البحث عن إصدار أحدث… | Buscando una versión más nueva…
+Dust {0} was loaded and checked. It goes in when you close Dust. | تم تنزيل Dust {0} والتحقق منه. سيُثبَّت عند إغلاق Dust. | Dust {0} se descargó y comprobó. Se instala al cerrar Dust.
+This is the newest version. | هذا أحدث إصدار. | Esta es la versión más nueva.
+No version has been published yet. | لم يُنشر أي إصدار بعد. | Aún no se ha publicado ninguna versión.
+A newer version was found, but it isn't signed by Dust's maker or is damaged. It was not used. | عُثر على إصدار أحدث لكنه غير موقّع من صانع Dust أو تالف، فلم يُستخدم. | Se encontró una versión más nueva, pero no está firmada por el creador de Dust o está dañada. No se usó.
+The list of versions couldn't be reached. Nothing was changed. | تعذر الوصول إلى قائمة الإصدارات. لم يتغير شيء. | No se pudo acceder a la lista de versiones. No se cambió nada.
+Last look: {0} | آخر بحث: {0} | Última comprobación: {0}
+Check now | تحقق الآن | Comprobar ahora
+Load it | تنزيل | Descargar
+New in {0} | الجديد في {0} | Novedades de {0}
+This copy wasn't put here by the installer, so it only tells you about newer versions. | لم يضع برنامج التثبيت هذه النسخة هنا، لذا تكتفي بإخبارك بالإصدارات الأحدث. | Esta copia no la puso el instalador, así que solo te avisa de versiones nuevas.
+Go back to {0} | الرجوع إلى {0} | Volver a {0}
+The version from before the last update is still here. Your data stays. | ما زال الإصدار السابق للتحديث الأخير موجودًا. تبقى بياناتك. | La versión anterior a la última actualización sigue aquí. Tus datos se quedan.
+New versions | الإصدارات الجديدة | Versiones nuevas
+Every version is checked against its maker's signature first, and must start here before it takes the place of this one. If it doesn't, this one stays. | يُتحقق من توقيع كل إصدار أولًا، ويجب أن يعمل هنا قبل أن يحل محل الإصدار الحالي. وإن لم يعمل يبقى الحالي. | Primero se comprueba la firma de cada versión, y debe arrancar aquí antes de sustituir a esta. Si no lo hace, esta se queda.
+Which versions | نوع الإصدارات | Qué versiones
+Beta gets new things earlier, and Nightly every step. Both can have mistakes. | التجريبي يحصل على الجديد مبكرًا، واليومي على كل خطوة. وقد يحتوي كلاهما على أخطاء. | Beta recibe antes las novedades y Nocturna cada paso. Ambas pueden tener errores.
+Default browser | المتصفح الافتراضي | Navegador predeterminado
+Links from other programs open in Dust. Windows asks you to choose this yourself. | تُفتح روابط البرامج الأخرى في Dust. يطلب Windows أن تختار ذلك بنفسك. | Los enlaces de otros programas se abren en Dust. Windows te pide que lo elijas tú.
+Dust is your default browser. | Dust هو متصفحك الافتراضي. | Dust es tu navegador predeterminado.
+Lighter videos on YouTube | فيديوهات أخف على YouTube | Vídeos más ligeros en YouTube
+For computers that get hot or stutter: asks for a format that nearly every graphics card can play by itself. The sharpest is then 1080p. Counts from the next page on. | للأجهزة التي تسخن أو يتقطع فيها الفيديو: يطلب صيغة تشغلها معظم بطاقات الرسوميات بنفسها. أعلى دقة عندها 1080p. يبدأ من الصفحة التالية. | Para equipos que se calientan o van a tirones: pide un formato que casi cualquier tarjeta gráfica reproduce sola. Lo más nítido es entonces 1080p. Cuenta desde la página siguiente.
+Since when | منذ متى | Desde cuándo

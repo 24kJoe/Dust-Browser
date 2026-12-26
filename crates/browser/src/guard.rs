@@ -1,7 +1,7 @@
 //! Stands between a page and what it loads, opens and leads to. Also hears what Dust's own small script inside pages has to say.
 
 use crate::{engine::text, events::*};
-use browser_core::{Url, film::Film, trick, shield::{self, Press, Shield, Verdict, same_page}};
+use browser_core::{Url, film::Film, trick, shield::{self, Own, Press, Shield, Totals, Verdict, What, same_page}};
 use serde::Deserialize;
 use serde_json::json;
 use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc, time::{Duration, Instant}};
@@ -43,6 +43,11 @@ struct Guard {
     /// Sites on which everything may load.
     free: HashSet<String>,
     shield: Option<Arc<Shield>>,
+    own: Option<Own>,
+    level: u32,
+    skips: bool,
+    light: bool,
+    totals: Totals,
     tabs: HashMap<TabId, Watched>,
 }
 
@@ -55,13 +60,52 @@ fn name(url: &Url) -> Option<&str> {
 }
 
 impl Guard {
+    /// On the highest level nobody is asked about a window that was not pressed for.
+    fn strict(&self, verdict: Verdict, press: Option<&Press>, url: &Url) -> Verdict {
+        let pressed = matches!(press, Some(Press::Link(link)) if same_page(link, url));
+        if self.level > 1 && verdict == Verdict::Ask && !pressed { Verdict::Drop } else { verdict }
+    }
+
     fn works_on(&self, page: &Url) -> bool {
         self.on && name(page).is_some_and(|n| !self.free.contains(n))
     }
 }
 
-pub fn set(on: bool, free: impl IntoIterator<Item = String>) {
-    GUARD.with_borrow_mut(|g| (g.on, g.free) = (on, free.into_iter().collect()));
+pub fn set(on: bool, level: u32, skips: bool, free: impl IntoIterator<Item = String>) {
+    GUARD.with_borrow_mut(|g| (g.on, g.level, g.skips, g.free) = (on, level, skips, free.into_iter().collect()));
+}
+
+/// Asks YouTube only for films that nearly every graphics card can decode by itself.
+pub fn set_light(light: bool) {
+    GUARD.with_borrow_mut(|g| g.light = light);
+}
+
+/// Uses the person's own rules. Gives back how many there are, and the lines that say nothing Dust knows.
+pub fn set_own(rules: &str) -> (usize, Vec<usize>) {
+    let own = Own::read(rules);
+    let found = (own.good, own.bad.clone());
+    GUARD.with_borrow_mut(|g| g.own = (own.good > 0).then_some(own));
+    found
+}
+
+pub fn totals() -> Totals {
+    GUARD.with_borrow(|g| g.totals)
+}
+
+pub fn count_from(totals: Totals) {
+    GUARD.with_borrow_mut(|g| g.totals = totals);
+}
+
+/// The place that a page between two others leads to, if Dust should go there at once.
+pub fn past(url: &Url, page: Option<&Url>) -> Option<Url> {
+    GUARD.with_borrow_mut(|g| {
+        if !g.skips || !g.works_on(page.unwrap_or(url)) {
+            return None;
+        }
+        let to = shield::beyond(url)?;
+        g.totals.between += 1;
+        Some(to)
+    })
 }
 
 pub fn arm(shield: Arc<Shield>) {
@@ -118,8 +162,10 @@ pub fn window(tab: TabId, target: &Url, page: &Url, frame: Option<&Url>) -> Verd
             return Verdict::Open;
         }
         let verdict = shield::judge(g.shield.as_deref(), target, page, frame, press.as_ref());
+        let verdict = g.strict(verdict, press.as_ref(), target);
         if verdict != Verdict::Open {
             g.tabs.entry(tab).or_default().stopped += 1;
+            g.totals.windows += 1;
         }
         verdict
     })
@@ -148,8 +194,9 @@ pub fn visit(tab: TabId, id: u64, url: &Url, page: Option<&Url>, again: bool, re
         };
         if verdict != Verdict::Open {
             (w.moving, w.stopped) = (false, w.stopped + 1);
+            g.totals.windows += 1;
         }
-        verdict
+        g.strict(verdict, press.as_ref(), url)
     })
 }
 
@@ -219,7 +266,14 @@ pub fn watch_films(core: &ICoreWebView2, tab: TabId) {
             hosts.push("localhost");
         }
         let rules = json!({ "hosts": hosts, "cut": film.cut, "own": film.own }).to_string();
-        (on.then(|| include_str!("../ui/film.js").replace("/*RULES*/", &rules)), w.film.0.take(), w.film.1)
+        let mut script = String::new();
+        if g.light {
+            script += &include_str!("../ui/light.js").replace("/*HOSTS*/", &json!(hosts).to_string());
+        }
+        if on {
+            script += &include_str!("../ui/film.js").replace("/*RULES*/", &rules);
+        }
+        ((!script.is_empty()).then_some(script), w.film.0.take(), w.film.1)
     });
     unsafe {
         if let Some(old) = old {
@@ -273,9 +327,18 @@ pub fn stops(tab: TabId, core: &ICoreWebView2, url: &str, kind: COREWEBVIEW2_WEB
 /// Whether something that `from` wants to load is stopped on this page.
 fn stops_part(tab: TabId, url: &str, from: &str, page: &str, word: &str) -> bool {
     GUARD.with_borrow_mut(|g| {
-        let Some(shield) = g.shield.clone().filter(|_| g.on) else { return false };
-        if !shield.blocks(url, from, word) || !Url::parse(page).is_ok_and(|p| g.works_on(&p)) {
+        if !g.on {
             return false;
+        }
+        let what = match g.own.as_ref().and_then(|own| own.says(url, from, word)) {
+            Some(true) => return false,
+            Some(false) => Some(What::Ad),
+            None => g.shield.as_ref().and_then(|s| s.stops(url, from, word, g.level > 0)),
+        };
+        let Some(what) = what.filter(|_| Url::parse(page).is_ok_and(|p| g.works_on(&p))) else { return false };
+        match what {
+            What::Ad => g.totals.ads += 1,
+            What::Tracker => g.totals.trackers += 1,
         }
         g.tabs.entry(tab).or_default().stopped += 1;
         true
@@ -291,7 +354,7 @@ enum Heard {
     Press { link: Option<String>, on: String, #[serde(default)] lures: bool },
     Login { site: String, user: String, secret: String },
     Calm,
-    Field { site: String, x: f64, y: f64, w: f64, h: f64 },
+    Field { site: String, x: f64, y: f64, w: f64, h: f64, #[serde(default)] fresh: bool },
     Into,
     Left,
 }
@@ -354,15 +417,27 @@ pub fn give_voice(core: &ICoreWebView2) -> Result<()> {
     call(core, w!("Runtime.addBinding"), json!({ "name": "dustTell", "executionContextName": WORLD }))
 }
 
+/// Adds what the person's own rules hide, and takes away what they keep.
+fn with_own(page: &str, css: String, more: impl Fn(&Own, &shield::Hiding) -> String) -> String {
+    GUARD.with_borrow(|g| match &g.own {
+        Some(own) => {
+            let mine = own.hiding(page);
+            mine.spare(css) + &more(own, &mine)
+        }
+        None => css,
+    })
+}
+
 fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<()> {
     let shield_for = |page: &str| GUARD.with_borrow(|g| g.shield.clone().filter(|_| Url::parse(page).is_ok_and(|p| g.works_on(&p))));
     match heard {
         Heard::Hello { page } => if let Some(shield) = shield_for(&page) {
             let hiding = shield.hiding(&page);
-            return answer(core, context, "dustHide", &[&hiding.css, if hiding.more { "more" } else { "" }]);
+            let css = with_own(&page, hiding.css.clone(), |_, mine| mine.css.clone());
+            return answer(core, context, "dustHide", &[&css, if hiding.more { "more" } else { "" }]);
         },
         Heard::Names { page, classes, ids } => if let Some(shield) = shield_for(&page) {
-            let css = shield.hiding_for(&shield.hiding(&page), &classes, &ids);
+            let css = with_own(&page, shield.hiding_for(&shield.hiding(&page), &classes, &ids), |own, mine| own.hiding_for(mine, &classes, &ids));
             if !css.is_empty() {
                 return answer(core, context, "dustHide", &[&css, ""]);
             }
@@ -380,7 +455,7 @@ fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<
         }
         Heard::Login { site, user, secret } => post(Event::Login { tab, site, user, secret }),
         Heard::Calm => post(Event::Calm(tab)),
-        Heard::Field { site, x, y, w, h } => post(Event::Field { tab, context, site, place: [x, y, w, h].map(|v| v.clamp(-1e5, 1e5) as i32) }),
+        Heard::Field { site, x, y, w, h, fresh } => post(Event::Field { tab, context, site, fresh, place: [x, y, w, h].map(|v| v.clamp(-1e5, 1e5) as i32) }),
         Heard::Into => post(Event::FieldKeys),
         Heard::Left => post(Event::FieldLeft),
     }

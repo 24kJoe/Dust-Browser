@@ -2,6 +2,7 @@
 //! Installs Dust and takes it away again, in a window of its own.
 
 mod pack;
+mod renew;
 mod window;
 mod work;
 
@@ -20,6 +21,17 @@ pub struct Wish {
     pub trial: Option<PathBuf>,
     /// The folder in which Dust gets its own, for a quiet run.
     to: Option<PathBuf>,
+    /// Takes the place of the version that runs, and keeps that one.
+    update: bool,
+    /// Lets the version from before the last update come back.
+    back: bool,
+    /// Waits for Dust to close by itself, and does nothing if it stays open.
+    when_closed: bool,
+    /// The profile that opens again afterwards.
+    reopen: Option<String>,
+    data_dir: Option<PathBuf>,
+    /// Where Dust reads how it went.
+    report: Option<PathBuf>,
     /// Where the Dust is that this uninstaller belongs to.
     from: Option<PathBuf>,
 }
@@ -38,12 +50,19 @@ fn main() {
             "--quiet" | "/s" | "/silent" | "/verysilent" => wish.quiet = true,
             "--data-too" => wish.data_too = true,
             "--away" => wish.away = true,
+            "--update" => (wish.update, wish.quiet) = (true, true),
+            "--back" => (wish.back, wish.quiet) = (true, true),
+            "--when-closed" => wish.when_closed = true,
+            "--reopen" => wish.reopen = args.next().and_then(|a| a.into_string().ok()),
+            "--data-dir" => wish.data_dir = args.next().map(PathBuf::from),
+            "--report" => wish.report = args.next().map(PathBuf::from),
             "--trial" => wish.trial = args.next().map(PathBuf::from),
             "--to" => wish.to = args.next().map(PathBuf::from),
             "--from" => wish.from = args.next().map(PathBuf::from),
             "--pack" => {
                 let (Some(program), Some(to)) = (args.next(), args.next()) else { std::process::exit(2) };
-                if let Err(e) = pack::make(Path::new(&program), Path::new(&to)) {
+                let uninstaller = args.next().map(PathBuf::from);
+                if let Err(e) = pack::make(Path::new(&program), Path::new(&to), uninstaller.as_deref()) {
                     eprintln!("{e}");
                     std::process::exit(1);
                 }
@@ -67,6 +86,9 @@ fn run(wish: Wish) -> Result<(), String> {
     let beside = std::env::current_exe().ok().filter(|e| e.file_name().is_some_and(|n| n.eq_ignore_ascii_case("uninstall.exe"))).and_then(|e| Some(e.parent()?.to_path_buf()));
     let own = wish.from.clone().or(beside);
     let mut place = work::Place::find(wish.trial.as_deref(), own.as_deref())?;
+    if wish.update || wish.back {
+        return renew::run(&wish, &place);
+    }
     if wish.remove && !wish.away && std::env::current_exe().is_ok_and(|exe| exe.starts_with(&place.app)) {
         return move_away(&wish, &place.app);
     }

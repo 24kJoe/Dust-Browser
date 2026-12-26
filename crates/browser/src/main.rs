@@ -1,7 +1,7 @@
 #![windows_subsystem = "windows"]
 
 // The state sent to the interface is one long json!, which needs more steps than the usual limit.
-#![recursion_limit = "256"]
+#![recursion_limit = "512"]
 
 mod app;
 mod downloads;
@@ -10,6 +10,7 @@ mod events;
 mod extensions;
 mod guard;
 mod guesses;
+mod jump;
 mod lists;
 mod popup;
 mod seal;
@@ -17,6 +18,7 @@ mod shortcuts;
 mod store;
 mod tab;
 mod tools;
+mod update;
 mod web;
 mod window;
 
@@ -63,7 +65,8 @@ fn run() -> std::result::Result<(), String> {
     words::set(window::ui_language());
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let (mut data_dir, mut person) = (None, None);
-    let (mut restarted, mut private) = (false, false);
+    let mut beside: Option<(i32, i32)> = None;
+    let (mut restarted, mut launch) = (false, Launch::Show);
     let (mut from, mut url) = (None, None);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
@@ -75,10 +78,25 @@ fn run() -> std::result::Result<(), String> {
             restarted = true;
         } else if arg == "--instead-of" {
             from = args.next().and_then(|a| a.to_str()?.parse::<isize>().ok());
+        } else if arg == "--beside" {
+            beside = args.next().and_then(|a| { let (x, y) = a.to_str()?.split_once(',')?; Some((x.parse().ok()?, y.parse().ok()?)) });
         } else if arg == "--open" {
             url = args.next().and_then(|a| a.into_string().ok());
+        } else if arg == "--self-check" {
+            return self_check();
+        } else if arg == "--tell-when-started" {
+            args.next().map(PathBuf::from).into_iter().for_each(update::tell_when_started);
+        } else if arg == "--tabs-back" {
+            update::bring_tabs_back();
         } else if arg == "--private" {
-            private = true;
+            launch = Launch::Private;
+        } else if arg == "--new-window" {
+            launch = Launch::Window;
+        } else if arg == "--new-tab" {
+            launch = Launch::Tab;
+        } else if let Some(link) = arg.to_str().filter(|a| a.starts_with("http://") || a.starts_with("https://")) {
+            // From another program, as the browser of this computer.
+            url = Some(link.to_owned());
         }
     }
     let data_dir = match data_dir {
@@ -106,9 +124,12 @@ fn run() -> std::result::Result<(), String> {
     let Some(_only_copy) = claim(&name, if restarted { 100 } else { 1 }) else {
         match from {
             Some(from) => {
-                call(&data_dir, &Arrival { from, url });
+                call(&data_dir, &Arrival { from, url, beside });
             }
-            None => wake_existing(&name, private),
+            None if url.is_some() => {
+                call(&data_dir, &Arrival { from: 0, url, beside: None });
+            }
+            None => wake_existing(&name, launch),
         }
         return Ok(());
     };
@@ -121,16 +142,34 @@ fn run() -> std::result::Result<(), String> {
         let _ = profiles::forget_guest(&root, 1);
     }
     tools::prepare(&data_dir);
+    let place = root.clone();
     let data = Data::open(&data_dir, root.clone(), person)
         .map_err(|e| failed("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.", &e))?;
-    let ended = start(&name, data, private, from.map(|from| Arrival { from, url })).map_err(|e| {
+    let ended = start(&name, data, launch == Launch::Private, (from.is_some() || url.is_some()).then(|| Arrival { from: from.unwrap_or(0), url, beside })).map_err(|e| {
         failed("Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.", &e)
     });
     if guest {
         loader::let_go();
         let _ = profiles::forget_guest(&root, 100);
     }
+    if ended.is_ok() {
+        update::at_the_end(&place);
+    }
     ended
+}
+
+/// A new version proves that it can run on this computer, before it takes the place of the one that is there.
+fn self_check() -> std::result::Result<(), String> {
+    let folder = std::env::temp_dir().join(format!("dust-check-{}", std::process::id()));
+    std::fs::create_dir_all(&folder).map_err(|e| e.to_string())?;
+    let engine = loader::version(&folder);
+    loader::let_go();
+    let _ = std::fs::remove_dir_all(&folder);
+    // Nobody is asked anything here: only the installer listens.
+    if engine.is_none() {
+        std::process::exit(3);
+    }
+    Ok(())
 }
 
 /// What went wrong, and below it what Windows says about it.
@@ -205,11 +244,11 @@ fn claim(name: &HSTRING, attempts: u32) -> Option<HANDLE> {
     None
 }
 
-fn wake_existing(name: &HSTRING, private: bool) {
+fn wake_existing(name: &HSTRING, launch: Launch) {
     unsafe {
         if let Ok(other) = FindWindowExW(Some(HWND_MESSAGE), None, w!("BrowserDispatcher"), name) {
             let _ = AllowSetForegroundWindow(ASFW_ANY);
-            let _ = PostMessageW(Some(other), WM_ACTIVATE_EXISTING, WPARAM(private.into()), LPARAM(0));
+            let _ = PostMessageW(Some(other), WM_ACTIVATE_EXISTING, WPARAM(launch as usize), LPARAM(0));
         }
     }
 }
@@ -224,6 +263,7 @@ fn start(name: &HSTRING, data: Data, private: bool, arriving: Option<Arrival>) -
         SetTimer(Some(dispatcher), NAP_TIMER, if window::test_setting("BROWSER_TEST_SLEEP_MS").is_some() { 300 } else { 60_000 }, None);
         let mut app = App::new(data, arriving)?;
         app.open_window(private)?;
+        app.fill_taskbar();
         APP.set(Some(app));
         drain();
         let mut message = MSG::default();
@@ -271,7 +311,7 @@ fn drain() {
 unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
         WM_DRAIN => drain(),
-        WM_ACTIVATE_EXISTING => post(Event::SecondLaunch { private: wparam.0 == 1 }),
+        WM_ACTIVATE_EXISTING => post(Event::SecondLaunch(Launch::numbered(wparam.0))),
         WM_CLIPBOARDUPDATE => post(Event::Copied),
         WM_OTHERS_GONE => post(Event::OthersGone),
         WM_COPYDATA => {
@@ -284,6 +324,7 @@ unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPAR
         }
         WM_TIMER if wparam.0 == NAP_TIMER => post(Event::Nap),
         WM_TIMER if wparam.0 == MENU_TIMER => post(Event::MenuTick),
+        WM_TIMER if wparam.0 == LOOK_TIMER => post(Event::Look),
         WM_TIMER if wparam.0 == FOCUS_TIMER => {
             unsafe {
                 let _ = KillTimer(Some(hwnd), wparam.0);

@@ -51,7 +51,7 @@ pub fn check(file: &[u8], id: &str) -> Result<String, String> {
     Ok(STANDARD.encode(key))
 }
 
-fn sha256(data: &[u8]) -> Option<[u8; 32]> {
+pub fn sha256(data: &[u8]) -> Option<[u8; 32]> {
     let mut hash = [0; 32];
     unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash).ok().ok()? };
     Some(hash)

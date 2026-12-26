@@ -9,7 +9,7 @@ use std::{cell::{Cell, RefCell}, collections::BTreeMap, io, path::Path};
 #[serde(rename_all = "snake_case")]
 pub enum Shortcut {
     NewTab, CloseTab, ReopenTab, NextTab, PreviousTab, Tab(usize), LastTab, MoveTabLeft, MoveTabRight,
-    NewWindow, PrivateWindow, CloseWindow, FullScreen, FocusMode, SearchTabs, Reader, Menu,
+    NewWindow, PrivateWindow, CloseWindow, FullScreen, FocusMode, SearchTabs, SplitView, Reader, Menu,
     FocusAddress, Search, Home, Reload, HardReload, Stop, Back, Forward,
     Find, FindNext, FindPrevious, Print, SavePage, DevTools,
     Favorite, Favorites, History, Downloads, ClearData, Help, Settings,
@@ -31,7 +31,7 @@ impl Shortcut {
 
 /// What the person can give other keys: its name in the file, what it does, and the keys it has at first.
 type Action = (&'static str, &'static str, &'static str, Shortcut, &'static [&'static str]);
-const ACTIONS: [Action; 39] = {
+const ACTIONS: [Action; 40] = {
     use Shortcut::*;
     const TABS: &str = "Tabs and windows";
     const PAGE: &str = "Pages";
@@ -45,6 +45,7 @@ const ACTIONS: [Action; 39] = {
         ("move_tab_left", "Move tab to the left", TABS, MoveTabLeft, &["Ctrl+Shift+PageUp"]),
         ("move_tab_right", "Move tab to the right", TABS, MoveTabRight, &["Ctrl+Shift+PageDown"]),
         ("search_tabs", "Search tabs", TABS, SearchTabs, &["Ctrl+Shift+A"]),
+        ("split_view", "Split view, or back to one page", TABS, SplitView, &["Alt+Shift+N"]),
         ("new_window", "New window", TABS, NewWindow, &["Ctrl+N"]),
         ("private_window", "New private window", TABS, PrivateWindow, &["Ctrl+Shift+N"]),
         ("close_window", "Close window", TABS, CloseWindow, &["Ctrl+Shift+W"]),
@@ -296,6 +297,7 @@ fn standard(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
             (_, '1'..='9') => Profile((key - 0x31) as usize),
             _ => return None,
         },
+        (false, true, true) if letter == 'N' => SplitView,
         (false, _, false) => match key {
             ESCAPE if !shift => Stop,
             F1 => Help,

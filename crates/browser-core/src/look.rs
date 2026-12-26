@@ -75,7 +75,7 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, full_address: true,
-            bookmarks_bar: true, clock: true, motes: true, home_bookmarks: true, picture: false, scene: String::new(), dim: 30,
+            bookmarks_bar: true, clock: false, motes: true, home_bookmarks: false, picture: false, scene: String::new(), dim: 30,
         }
     }
 }
@@ -100,6 +100,11 @@ impl Look {
             look.buttons = BUTTONS_AT_FIRST.map(str::to_owned).to_vec();
         }
         look.clean();
+        if !dir.join("look.json").exists() {
+            // The homepage begins empty, but not for those who know it with these.
+            (look.clock, look.home_bookmarks) = { let used = crate::stores::was_used(dir); (used, used) };
+            look.save(dir)?;
+        }
         Ok(look)
     }
 
@@ -124,7 +129,17 @@ impl Look {
         }
         let mut seen = Vec::new();
         self.buttons.retain(|b| can_be_button(b) && !seen.contains(b) && { seen.push(b.clone()); true });
+        self.gather();
         self.dim = self.dim.min(90);
+    }
+
+    /// The buttons of extensions stand together, right before the one that lists them all.
+    fn gather(&mut self) {
+        let Some(first) = self.buttons.iter().position(|b| b.starts_with("ext:")) else { return };
+        let (own, mut rest): (Vec<String>, Vec<String>) = std::mem::take(&mut self.buttons).into_iter().partition(|b| b.starts_with("ext:"));
+        let at = rest.iter().position(|b| b == "extensions").unwrap_or(first);
+        rest.splice(at..at, own);
+        self.buttons = rest;
     }
 
     /// Puts a button at the end of the toolbar, or takes it away.
@@ -134,6 +149,7 @@ impl Look {
         } else if can_be_button(button) && !self.buttons.iter().any(|b| b == button) {
             self.buttons.push(button.to_owned());
         }
+        self.gather();
     }
 
     pub fn place(&mut self, button: &str, to: usize) {
@@ -141,6 +157,7 @@ impl Look {
             let moved = self.buttons.remove(from);
             self.buttons.insert(to.min(self.buttons.len()), moved);
         }
+        self.gather();
     }
 }
 

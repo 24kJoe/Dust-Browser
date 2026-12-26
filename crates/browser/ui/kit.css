@@ -1,0 +1,130 @@
+/* The parts everything in Dust is made of: buttons, boxes to write in, lists, ticks, switches, sliders and rows of choices.
+   The window, its menus and its notices all load this file first. What a page adds is only where they stand. */
+
+:root {
+  /* One height for everything that stands in a line, and one step for every distance: 4, 8, 12, 16, 24, 32. */
+  --h: 34px; --h-small: 28px;
+  --r: 9px; --small: calc(var(--r) * .66); --large: calc(var(--r) * 1.35); --pill: min(17px, calc(var(--r) * 1.9));
+  --ease-out: cubic-bezier(.23, 1, .32, 1);
+  --quick: .12s; --move: .2s;
+  --icons: "Dust Icons", "Segoe Fluent Icons", "Segoe MDL2 Assets";
+  --lift: 0 1px 2px rgb(0 0 0 / .12), 0 8px 24px rgb(0 0 0 / .18);
+}
+
+/* Buttons */
+button { border: 0; border-radius: var(--small); background: transparent; padding: 6px 12px; }
+button, .tab { transition: background-color var(--quick) ease, color var(--quick) ease, opacity var(--quick) ease, scale .16s var(--ease-out); }
+button:hover:enabled { background: var(--hover); }
+button:active:enabled { scale: .97; }
+button.icon:active:enabled { scale: .95; }
+button:disabled { opacity: .35; }
+button.icon { flex: none; width: 32px; height: 32px; padding: 0; }
+:is(.actions, .bar, .acts, .head, .row, .setting, .option, .limit-new, .secret-line, .add-site, .keep, .vault-tools, .works-on) > button:not(.icon, .open, .words, .quiet), button.wide, .option > span > button {
+  flex: none; height: var(--h); padding: 0 14px; background: var(--field); color: var(--field-text); font-weight: 500; white-space: nowrap;
+}
+:is(.actions, .bar, .acts, .head, .row, .setting, .option, .limit-new, .secret-line, .add-site, .keep, .vault-tools, .works-on) > button:not(.icon, .open, .words, .quiet, .primary):hover:enabled, button.wide:hover:enabled { background: color-mix(in srgb, var(--field-text) 10%, var(--field)); }
+button.primary.primary.primary { background: var(--accent); color: var(--on-accent); }
+button.primary:hover:enabled { filter: brightness(1.08); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+/* Boxes to write in, and lists to choose from. The list is the engine's own, so keys and screen readers work; only its looks are ours. */
+input.box, textarea.box, select.box {
+  height: var(--h); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--small); background: var(--field); color: var(--field-text);
+  transition: border-color var(--quick) ease, box-shadow var(--quick) ease, background-color var(--quick) ease;
+}
+input.box, textarea.box { user-select: text; }
+:is(input, textarea, select).box:hover:enabled { border-color: color-mix(in srgb, var(--field-text) 32%, var(--line)); }
+:is(input, textarea).box:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+::placeholder { color: var(--field-muted); opacity: 1; }
+select.box, select.box::picker(select) { appearance: base-select; }
+select.box { display: inline-flex; flex: none; align-items: center; justify-content: space-between; gap: 10px; max-width: 260px; padding-inline: 12px 10px; font-weight: 500; white-space: nowrap; }
+select.box:disabled { opacity: .45; }
+select.box::picker-icon { content: "\E70D"; font: 10px var(--icons); color: var(--field-muted); transition: rotate var(--move) var(--ease-out); }
+select.box:open::picker-icon { rotate: 180deg; }
+select.box::picker(select) {
+  --text: var(--bar-text); --muted: var(--bar-muted); --ink: var(--bar-ink);
+  min-width: anchor-size(width); max-height: min(312px, 60vh); margin-block: 4px; padding: 4px; overflow: auto; scrollbar-width: none; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  border: 1px solid var(--line); border-radius: calc(var(--small) + 4px); background: var(--bar); color: var(--bar-text); box-shadow: var(--lift);
+  opacity: 0; transform: translateY(-4px) scale(.98); transform-origin: top;
+  transition: opacity .15s var(--ease-out), transform .15s var(--ease-out), overlay .15s allow-discrete, display .15s allow-discrete;
+}
+select.box:open::picker(select) { opacity: 1; transform: none; }
+@starting-style { select.box:open::picker(select) { opacity: 0; transform: translateY(-4px) scale(.98); } }
+.box option { display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 0 10px; border-radius: var(--small); font-weight: 400; white-space: nowrap; }
+.box option:hover, .box option:focus-visible { outline: 0; background: var(--hover); }
+.box option::checkmark { content: "\E73E"; order: 1; margin-inline-start: auto; font: 13px var(--icons); color: var(--ink); }
+.box option:checked { font-weight: 600; }
+
+/* A tick */
+input[type=checkbox]:not(.switch) {
+  appearance: none; flex: none; display: inline-grid; place-content: center; width: 18px; height: 18px; margin: 0; border: 1.5px solid color-mix(in srgb, var(--text) 45%, transparent); border-radius: 5px;
+  transition: background-color var(--quick) ease, border-color var(--quick) ease;
+}
+input[type=checkbox]:not(.switch)::before { content: ""; width: 10px; height: 10px; background: var(--on-accent); clip-path: polygon(12% 46%, 0 60%, 39% 98%, 100% 22%, 87% 9%, 37% 71%); opacity: 0; transform: scale(.6); transition: opacity var(--quick) ease, transform .16s var(--ease-out); }
+input[type=checkbox]:not(.switch):hover:enabled { border-color: var(--accent); }
+input[type=checkbox]:not(.switch):checked { border-color: var(--accent); background: var(--accent); }
+input[type=checkbox]:not(.switch):checked::before { opacity: 1; transform: none; }
+.choice { display: flex; align-items: center; gap: 10px; min-height: 32px; }
+
+/* A switch: a box with a tick on pages, a button in menus, where the arrow keys go from one button to the next */
+.switch, .flip { appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 0; padding: 0; border-radius: 11px; background: color-mix(in srgb, var(--text) 28%, transparent); transition: background-color var(--quick) ease; }
+.flip:hover:enabled, .switch:hover:enabled { background: color-mix(in srgb, var(--text) 38%, transparent); }
+.switch::after, .flip::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform var(--move) var(--ease-out); }
+.switch:checked, .switch:checked:hover:enabled, .flip.flip[aria-checked=true], .flip.flip[aria-checked=true]:hover:enabled { background: var(--accent); }
+.switch:checked::after, .flip[aria-checked=true]::after { background: var(--on-accent); transform: translateX(calc(16px * var(--way, 1))); }
+.switch:active:enabled::after, .flip:active:enabled::after { scale: .9; }
+
+/* A row of choices of which one holds. One piece of colour slides from the old choice to the new one. */
+.segments { position: relative; isolation: isolate; anchor-scope: --chosen; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: var(--h); padding: 3px; border-radius: var(--r); background: var(--field); }
+.segments > button { height: 100%; min-width: 0; padding: 0 12px; border-radius: calc(var(--r) - 3px); background: transparent; color: var(--field-text); white-space: nowrap; }
+.segments > button[aria-pressed=true] { color: var(--on-accent); font-weight: 600; anchor-name: --chosen; }
+.segments > button[aria-pressed=true]:hover:enabled { background: transparent; }
+.segments::before, .marks::before {
+  content: ""; position: absolute; z-index: -1; position-anchor: --chosen; top: anchor(top); right: anchor(right); bottom: anchor(bottom); left: anchor(left);
+  border-radius: calc(var(--r) - 3px); background: var(--accent); transition: top var(--move) var(--ease-out), right var(--move) var(--ease-out), bottom var(--move) var(--ease-out), left var(--move) var(--ease-out);
+}
+.segments:not(:has(> [aria-pressed=true]))::before, .marks:not(:has([aria-current=page], [aria-selected=true]))::before { display: none; }
+/* The same for a list of pages, and for tabs inside a panel. */
+.marks { position: relative; isolation: isolate; anchor-scope: --chosen; }
+.marks::before { border-radius: var(--small); background: var(--field); }
+.marks :is([aria-current=page], [aria-selected=true]) { anchor-name: --chosen; color: var(--field-text); font-weight: 600; }
+
+/* A slider: the part that is done has the colour */
+input[type=range] { appearance: none; height: 18px; margin: 0; overflow: clip; background: transparent; }
+input[type=range]::-webkit-slider-thumb {
+  appearance: none; width: 16px; height: 16px; border-radius: 50%; background: var(--on-accent); box-shadow: inset 0 0 0 4px var(--accent);
+  border-image: linear-gradient(var(--onward, to right), var(--accent) 50%, color-mix(in srgb, var(--text) 22%, transparent) 0) 0 1 / calc(50% - 2px) 100vw / 0 calc(100vw + 2px);
+  transition: box-shadow var(--quick) ease;
+}
+input[type=range]:hover::-webkit-slider-thumb { box-shadow: inset 0 0 0 3px var(--accent); }
+input[type=range]:active::-webkit-slider-thumb { box-shadow: inset 0 0 0 5px var(--accent); }
+progress { appearance: none; width: 100%; height: 6px; overflow: hidden; border: 0; border-radius: 3px; background: color-mix(in srgb, var(--text) 16%, transparent); }
+progress::-webkit-progress-bar { background: transparent; }
+progress::-webkit-progress-value { border-radius: 3px; background: var(--accent); }
+progress:indeterminate { background: linear-gradient(90deg, transparent 20%, var(--accent), transparent 80%) 0 / 50% 100% no-repeat color-mix(in srgb, var(--text) 16%, transparent); animation: runs 1.4s ease-in-out infinite alternate; }
+@keyframes runs { to { background-position-x: 100%; } }
+input[type=color] { width: 40px; height: 28px; padding: 0; border: 1px solid var(--line); border-radius: var(--small); background: transparent; overflow: hidden; }
+input[type=color]::-webkit-color-swatch-wrapper { padding: 0; }
+input[type=color]::-webkit-color-swatch { border: 0; border-radius: 0; }
+
+/* What can be opened in its place */
+summary { display: flex; align-items: center; gap: 8px; min-height: var(--h); list-style: none; }
+summary::before { content: "\E76C"; font: 10px var(--icons); transition: rotate var(--move) var(--ease-out); }
+[dir=rtl] summary::before { rotate: 180deg; }
+details[open] > summary::before, [dir=rtl] details[open] > summary::before { rotate: 90deg; }
+
+/* Bars to scroll with: thin, round and without arrows */
+::-webkit-scrollbar { width: 12px; height: 12px; }
+::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 6px; background: color-mix(in srgb, var(--text) 26%, transparent) padding-box; }
+::-webkit-scrollbar-thumb:hover { background-color: color-mix(in srgb, var(--text) 45%, transparent); }
+::-webkit-scrollbar-corner { background: transparent; }
+
+@media (prefers-reduced-motion: reduce) {
+  button:active:enabled, button.icon:active:enabled { scale: 1; }
+  .switch::after, .flip::after, .segments::before, .marks::before, select.box::picker-icon, summary::before, input[type=checkbox]:not(.switch)::before { transition: none; }
+  select.box::picker(select) { transform: none; }
+  @starting-style { select.box:open::picker(select) { transform: none; } }
+  progress:indeterminate { animation: none; }
+}
+/* With Windows' contrast themes the engine draws them, in the person's own colours. */
+@media (forced-colors: active) { input[type=checkbox]:not(.switch), input[type=range], progress { appearance: auto; } .switch, .flip, .segments, button { border: 1px solid ButtonBorder; } .switch::after, .flip::after { background: ButtonText; } [aria-pressed=true], .switch:checked, .flip[aria-checked=true] { forced-color-adjust: none; } }

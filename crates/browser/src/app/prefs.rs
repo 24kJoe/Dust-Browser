@@ -25,9 +25,16 @@ impl App {
             }
             Choice::AskDownload(on) => engine::ask_where(on),
             Choice::FocusHush(_) => self.settle_sounds(),
+            Choice::AdsLevel(_) | Choice::SkipBetween(_) => self.set_guard(),
+            Choice::LightFilms(_) => {
+                self.set_guard();
+                self.films_changed();
+            }
             Choice::BlockAds(_) => self.guard_changed(),
             Choice::Language(_) => self.speak(),
-            Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
+            Choice::FocusSound(_) => self.settle_calm(),
+            Choice::CountTime(_) => self.count_time(),
+            Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
         }
     }
 
@@ -154,6 +161,12 @@ impl App {
         }
         let saved = self.settings.reset();
         self.check(saved);
+        self.settings_changed();
+        self.notice(window, "Settings are back to how they were at first.");
+    }
+
+    /// Lets everything follow after many settings changed at once.
+    pub(super) fn settings_changed(&mut self) {
         self.forget_guesses();
         self.guard_changed();
         self.apply_theme();
@@ -164,6 +177,5 @@ impl App {
             self.choose(choice);
         }
         self.settle_sounds();
-        self.notice(window, "Settings are back to how they were at first.");
     }
 }

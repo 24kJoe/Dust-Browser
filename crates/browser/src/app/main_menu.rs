@@ -103,7 +103,7 @@ impl App {
         ]));
         let mut others = Vec::new();
         if !focused {
-            others.extend([pin(line(17, "focus", "Focus on this tab\tCtrl+Shift+F"), "focus"), line(18, "search", "Search tabs\tCtrl+Shift+A")]);
+            others.extend([line(56, "clock", "Screen time"), pin(line(17, "focus", "Focus on this tab\tCtrl+Shift+F"), "focus"), line(18, "search", "Search tabs\tCtrl+Shift+A"), line(55, "split", "Split view\tAlt+Shift+N")]);
         }
         others.push(pin(line(22, "media", "Music and video"), "media"));
         tools.push(more("toolbox", "More", vec![
@@ -224,6 +224,9 @@ impl App {
             if !others.is_empty() {
                 groups.push(json!({ "title": tr("Other profiles"), "rows": others }));
             }
+            if self.windows.iter().any(|w| w.id == window && !w.private) && window::relative_seen().is_some() {
+                groups.push(json!({ "rows": [line(66, "people", "Back into one window")] }));
+            }
             groups.push(json!({ "rows": [line(60, "addPerson", "Add profile"), line(61, "guest", "Open guest profile"), line(65, "people", "Manage profiles")] }));
         }
         let about = if guest { "Nothing is kept after you close it" } else { "Profile on this computer" };
@@ -244,12 +247,14 @@ impl App {
             3 => self.show(id, View::History),
             4 => self.shortcut(id, Shortcut::PrivateWindow),
             5 => self.shortcut(id, Shortcut::Find),
+            55 => self.shortcut(id, Shortcut::SplitView),
+            56 => self.show(id, View::Time),
             6 => self.shortcut(id, Shortcut::ZoomIn),
             7 => self.shortcut(id, Shortcut::ZoomOut),
             8 => self.shortcut(id, Shortcut::ZoomReset),
             9 => self.show(id, View::Settings),
             53 => self.settings_at(id, "about"),
-            54 | 64 => self.settings_at(id, "passwords"),
+            54 | 64 => self.show(id, View::Passwords),
             10 => self.shortcut(id, Shortcut::NewTab),
             11 => self.shortcut(id, Shortcut::NewWindow),
             12 => self.shortcut(id, Shortcut::Downloads),
@@ -316,6 +321,9 @@ impl App {
                 }
             }
             61 => self.open_profile(id, GUEST),
+            66 => if let Some(relative) = window::relative_seen() {
+                self.join_relative(id, relative);
+            },
             63 => if let Some((_, address)) = self.account(id) {
                 self.new_tab(id, Url::parse(address).ok());
             },
@@ -331,7 +339,7 @@ impl App {
             },
             PEOPLE..GROUPS => {
                 if let Some(person) = self.profiles.list.get(choice - PEOPLE).map(|p| p.id.clone()) {
-                    self.switch_profile(id, &person, None);
+                    self.switch_profile(id, &person, None, None);
                 }
             }
             GROUPS..EXTENSIONS => {

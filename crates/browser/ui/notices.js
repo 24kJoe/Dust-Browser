@@ -1,6 +1,5 @@
 "use strict";
 const root = document.getElementById("root"), send = (cmd, more = {}) => chrome.webview.postMessage({ cmd, ...more });
-const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 const cards = new Map();
 function leave(id, cmd) {
   const node = cards.get(id);

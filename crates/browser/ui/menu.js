@@ -2,16 +2,16 @@
 // The popup. Titles and addresses come from websites, so they are only ever inserted as text.
 const root = document.getElementById("root");
 const send = (cmd, data = {}) => chrome.webview.postMessage({ cmd, ...data });
-const el = (tag, props = {}, ...children) => { const node = Object.assign(document.createElement(tag), props); node.append(...children); return node; };
 
 // Names on the left are ours, or the engine's for a page's own menu.
 const glyphs = {
-  add: "\uE710", window: "\uE78B", private: "\uE727", focus: "\uE7B3", search: "\uE721", favorite: "\uE734", favorite_on: "\uE735", favorites: "\uE728",
+  add: "\uE710", split: "\uE7A0", splitDown: "\uE7A1", window: "\uE78B", private: "\uE727", focus: "\uE7B3", clock: "\uE823", play: "\uE768", pause: "\uE769", skip: "\uE893", search: "\uE721", favorite: "\uE734", favorite_on: "\uE735", favorites: "\uE728",
   history: "\uE81C", downloads: "\uE896", reader: "\uE736", find: "\uE773", print: "\uE749", save: "\uE74E", settings: "\uE713", keyboard: "\uE765",
   fullscreen: "\uE740", zoom: "\uE71E", reload: "\uE72C", duplicate: "\uE7C4", pin: "\uE718", unpin: "\uE77A", mute: "\uE74F", unmute: "\uE767",
   code: "\uE943", inspectElement: "\uE943", dockRight: "\uE90D", dockBottom: "\uE90E", media: "\uEC4F", extension: "\uEA86", paint: "\uE790", person: "\uE77B", key: "\uE8D7", group: "\uE8EC", ungroup: "\uE8A7", fold: "\uE70E", unfold: "\uE70D", remove: "\uE74D",
   edit: "\uE70F", exit: "\uF3B1", account: "\uE910", behind: "\uE8A7", spell: "\uE8D2", code2: "\uED14", source: "\uE943", translate: "\uF2B7", findEdit: "\uE721", share: "\uE72D", cast: "\uEC15", toolbox: "\uEC7A", tasks: "\uE9D9",
   help: "\uE897", info: "\uE946", bar: "\uE8A4", panel: "\uE90D", addPerson: "\uE8FA", guest: "\uE8D4", people: "\uE716", more: ONWARD,
+  home: "\uE80F", restore: "\uE923", maximize: "\uE922", minimize: "\uE921", move: "\uE7C2", size: "\uE744",
   close: "\uE711", undo: "\uE7A7", tab: "\uE737", globe: "\uE774",
   back: RTL ? "\uE72A" : "\uE72B", forward: RTL ? "\uE72B" : "\uE72A", saveAs: "\uE74E", copy: "\uE8C8", cut: "\uE8C6", paste: "\uE77F", pasteAndMatchStyle: "\uE77F", redo: "\uE7A6",
   selectAll: "\uE8B3", openLinkInNewWindow: "\uE8A7", copyLinkLocation: "\uE71B", saveLinkAs: "\uE74E", saveImageAs: "\uE74E", copyImage: "\uE8B9",
@@ -70,7 +70,6 @@ const picture = ({ image, icon: name }) => el("span", { className: "pic" }, imag
 // The main menu: a column on the right that never moves, and room on its left where the list of one line opens.
 let fly = null, flyFrom = null, flyLabel = "", flyTimer = 0;
 const soon = (does, ms) => { clearTimeout(flyTimer); flyTimer = setTimeout(does, ms); };
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
 let byKeys = false;
 addEventListener("keydown", () => { byKeys = true; }, true);
 addEventListener("pointermove", () => { byKeys = false; }, true);
@@ -101,7 +100,7 @@ function openFly(from, sub, enter) {
     fly.style.top = `${Math.round(Math.max(0, Math.min(at, main.height - fly.getBoundingClientRect().height)))}px`;
     measure();
     // Moving on to the next line, or coming from the keyboard, shows its list at once.
-    if (first && !byKeys && !calm.matches) for (const part of fly.children) part.animate([{ opacity: 0, transform: `translateX(${6 * WAY}px)` }, { opacity: 1, transform: "none" }], { duration: 130, easing: "cubic-bezier(.23, 1, .32, 1)" });
+    if (first && !byKeys) for (const part of fly.children) play(part, [{ opacity: 0, transform: `translateX(${6 * WAY}px)` }, { opacity: 1, transform: "none" }], 130);
   }
   if (enter) fly.querySelector(".item:enabled")?.focus();
 }
@@ -149,16 +148,15 @@ const shows = {
   },
   extensions({ rows, all }) {
     root.role = "dialog";
-    const flip = (id, on, label) => { const node = el("button", { className: "flip", onclick: () => choose(id) }); node.role = "switch"; node.ariaChecked = String(on); node.ariaLabel = label; return node; };
     const close = el("button", { className: "icon", textContent: "\uE711", title: tr("Close"), ariaLabel: tr("Close"), onclick: () => send("close") });
     const list = rows.map(r => {
       const open = el("button", { className: "open", title: r.opens ? tr("Open {0}", r.name) : r.name, onclick: () => choose(r.opens ? r.id : 2) }, el("span", { className: "icon" }, r.image ? el("img", { src: r.image, alt: "" }) : glyphs.extension), el("span", { className: "name", dir: "auto", textContent: r.name }), el("small", { textContent: r.on ? r.reach : tr("Off") }));
-      return el("div", { className: `extension${r.on ? "" : " off"}` }, open, flip(r.switch, r.on, tr("{0} is on", r.name)), pinButton(r.pin, r.name));
+      return el("div", { className: `extension${r.on ? "" : " off"}` }, open, flipOf(tr("{0} is on", r.name), r.on, () => choose(r.switch)), pinButton(r.pin, r.name));
     });
     const foot = [[tr("Discover more extensions"), "globe", 1], [tr("Manage extensions"), "settings", 2]].map(([label, icon, id]) => line({ id, icon, label }));
     foot.forEach(node => node.removeAttribute("role"));
     return [el("div", { className: "extensions" }, el("div", { className: "head" }, el("h2", { textContent: tr("Extensions") }), close),
-      ...(rows.length ? [el("div", { className: "allow" }, el("b", { textContent: tr("Allow extensions") }), flip(all, rows.some(r => r.on), tr("Allow extensions"))), el("div", { className: "sheet" }, ...list)] : [el("p", { textContent: tr("No extensions yet. They can block ads, check your spelling and more.") })]),
+      ...(rows.length ? [el("div", { className: "allow" }, el("b", { textContent: tr("Allow extensions") }), flipOf(tr("Allow extensions"), rows.some(r => r.on), () => choose(all))), el("div", { className: "sheet" }, ...list)] : [el("p", { textContent: tr("No extensions yet. They can block ads, check your spelling and more.") })]),
       el("div", { className: "group" }, ...foot))];
   },
   form({ label, name, color, palette = [], groups }) {
@@ -188,11 +186,12 @@ const shows = {
     });
   },
   // The accounts for a box that was clicked. The keyboard stays in the box until the down arrow is pressed.
-  accounts({ rows, host, manage }) {
+  accounts({ rows, host, manage, suggest }) {
     root.role = "menu";
     const pick = (node, id) => { node.role = "menuitem"; node.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); choose(id); } }; node.onkeydown = e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); choose(id); } }; return node; };
-    return [el("div", { className: "title", textContent: tr("Sign in to {0}", host) }),
-      el("div", { className: "group" }, ...rows.map(r => pick(el("button", { className: "account" }, icon("key"), el("span", { textContent: r.user, dir: "auto" }), el("small", { textContent: "\u2022".repeat(8) })), r.id))),
+    const fresh = suggest ? [el("div", { className: "group" }, pick(el("button", { className: "item" }, icon("key"), el("span", { textContent: tr("Suggest a strong password") }), el("kbd")), suggest))] : [];
+    return [el("div", { className: "title", textContent: rows.length ? tr("Sign in to {0}", host) : host }), ...fresh,
+      el("div", { className: "group", hidden: !rows.length }, ...rows.map(r => pick(el("button", { className: "account" }, icon("key"), el("span", { textContent: r.user, dir: "auto" }), el("small", { textContent: "\u2022".repeat(8) })), r.id))),
       el("div", { className: "group" }, pick(el("button", { className: "item" }, icon("settings"), el("span", { textContent: tr("Saved passwords") }), el("kbd")), manage))];
   },
   // The dark squares of the code have to stay dark, so it always stands on white.
@@ -296,7 +295,7 @@ const shows = {
   site(data) {
     root.role = "dialog";
     const { host, security, rights: list, is_private: hidden, stale, https, bad_certificate, certificate: c, cookies, tracking, ads } = data;
-    const go = name => { sitePage = name; const from = root.firstChild; from.replaceWith(draw()); const node = root.firstChild; if (!byKeys && !calm.matches) node.animate([{ opacity: 0, transform: `translateX(${(name ? 8 : -8) * WAY}px)` }, { opacity: 1, transform: "none" }], { duration: 140, easing: "cubic-bezier(.23, 1, .32, 1)" }); node.querySelector(".back, .way")?.focus(); measure(); };
+    const go = name => { sitePage = name; const from = root.firstChild; from.replaceWith(draw()); const node = root.firstChild; if (!byKeys) play(node, [{ opacity: 0, transform: `translateX(${(name ? 8 : -8) * WAY}px)` }, { opacity: 1, transform: "none" }], 140); node.querySelector(".back, .way")?.focus(); measure(); };
     const close = () => el("button", { className: "icon", textContent: "\uE711", title: tr("Close"), ariaLabel: tr("Close"), onclick: () => send("close") });
     const way = (name, label, note, does, end = ONWARD) => el("button", { className: "way", onclick: does }, el("span", { className: "icon", ariaHidden: "true", textContent: name }), el("span", { className: "words" }, el("span", { textContent: label }), ...(note ? [el("small", { textContent: note })] : [])), el("span", { className: "icon end", ariaHidden: "true", textContent: end }));
     const safe = security === "secure" ? ["\uE72E", tr("Connection is secure")] : security === "local" ? ["\uE7F8", tr("This page comes from this computer")] : security === "none" ? ["\uE895", tr("Checking the connection")] : ["\uE7BA", tr("Connection isn't secure")];
@@ -317,14 +316,12 @@ const shows = {
         const set = list.filter(r => r.now !== null || r.own);
         const row = r => {
           const [name, glyph] = rights[r.kind];
-          const flip = el("button", { className: "flip", onclick: () => choose(100 + r.at) });
-          flip.role = "switch"; flip.ariaChecked = String(isOn(r)); flip.ariaLabel = name;
+          const flip = flipOf(name, isOn(r), () => choose(100 + r.at));
           return el("div", { className: "right" }, el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), el("span", { className: "words" }, el("span", { textContent: name }), el("small", { textContent: note(r) })),
             ...(r.own || r.brief ? [el("button", { className: "icon undo", textContent: "\uE7A7", title: r.kind === "Sound" ? tr("Back to the usual: on") : tr("Back to the usual: ask first"), ariaLabel: tr("{0~}: back to the usual", name), onclick: () => choose(200 + r.at) })] : []), flip);
         };
         const shieldRow = () => {
-          const flip = el("button", { className: "flip", onclick: () => choose(50) });
-          flip.role = "switch"; flip.ariaChecked = String(ads.on); flip.ariaLabel = tr("Block ads on this site");
+          const flip = flipOf(tr("Block ads on this site"), ads.on, () => choose(50));
           const note = !ads.on ? tr("Off for this site") : ads.stopped ? tr("{0} stopped on this page", ads.stopped) : tr("Nothing to stop on this page");
           return el("div", { className: "right" }, el("span", { className: "icon", ariaHidden: "true", textContent: "\uF140" }), el("span", { className: "words" }, el("span", { textContent: tr("Ads and unwanted pages") }), el("small", { textContent: note })), flip);
         };
@@ -345,13 +342,9 @@ const shows = {
         const row = r => {
           const [name, glyph] = rights[r.kind], sound = r.kind === "Sound";
           const chosen = r.own || r.brief ? r.now ? 1 : 2 : 0;
-          const ways = [[0, usually(r.kind)], ...(sound ? [] : [[1, tr("Allow")]]), [2, sound ? tr("Off") : tr("Block")]].map(([n, label]) => {
-            const b = el("button", { textContent: label, disabled: n === 1 && !r.possible, title: n === 1 && !r.possible ? tr("Only over a secure connection") : "", onclick: () => choose(300 + r.at * 3 + n) });
-            b.ariaPressed = String(chosen === n);
-            return b;
-          });
-          const group = el("div", { className: "segments" }, ...ways);
-          group.role = "group"; group.ariaLabel = name;
+          const group = segmented(name, [[0, usually(r.kind)], ...(sound ? [] : [[1, tr("Allow")]]), [2, sound ? tr("Off") : tr("Block")]], n => choose(300 + r.at * 3 + n)).mark(chosen);
+          const allow = group.querySelector("[data-value='1']");
+          if (allow && !r.possible) { allow.disabled = true; allow.title = tr("Only over a secure connection"); }
           return el("div", { className: "right" }, el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), el("span", { className: "words" }, el("span", { textContent: name }), ...(r.now === false && !r.own && !r.brief ? [el("small", { textContent: tr("Blocked for all sites") })] : [])), group);
         };
         return [head(tr("Permissions"), true), el("div", { className: "group" }, ...list.map(row)), ...reload(), el("p", { textContent: hidden ? tr("Private windows forget these when the tab closes.") : tr("They are kept for this site, in this profile.") }),
@@ -370,17 +363,34 @@ const shows = {
     root.role = "dialog";
     const close = el("button", { className: "icon", textContent: "\uE711", title: tr("Close"), ariaLabel: tr("Close"), onclick: () => send("close") });
     const head = title => el("div", { className: "head" }, el("h2", { textContent: title }), close);
+    const sounds = sound => {
+      const row = segmented(tr("Calm sound"), ["None", "Rain", "Waves", "Deep noise"].map((name, i) => [i, tr(name)]), i => { row.mark(i); calmSound(data.on && !data.over && !data.paused ? i : 0); choose(3000 + i); }, "sounds").mark(sound);
+      return [el("div", { className: "title", textContent: tr("Calm sound") }), row];
+    };
+    const page = el("button", { textContent: tr("Statistics and settings"), onclick: () => choose(2002) });
     if (data.on) {
-      const { goal, ends, over, sites, later } = data;
-      const left = el("div", { className: "left", textContent: !ends ? tr("No time limit") : over ? tr("Time is up") : timeLeft(ends) });
-      return [el("div", { className: "focuscard" }, head(goal || tr("Focusing")), left,
+      const { goal, ends, over, sites, later, paused, resting, round, rounds, whole } = data;
+      const left = el("div", { className: "left" }), about = el("div", { className: "phase", textContent: over ? tr("Take a break before you go on.") : [resting ? tr("Break") : rounds > 1 ? tr("Round {0} of {1}", round, rounds) : "", paused ? tr("Paused") : ""].filter(Boolean).join(" \u00b7 ") });
+      const dial = el("div", { className: `dial${resting ? " resting" : ""}${paused || over ? " still" : ""}` }, left, about);
+      const tick = () => {
+        const ms = over ? 0 : paused ? data.left : ends ? Math.max(0, ends - Date.now()) : null, s = Math.ceil((ms ?? 0) / 1000);
+        left.textContent = ms === null ? "\u221e" : over ? tr("Time is up") : `${s >= 3600 ? Math.floor(s / 3600) + ":" : ""}${String(Math.floor(s % 3600 / 60)).padStart(2, "0")}:${String(s % 60).padStart(2, "0")}`;
+        left.ariaLabel = ms === null ? tr("No time limit") : left.textContent;
+        dial.style.setProperty("--part", ms === null ? 1 : over ? 1 : Math.min(1, ms / whole));
+        if (!paused && !over && ends) setTimeout(() => { if (left.isConnected) tick(); }, 1000 - (Date.now() % 1000));
+      };
+      tick();
+      const press = (glyph, label, id, className = "") => { const b = el("button", { className, onclick: () => choose(id) }); b.append(icon(glyph), el("span", { textContent: label })); return b; };
+      return [el("div", { className: "focuscard" }, head(goal || tr("Focusing")), dial,
+        ...(over ? [] : [el("div", { className: "more" }, press(paused ? "play" : "pause", paused ? tr("Resume") : tr("Pause"), 2000), ...(rounds > 1 ? [press("skip", resting ? tr("End the break") : tr("Take the break now"), 2001)] : []))]),
         el("div", { className: "more" }, el("button", { textContent: tr("5 more minutes"), onclick: () => choose(5) }), el("button", { textContent: tr("15 more minutes"), onclick: () => choose(15) })),
+        ...sounds(data.sound),
         ...(sites.length ? [el("p", { textContent: tr("Stays on {0}", sites.join(RTL ? "، " : ", ")) })] : []),
         ...(later.length ? [el("div", { className: "title", textContent: tr("Open when you leave") }), ...later.map(({ host, url }, i) => {
           const drop = el("button", { className: "icon", textContent: "\uE711", title: tr("Don't open this one"), ariaLabel: tr("Don't open {0}", host), onclick: () => choose(1000 + i) });
           return el("div", { className: "waits" }, icon("globe"), el("span", { textContent: host, title: url }), drop);
         })] : []),
-        el("div", { className: "actions" }, el("button", { className: "primary", textContent: tr("Leave focus mode"), onclick: () => choose(1) })))];
+        el("div", { className: "actions" }, page, el("button", { className: "primary", textContent: tr("Leave focus mode"), onclick: () => choose(1) })))];
     }
     let { minutes } = data;
     const goal = el("input", { className: "box", placeholder: tr("What are you working on? (optional)"), ariaLabel: tr("What are you working on?"), maxLength: 80, autocomplete: "off", spellcheck: false });
@@ -391,14 +401,19 @@ const shows = {
     if (!usual.includes(minutes)) own.value = minutes;
     own.oninput = () => { minutes = Math.max(1, Math.min(480, Math.round(Number(own.value)) || 25)); mark(); };
     mark();
-    const flip = (label, text, on) => { const node = el("button", { className: "flip", onclick: () => { node.ariaChecked = String(node.ariaChecked !== "true"); } }); node.role = "switch"; node.ariaChecked = String(on); node.ariaLabel = label; return [node, el("div", { className: "right" }, el("span", { className: "words" }, el("span", { textContent: label }), el("small", { textContent: text })), node)]; };
-    const [stay, stayRow] = flip(data.host ? tr("Stay on {0}", data.host) : tr("Stay on the first site I open"), tr("Ask before any other site opens"), data.stay), [hush, hushRow] = flip(tr("Mute the other tabs"), tr("Their sound comes back afterwards"), data.hush);
-    const start = () => send("focus", { turn, goal: goal.value, minutes, stay: stay.ariaChecked === "true", hush: hush.ariaChecked === "true" });
+    const flip = (label, text, on) => { const node = flipOf(label, on, () => { node.ariaChecked = String(node.ariaChecked !== "true"); }); return [node, el("div", { className: "right" }, el("span", { className: "words" }, el("span", { textContent: label }), el("small", { textContent: text })), node)]; };
+    const [stay, stayRow] = flip(data.host ? tr("Stay on {0}", data.host) : tr("Stay on the first site I open"), tr("Ask before any other site opens"), data.stay), [hush, hushRow] = flip(tr("Mute the other tabs"), tr("Their sound comes back afterwards"), data.hush), [plain, plainRow] = flip(tr("Put buttons and bookmarks away"), tr("Only the address and the menu stay"), data.plain);
+    let { rounds, rest } = data;
+    const many = pickOne(tr("Rounds"), [1, 2, 3, 4, 6, 8].map(n => [n, n === 1 ? tr("One, without breaks") : tr("{0} rounds, breaks of {1} min", n, rest)]), v => { rounds = Number(v); });
+    many.value = rounds;
+    const roundRow = el("div", { className: "right" }, el("span", { className: "words" }, el("span", { textContent: tr("Rounds") }), el("small", { textContent: tr("Work and rest by turns, as in Pomodoro") })), many);
+    const calmRows = sounds(data.sound);
+    const start = () => { unlockSound(); send("focus", { turn, goal: goal.value, minutes, stay: stay.ariaChecked === "true", hush: hush.ariaChecked === "true", plain: plain.ariaChecked === "true", rounds }); };
     goal.onkeydown = own.onkeydown = e => { if (e.key === "Enter") { e.preventDefault(); start(); } };
-    const group = el("div", { className: "times" }, ...times, own);
+    const group = el("div", { className: "segments times" }, ...times, own);
     group.role = "group"; group.ariaLabel = tr("Minutes");
-    return [el("div", { className: "focuscard" }, head(tr("Focus on this tab")), goal, el("div", { className: "title", textContent: tr("Minutes") }), group, stayRow, hushRow,
-      el("p", { textContent: tr("Other tabs are hidden and links that open new ones wait until you are done.") }), el("div", { className: "actions" }, el("button", { className: "primary", textContent: tr("Start"), onclick: start })))];
+    return [el("div", { className: "focuscard" }, head(tr("Focus on this tab")), goal, el("div", { className: "title", textContent: tr("Minutes") }), group, roundRow, stayRow, hushRow, plainRow, ...calmRows, ...(data.closed ? [el("p", { textContent: data.closed === 1 ? tr("One site is closed meanwhile.") : tr("{0} sites are closed meanwhile.", data.closed) })] : []),
+      el("p", { textContent: tr("Other tabs are hidden and links that open new ones wait until you are done.") }), el("div", { className: "actions" }, page, el("button", { className: "primary", textContent: tr("Start"), onclick: start })))];
   },
   question({ text, yes }) {
     root.role = "alertdialog";
@@ -408,6 +423,31 @@ const shows = {
     return [el("div", { className: "question" }, el("p", { textContent: text }), el("div", { className: "actions" }, cancel, accept))];
   },
 };
+
+// Calm sounds are made here from noise, so that nothing has to be fetched. They play on while the menu is closed.
+let sound = null, sounding = 0;
+const unlockSound = () => { sound ??= { context: new AudioContext() }; sound.context.resume(); return sound; };
+function calmSound(kind) {
+  if (kind === sounding) return;
+  sounding = kind;
+  if (sound?.gain) { const { gain, source, context } = sound; gain.gain.setTargetAtTime(0, context.currentTime, .3); setTimeout(() => source.stop(), 1500); sound.gain = null; if (!kind) setTimeout(() => { if (!sounding) context.suspend(); }, 1600); }
+  if (!kind) return;
+  const { context } = unlockSound(), length = context.sampleRate * 8, buffer = context.createBuffer(2, length, context.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const data = buffer.getChannelData(c), fade = context.sampleRate / 2;
+    for (let i = 0, last = 0; i < length; i++) { last = (last + .02 * (Math.random() * 2 - 1)) / 1.02; data[i] = kind === 1 ? (Math.random() * 2 - 1) * .5 + last : last * 3.5; }
+    // The end runs into the beginning, so that the loop is not heard.
+    for (let i = 0; i < fade; i++) { const at = i / fade; data[i] = data[i] * at + data[length - fade + i] * (1 - at); }
+  }
+  const source = Object.assign(context.createBufferSource(), { buffer, loop: true, loopEnd: 7.5 }), filter = Object.assign(context.createBiquadFilter(), { type: "lowpass" }), gain = context.createGain();
+  filter.frequency.value = { 1: 2600, 2: 700, 3: 320 }[kind];
+  gain.gain.value = 0;
+  gain.gain.setTargetAtTime({ 1: .07, 2: .16, 3: .2 }[kind], context.currentTime, .8);
+  source.connect(filter).connect(gain).connect(context.destination);
+  if (kind === 2) { const wave = context.createOscillator(), depth = context.createGain(); wave.frequency.value = .09; depth.gain.value = 420; wave.connect(depth).connect(filter.frequency); wave.start(); source.onended = () => wave.stop(); }
+  source.start();
+  Object.assign(sound, { source, gain });
+}
 
 function measure() {
   if (!root.firstChild) return;
@@ -466,6 +506,7 @@ function fileRow(id) {
 }
 chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "files_now") { if (shownType === "files" && fileList?.isConnected) { fillFiles(data.files); measure(); } return; }
+  if (data.type === "calm") return calmSound(data.sound);
   clearTimeout(fileTimer);
   if (data.type === "clear") { sitePage = ""; clearTimeout(flyTimer); fly = flyFrom = null; flyLabel = ""; root.className = ""; return root.replaceChildren(); }
   if (data.type === "mark") return root.querySelectorAll(".row").forEach((r, i) => r.classList.toggle("marked", i === data.index));
@@ -477,11 +518,13 @@ chrome.webview.addEventListener("message", ({ data }) => {
   hints = data.hints ?? {};
   root.style.width = "";
   root.className = "";
+  const fresh = !root.firstChild && ["main", "extensions", "site", "focus", "files", "peek", "form"].includes(data.type);
   const opened = data.type === "main" && flyLabel, scrolled = root.querySelector(".main")?.scrollTop ?? 0;
   fly = flyFrom = null;
   flyLabel = "";
   root.replaceChildren(...shows[data.type](data));
   root.scrollTop = 0;
+  if (fresh) for (const part of root.children) play(part, [{ opacity: 0, ...(data.type === "main" ? {} : { transform: "translateY(-5px)" }) }, { opacity: 1, ...(data.type === "main" ? {} : { transform: "none" }) }], 150); // the main menu is measured to place its lists
   if (opened) {
     root.style.maxHeight = `${space[1] / devicePixelRatio}px`;
     root.querySelector(".main").scrollTop = scrolled;
@@ -494,6 +537,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
 });
 addEventListener("resize", measure); // also when the popup moves to a screen with different scaling
 addEventListener("keydown", e => {
+  if (root.querySelector("select:open")) return; // its keys are its own
   if (fly && (e.key === "Escape" || (e.key === "ArrowLeft" || e.key === "ArrowRight") && fly.contains(document.activeElement) && !document.activeElement.closest(".pair"))) { e.preventDefault(); return closeFly(true); }
   if (e.key === "Escape" || (e.key === "Tab" && root.role === "menu")) { e.preventDefault(); return send("close"); }
   if (root.role !== "menu") return;

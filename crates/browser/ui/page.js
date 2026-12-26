@@ -103,7 +103,8 @@
     if (!(n instanceof HTMLInputElement) || n.type !== "password" && !(isName(n) && (secret && nameFor(secret) === n || /username/.test(n.autocomplete)))) return;
     field = n;
     const r = n.getBoundingClientRect(), d = devicePixelRatio;
-    tell("field", { site: location.origin, x: r.left * d, y: r.top * d, w: r.width * d, h: r.height * d });
+    const fresh = n.type === "password" && (n.autocomplete === "new-password" || n.autocomplete !== "current-password" && secrets(n.form ?? document).length > 1);
+    tell("field", { fresh, site: location.origin, x: r.left * d, y: r.top * d, w: r.width * d, h: r.height * d });
   };
   const leave = () => { if (field) { field = null; tell("left"); } };
   addEventListener("focusin", e => { if (e.isTrusted && navigator.userActivation.hasBeenActive) offer(e.composedPath()[0]); }, true);
@@ -125,6 +126,12 @@
     if (secret) put(secret, value);
     lastName = user;
     said = `${user}\n${value}`;
+  };
+  // A password that was just made up goes into the box and into the one that repeats it.
+  globalThis.dustNew = (site, value) => {
+    const at = document.activeElement;
+    if (location.origin !== site || at?.type !== "password") return;
+    for (const n of secrets(at.form ?? document)) if (n === at || n.autocomplete !== "current-password" && at.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING) put(n, value);
   };
   addEventListener("load", () => setTimeout(calm, 300), { once: true });
 })();

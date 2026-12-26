@@ -3,11 +3,17 @@
 <head>
 <meta charset="utf-8">
 <title>Dust</title>
+<link rel="stylesheet" href="kit.css">
 <link rel="stylesheet" href="ui.css">
 <script src="words.js" defer></script>
 <script src="look.js" defer></script>
+<script src="kit.js" defer></script>
 <script src="ui.js" defer></script>
 <script src="panels.js" defer></script>
+<script src="pages.js" defer></script>
+<script src="parts.js" defer></script>
+<script src="passwords.js" defer></script>
+<script src="time.js" defer></script>
 <script src="keys.js" defer></script>
 <script src="scenes.js" defer></script>
 <script src="settings.js" defer></script>
@@ -20,6 +26,7 @@
     <button id="new-tab" class="icon" aria-label="New tab" title="New tab (Ctrl+T)">&#xE710;</button>
     <div id="focus-bar" hidden>
       <button id="focus-chip" title="What this focus session is about"><span class="icon" aria-hidden="true">&#xE7B3;</span><span id="focus-text" role="status"></span></button>
+      <button id="pause-focus" class="icon" title="Pause" aria-label="Pause">&#xE769;</button>
       <button id="leave-focus" title="Leave focus mode (Ctrl+Shift+F)">Leave</button>
     </div>
     <div id="captions">
@@ -60,6 +67,7 @@
     <button id="allow"></button>
     <button id="always"></button>
   </div>
+  <form id="dialog" class="bar" role="alertdialog" novalidate hidden></form>
   <div id="trap" class="bar" role="alert" hidden>
     <span class="icon" aria-hidden="true">&#xE7BA;</span>
     <span id="trap-text"><b>This page tried to trick you</b> <span>It put a command into your clipboard that could harm your computer. Dust took it out again. No real check asks you to paste anything into Windows.</span> <code id="trap-command" dir="ltr"></code></span>
@@ -73,6 +81,13 @@
     <button id="stray-later">Open it afterwards</button>
     <button id="stray-allow">Allow this site</button>
   </div>
+  <div id="suggest" class="bar" role="status" hidden>
+    <span class="icon" id="suggest-icon" aria-hidden="true"></span>
+    <span id="suggest-text"></span>
+    <button id="suggest-yes" class="primary"></button>
+    <button id="suggest-later"></button>
+    <button id="suggest-never"></button>
+  </div>
   <div id="over" class="bar" role="status" hidden>
     <span id="over-text"></span>
     <button id="over-more">5 more minutes</button>
@@ -83,7 +98,7 @@
     <span id="blocked-ways"></span>
   </div>
   <form id="find" class="bar" hidden>
-    <input id="find-text" aria-label="Find in page" placeholder="Find in page" autocomplete="off" spellcheck="false">
+    <input id="find-text" class="box" aria-label="Find in page" placeholder="Find in page" autocomplete="off" spellcheck="false">
     <span id="find-count" role="status"></span>
     <button type="button" id="find-previous" class="icon" aria-label="Previous match">&#xE70E;</button>
     <button type="submit" class="icon" aria-label="Next match">&#xE70D;</button>
@@ -112,6 +127,7 @@
     <button id="tools-close" class="icon" aria-label="Close developer tools" title="Close (F12)">&#xE711;</button>
   </div>
 </section>
+<div id="parts" hidden></div>
 <div id="middle">
   <main id="view"></main>
   <aside id="panel" aria-labelledby="panel-title" hidden>
@@ -122,8 +138,10 @@
 <dialog id="site" aria-labelledby="site-title">
   <form method="dialog" novalidate>
     <h2 id="site-title"></h2>
+    <div id="site-ideas" role="group" aria-label="Add with one click" hidden></div>
     <label>Name<input id="site-name" class="box" maxlength="60" autocomplete="off" spellcheck="false"></label>
     <label>Address<input id="site-url" dir="auto" class="box" autocomplete="off" spellcheck="false" placeholder="example.com" aria-describedby="site-why"></label>
+    <div id="site-look" hidden><button type="button" id="site-picture">Choose a picture</button><button type="button" id="site-own-picture">Use the site's picture</button><input id="site-file" type="file" accept="image/*" hidden></div>
     <p id="site-why" role="alert"></p>
     <div class="actions"><button type="button" id="site-remove">Remove</button><button type="button" id="site-cancel">Cancel</button><button type="submit" id="site-save" class="primary">Save</button></div>
   </form>

@@ -5,22 +5,21 @@ use crate::{events::{Distant, tell_from_afar}, store::test_store, web::{Place, W
 use browser_core::{Url, shield::Shield};
 use std::{fs, path::{Path, PathBuf}, sync::Arc, time::Duration};
 
-const LISTS: [&str; 8] = [
+const LISTS: [&str; 6] = [
     "https://easylist.to/easylist/easylist.txt",
-    "https://easylist.to/easylist/easyprivacy.txt",
     "https://easylist-downloads.adblockplus.org/liste_ar.txt",
     "https://ublockorigin.github.io/uAssets/filters/filters.min.txt",
     "https://ublockorigin.github.io/uAssets/filters/quick-fixes.min.txt",
-    "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt",
     "https://ublockorigin.github.io/uAssets/filters/badware.min.txt",
     "https://ublockorigin.github.io/uAssets/filters/unbreak.min.txt",
 ];
+const TRACKERS: [&str; 2] = ["https://easylist.to/easylist/easyprivacy.txt", "https://ublockorigin.github.io/uAssets/filters/privacy.min.txt"];
 const BETTING: &str = "https://raw.githubusercontent.com/StevenBlack/hosts/master/alternates/gambling-only/hosts";
 const LARGEST: usize = 12_000_000;
 /// YouTube changes often, and the lists follow within a day.
 const FRESH: Duration = Duration::from_secs(24 * 3600);
 /// Goes up when Dust reads the lists in another way, so that an older file is made anew.
-const FORM: &str = "shield-2.bin";
+const FORM: &str = "shield-3.bin";
 
 fn age(file: &Path) -> Option<Duration> {
     fs::metadata(file).ok()?.modified().ok()?.elapsed().ok()
@@ -53,14 +52,17 @@ pub fn prepare(root: &Path, window: isize, anew: bool) {
             let lists: Vec<Option<String>> = LISTS.iter().map(|l| load(&web, l)).collect();
             // The first one is what matters most. Without it an older shield is better.
             lists[0].as_ref()?;
+            let trackers: Vec<String> = TRACKERS.iter().filter_map(|l| load(&web, l)).collect();
             let betting = load(&web, BETTING).unwrap_or_default();
-            Some(Shield::build(&lists.into_iter().flatten().collect::<Vec<_>>(), &betting))
+            Some(Shield::build_with(&lists.into_iter().flatten().collect::<Vec<_>>(), &trackers, &betting))
         });
         let Some(shield) = fresh else {
             return tell_from_afar(window, Distant::Shield { shield: None, at: made(&file) });
         };
         // Another profile may be writing it too, so each has its own name until it is whole.
         let part = folder.join(format!("{own}.tmp"));
+        // Only the newest form is of use.
+        let _ = fs::remove_file(folder.join("shield-2.bin"));
         let _ = fs::create_dir_all(&folder).and_then(|()| fs::write(&part, shield.to_bytes())).and_then(|()| fs::rename(&part, &file));
         tell_from_afar(window, Distant::Shield { shield: Some(Arc::new(shield)), at: made(&file) });
     });

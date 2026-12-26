@@ -7,8 +7,71 @@ use std::collections::HashSet;
 /// Two sets of rules: one for what pages load, and one for where they may lead.
 pub struct Shield {
     loads: Engine,
+    /// What follows people around without being an advertisement.
+    trackers: Engine,
     leads: Engine,
     film: Film,
+}
+
+/// What kind of thing was stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum What {
+    Ad,
+    Tracker,
+}
+
+/// How much was stopped since Dust began to count.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
+pub struct Totals {
+    pub ads: u64,
+    pub trackers: u64,
+    /// Windows and visits nobody asked for.
+    pub windows: u64,
+    /// Pages between a link and where it leads.
+    pub between: u64,
+    /// In seconds since 1970.
+    pub since: u64,
+}
+
+/// Rules that the person wrote. They come before those of the lists.
+pub struct Own {
+    engine: Engine,
+    /// Lines that Dust cannot use, by their number from 1.
+    pub bad: Vec<usize>,
+    pub good: usize,
+}
+
+impl Own {
+    pub fn read(text: &str) -> Self {
+        let (mut rules, mut bad, mut good) = (FilterSet::new(true), Vec::new(), 0);
+        for (at, line) in text.lines().map(str::trim).enumerate().filter(|(_, l)| !l.is_empty() && !l.starts_with('!')) {
+            if is_useful(line) && rules.add_filter(line, ParseOptions::default()).is_ok() { good += 1 } else { bad.push(at + 1) }
+        }
+        Self { engine: Engine::from_filter_set(rules, true), bad, good }
+    }
+
+    /// Whether a rule says that this may load, or that it may not. Nothing when none is about it.
+    pub fn says(&self, url: &str, page: &str, kind: &str) -> Option<bool> {
+        let found = self.engine.check_network_request_subset(&Request::new(url, page, kind).ok()?, false, true);
+        if found.exception.is_some() { Some(true) } else { found.matched.then_some(false) }
+    }
+
+    pub fn hiding(&self, page: &str) -> Hiding {
+        let found = self.engine.url_cosmetic_resources(page);
+        Hiding { css: hide(found.hide_selectors), more: !found.generichide, except: found.exceptions }
+    }
+
+    pub fn hiding_for(&self, hiding: &Hiding, classes: &[String], ids: &[String]) -> String {
+        if hiding.more { hide(self.engine.hidden_class_id_selectors(classes, ids, &hiding.except)) } else { String::new() }
+    }
+}
+
+impl Hiding {
+    /// Shows again what a rule of the person's own says must stay.
+    pub fn spare(&self, css: String) -> String {
+        self.except.iter().fold(css, |css, s| css.replace(&hide([s.clone()]), ""))
+    }
 }
 
 /// Names that betting sites keep while their addresses change every few days. They only count for pages nobody asked for.
@@ -44,8 +107,23 @@ pub enum Verdict {
 
 impl Shield {
     pub fn build(lists: &[String], betting: &str) -> Self {
-        let (mut loads, mut leads) = (FilterSet::new(false), FilterSet::new(false));
+        Self::build_with(lists, &[], betting)
+    }
+
+    /// The second lists are about trackers.
+    pub fn build_with(lists: &[String], following: &[String], betting: &str) -> Self {
+        let (mut loads, mut leads, mut trackers) = (FilterSet::new(false), FilterSet::new(false), FilterSet::new(false));
+        for line in following.iter().flat_map(|l| l.lines()).filter(|l| is_useful(l)) {
+            let _ = trackers.add_filter(line, ParseOptions::default());
+            if line.starts_with("@@") {
+                let _ = loads.add_filter(line, ParseOptions::default());
+            }
+        }
         for line in lists.iter().flat_map(|l| l.lines()).filter(|l| is_useful(l)) {
+            // What one list allows, another must not stop.
+            if line.starts_with("@@") {
+                let _ = trackers.add_filter(line, ParseOptions::default());
+            }
             match window_rule(line) {
                 Some((rule, also)) => {
                     let _ = leads.add_filter(&rule, ParseOptions::default());
@@ -61,13 +139,13 @@ impl Shield {
         for host in betting.lines().filter_map(|l| l.strip_prefix("0.0.0.0 ")).map(str::trim).filter(|h| h.contains('.') && *h != "0.0.0.0") {
             let _ = leads.add_filter(&format!("||{host}^$document"), ParseOptions::default());
         }
-        Self { loads: Engine::from_filter_set(loads, true), leads: Engine::from_filter_set(leads, true), film: Film::read(lists) }
+        Self { loads: Engine::from_filter_set(loads, true), trackers: Engine::from_filter_set(trackers, true), leads: Engine::from_filter_set(leads, true), film: Film::read(lists) }
     }
 
     /// Ready to use again without reading the lists, which takes much longer.
     pub fn to_bytes(&self) -> Vec<u8> {
-        let (film, loads, leads) = (serde_json::to_vec(&self.film).unwrap_or_default(), self.loads.serialize(), self.leads.serialize());
-        [&(film.len() as u64).to_le_bytes()[..], &film, &(loads.len() as u64).to_le_bytes(), &loads, &leads].concat()
+        let (film, loads, trackers, leads) = (serde_json::to_vec(&self.film).unwrap_or_default(), self.loads.serialize(), self.trackers.serialize(), self.leads.serialize());
+        [&(film.len() as u64).to_le_bytes()[..], &film, &(loads.len() as u64).to_le_bytes(), &loads, &(trackers.len() as u64).to_le_bytes(), &trackers, &leads].concat()
     }
 
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
@@ -78,13 +156,14 @@ impl Shield {
         };
         let (film, used) = part(bytes)?;
         let (first, more) = part(&bytes[used..])?;
-        let second = &bytes[used + more..];
+        let (follow, last) = part(&bytes[used + more..])?;
+        let second = &bytes[used + more + last..];
         let read = |bytes: &[u8]| {
             let mut engine = Engine::default();
             engine.deserialize(bytes).ok()?;
             Some(engine)
         };
-        Some(Self { loads: read(&first)?, leads: read(second)?, film: serde_json::from_slice(&film).ok()? })
+        Some(Self { loads: read(&first)?, trackers: read(&follow)?, leads: read(second)?, film: serde_json::from_slice(&film).ok()? })
     }
 
     pub fn film(&self) -> &Film {
@@ -94,6 +173,15 @@ impl Shield {
     /// Whether this part of a page is an advertisement or follows people around. `kind` is the word that filter lists use for it.
     pub fn blocks(&self, url: &str, page: &str, kind: &str) -> bool {
         Request::new(url, page, kind).is_ok_and(|r| self.loads.check_network_request(&r).matched)
+    }
+
+    /// What this part of a page is, if it should not load.
+    pub fn stops(&self, url: &str, page: &str, kind: &str, trackers: bool) -> Option<What> {
+        let request = Request::new(url, page, kind).ok()?;
+        if self.loads.check_network_request(&request).matched {
+            return Some(What::Ad);
+        }
+        (trackers && self.trackers.check_network_request(&request).matched).then_some(What::Tracker)
     }
 
     /// Whether this is a page that nobody goes to on purpose from there: an advertiser or a betting site.
@@ -140,6 +228,30 @@ fn window_rule(line: &str) -> Option<(String, Option<String>)> {
     let (kinds, rest): (Vec<&str>, Vec<&str>) = options.into_iter().filter(|o| !matches!(*o, "popup" | "document" | "doc")).partition(|o| KINDS.contains(o));
     let with = |kinds: &[&str]| format!("{address}${}", [kinds, &rest].concat().join(","));
     Some((with(&["document"]), (!kinds.is_empty()).then(|| with(&kinds))))
+}
+
+/// Pages that only stand between a link and where it leads. The place is written in their own address, so nothing is guessed.
+const BETWEEN: [(&str, &str, &str); 14] = [
+    ("google.", "/url", "q url"), ("facebook.com", "/l.php", "u"), ("instagram.com", "/", "u"), ("youtube.com", "/redirect", "q"), ("steamcommunity.com", "/linkfilter", "u url"), ("vk.com", "/away.php", "to"),
+    ("t.umblr.com", "/redirect", "z"), ("tumblr.com", "/redirect", "z"), ("linkedin.com", "/redir/redirect", "url"), ("disq.us", "/url", "url"), ("slack-redir.net", "/link", "url"), ("reddit.com", "/", "url"),
+    ("duckduckgo.com", "/l/", "uddg"), ("bing.com", "/alink/link", "url"),
+];
+
+/// Where a page between two others leads, if this is one.
+pub fn beyond(url: &Url) -> Option<Url> {
+    let host = url.host_str()?;
+    let (_, _, names) = BETWEEN.iter().find(|(site, path, _)| {
+        let named = match *site {
+            "google." => host.strip_prefix("www.").unwrap_or(host).starts_with("google."),
+            // Only their hosts for links that lead away.
+            "instagram.com" => host == "l.instagram.com",
+            "reddit.com" => host == "out.reddit.com",
+            site => host == site || host.strip_suffix(site).is_some_and(|rest| rest.ends_with('.')),
+        };
+        named && (*path == "/" || url.path().trim_end_matches('/') == path.trim_end_matches('/'))
+    }).copied().or((cfg!(debug_assertions) && host == "between.test").then_some(("", "", "to")))?;
+    let to = names.split(' ').find_map(|name| url.query_pairs().find(|(n, _)| n == name)).and_then(|(_, to)| Url::parse(&to).ok())?;
+    (matches!(to.scheme(), "http" | "https") && apart(&to, url)).then_some(to)
 }
 
 pub fn is_betting(url: &Url) -> bool {
@@ -203,6 +315,37 @@ mod tests {
         }
         assert!(Shield::from_bytes(b"not a file").is_none());
         assert!(Shield::from_bytes(&[255; 40]).is_none());
+    }
+
+    #[test]
+    fn trackers_are_told_apart_and_can_be_let_through() {
+        let s = Shield::build_with(&["||ads.example^\n@@||good.example^".into()], &["||follow.example^\n||good.example^".into()], "");
+        for s in [&s, &Shield::from_bytes(&s.to_bytes()).unwrap()] {
+            let stops = |host: &str, on| s.stops(&format!("https://{host}/a.js"), "https://news.example/", "script", on);
+            assert_eq!([stops("ads.example", false), stops("follow.example", true), stops("follow.example", false), stops("good.example", true)], [Some(What::Ad), Some(What::Tracker), None, None]);
+        }
+    }
+
+    #[test]
+    fn own_rules_say_yes_and_no() {
+        let own = Own::read("! mine\n||mine.example^\n@@||ads.example/fine^\nnews.example##.box\nnews.example#@#.banner\nnews.example##+js(x)\n");
+        let says = |url| own.says(url, "https://news.example/", "script");
+        assert_eq!([says("https://mine.example/a.js"), says("https://ads.example/fine/"), says("https://other.example/")], [Some(false), Some(true), None]);
+        assert_eq!((own.good, own.bad.as_slice()), (4, &[6][..]));
+        let (mine, lists) = (own.hiding("https://news.example/"), shield());
+        assert!(mine.css.contains(".box"));
+        let names = lists.hiding_for(&lists.hiding("https://news.example/"), &["banner".into()], &[]);
+        assert_eq!((names.contains(".banner"), mine.spare(names).contains(".banner")), (true, false));
+    }
+
+    #[test]
+    fn a_page_between_two_others_is_known_by_its_address() {
+        let to = |u: &str| beyond(&url(u)).map(|u| u.to_string());
+        assert_eq!(to("https://www.google.com/url?sa=t&q=https%3A%2F%2Fa.example%2Fb%3Fc%3D1").as_deref(), Some("https://a.example/b?c=1"));
+        assert_eq!(to("https://l.facebook.com/l.php?u=https%3A%2F%2Fa.example%2F&h=x").as_deref(), Some("https://a.example/"));
+        for other in ["https://www.google.com/search?q=https://a.example/", "https://google.evil.example/x?q=https://a.example/", "https://www.google.com/url?q=javascript:alert(1)", "https://www.facebook.com/l.php?u=https://www.facebook.com/a", "https://www.instagram.com/?u=https://a.example/", "https://a.example/url?q=https://b.example/"] {
+            assert_eq!(to(other), None, "{other}");
+        }
     }
 
     #[test]

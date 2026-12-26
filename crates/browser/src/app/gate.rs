@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{guard, lists};
-use browser_core::shield::{Press, Verdict, same_page};
+use browser_core::shield::{Press, Totals, Verdict, same_page};
 
 /// A program that waits until the person says whether they want it. The engine has not started to load it.
 pub struct Held {
@@ -35,12 +35,72 @@ impl App {
     // Advertisements and windows
 
     pub(super) fn set_guard(&self) {
-        guard::set(self.settings.block_ads(), self.settings.ads_on().iter().cloned());
+        guard::set_light(self.settings.light_films());
+        guard::set(self.settings.block_ads(), self.settings.ads_level(), self.settings.skip_between(), self.settings.ads_on().iter().cloned());
+    }
+
+    fn own_rules(&self) -> PathBuf {
+        self.data_dir.join("filters.txt")
+    }
+
+    /// Starts with what this profile counted and wrote before.
+    pub(super) fn start_guard(&mut self) {
+        let mut totals: Totals = json_file::load(&self.data_dir.join("shield.json")).unwrap_or_default();
+        if totals.since == 0 {
+            totals.since = site::now();
+        }
+        guard::count_from(totals);
+        self.own_filters = guard::set_own(&std::fs::read_to_string(self.own_rules()).unwrap_or_default());
+        self.totals_saved = totals;
+        self.set_guard();
+    }
+
+    pub(super) fn save_totals(&mut self) {
+        let now = guard::totals();
+        if now != self.totals_saved && json_file::save(&self.data_dir.join("shield.json"), &now).is_ok() {
+            self.totals_saved = now;
+        }
+    }
+
+    /// Lists grow old while Dust stays open for days.
+    pub(super) fn freshen_shield(&mut self) {
+        let old = self.shield_at.is_none_or(|at| site::now().saturating_sub(at) > 24 * 3600);
+        if old && !self.shield_busy && site::now().saturating_sub(self.shield_tried) > 3600 {
+            self.prepare_shield(false);
+        }
+    }
+
+    pub(super) fn send_filters(&mut self, window: WindowId) {
+        let text = std::fs::read_to_string(self.own_rules()).unwrap_or_default();
+        let (good, bad) = &self.own_filters;
+        let message = json!({ "type": "filters", "text": text, "good": good, "bad": bad, "totals": guard::totals() });
+        if let Some(w) = self.window(window) {
+            w.send(&message);
+        }
+    }
+
+    pub(super) fn set_filters(&mut self, window: WindowId, text: &str) {
+        let text: String = text.chars().take(500_000).collect();
+        let saved = std::fs::write(self.own_rules(), &text);
+        self.check(saved);
+        self.own_filters = guard::set_own(&text);
+        self.notice(window, "Saved. Reload open pages to see it there.");
+        self.send_filters(window);
+    }
+
+    /// Lets a site show everything, by its address.
+    pub(super) fn free_address(&mut self, window: WindowId, site: &str) {
+        let Some(host) = browser_core::extension::site_name(site).filter(|h| h.contains('.')) else {
+            return self.notice(window, "That isn't the address of a site.");
+        };
+        let saved = self.settings.set_ads_on(&host, true);
+        self.check(saved);
+        self.set_guard();
     }
 
     pub(super) fn prepare_shield(&mut self, anew: bool) {
         if self.settings.block_ads() {
-            self.shield_busy = true;
+            (self.shield_busy, self.shield_tried) = (true, site::now());
             lists::prepare(&self.root, dispatcher().0 as isize, anew);
         }
     }

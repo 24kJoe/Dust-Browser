@@ -2,7 +2,7 @@
 import { spawn } from "node:child_process";
 import path from "node:path";
 
-const waiting = [1, 9, 7, 5, 3, 2, 4, 6, 8, 10, 11, 12, 13, 14, 15, 16], results = [];
+const waiting = [1, 9, 7, 5, 3, 2, 4, 6, 8, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20], results = [];
 const next = async () => {
   for (let part; (part = waiting.shift());) results.push(await new Promise(done => {
     let text = "";

@@ -246,6 +246,78 @@ fn fields(mut data: &[u8]) -> Option<Vec<(u64, &[u8])>> {
     Some(found)
 }
 
+/// What the maker wrote, kept beside what the engine reads.
+const WHOLE: &str = "dust-manifest.json";
+
+/// A name of a site as someone may write it: with or without https and www.
+pub fn site_name(text: &str) -> Option<String> {
+    let text = text.trim().trim_start_matches("*.");
+    let url = Url::parse(&if text.contains("://") { text.to_owned() } else { format!("https://{text}") }).ok()?;
+    let host = url.host_str().filter(|_| matches!(url.scheme(), "http" | "https"))?;
+    Some(host.strip_prefix("www.").unwrap_or(host).to_owned())
+}
+
+/// What is left of a pattern on one site: nothing, the pattern itself, or that site.
+fn narrowed(pattern: &str, site: &str) -> Option<String> {
+    let (scheme, rest) = if pattern == "<all_urls>" { ("*", "*/*") } else { pattern.split_once("://")? };
+    if !matches!(scheme, "*" | "http" | "https") {
+        return None;
+    }
+    let (host, path) = rest.split_once('/')?;
+    let inside = |a: &str, b: &str| a == b || a.strip_suffix(b).is_some_and(|front| front.ends_with('.'));
+    let named = host.strip_prefix("*.").unwrap_or(host);
+    let covers = host == "*" || host.starts_with("*.") && inside(site, named);
+    if covers {
+        Some(format!("{scheme}://*.{site}/{path}"))
+    } else if inside(named, site) {
+        Some(pattern.to_owned())
+    } else {
+        None
+    }
+}
+
+fn limited(list: &Value, sites: &[String]) -> Value {
+    let mut left: Vec<Value> = Vec::new();
+    for one in list.as_array().into_iter().flatten() {
+        let Some(text) = one.as_str() else { continue };
+        if text != "<all_urls>" && !text.contains("://") {
+            left.push(one.clone()); // not a site, but something it may do
+            continue;
+        }
+        for found in sites.iter().filter_map(|s| narrowed(text, s)).map(Value::from) {
+            if !left.contains(&found) {
+                left.push(found);
+            }
+        }
+    }
+    left.into()
+}
+
+/// Lets an extension reach only these sites, or everything it asked for when there are none.
+pub fn limit(dir: &Path, sites: &[String]) -> Result<(), String> {
+    let failed = |e: std::io::Error| say!("The extension couldn't be prepared: {0}", e);
+    let (file, whole) = (dir.join("manifest.json"), dir.join(WHOLE));
+    if !whole.is_file() {
+        if sites.is_empty() {
+            return Ok(());
+        }
+        fs::copy(&file, &whole).map_err(failed)?;
+    }
+    let mut m: Value = read(&whole).and_then(|text| serde_json::from_str(&text).ok()).filter(Value::is_object).ok_or("The extension's manifest.json couldn't be read.")?;
+    if !sites.is_empty() {
+        for key in ["permissions", "optional_permissions", "host_permissions", "optional_host_permissions"] {
+            if m[key].is_array() {
+                m[key] = limited(&m[key], sites);
+            }
+        }
+        if let Some(scripts) = m["content_scripts"].as_array_mut() {
+            scripts.iter_mut().for_each(|s| s["matches"] = limited(&s["matches"], sites));
+            scripts.retain(|s| s["matches"].as_array().is_some_and(|m| !m.is_empty()));
+        }
+    }
+    fs::write(file, m.to_string()).map_err(failed)
+}
+
 /// Makes an unpacked extension from the store one that the engine loads under the same number.
 pub fn prepare(dir: &Path, key: &str) -> Result<(), String> {
     let failed = |e: std::io::Error| say!("The extension couldn't be prepared: {0}", e);
@@ -257,4 +329,32 @@ pub fn prepare(dir: &Path, key: &str) -> Result<(), String> {
     let mut m: Value = read(&file).and_then(|text| serde_json::from_str(&text).ok()).filter(Value::is_object).ok_or("The extension's manifest.json couldn't be read.")?;
     m["key"] = key.into();
     fs::write(file, m.to_string()).map_err(failed)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_extension_reaches_only_the_chosen_sites() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("manifest.json");
+        fs::write(&file, r#"{"manifest_version":3,"version":"1","permissions":["storage","https://b.test/*"],"host_permissions":["<all_urls>","https://*.a.test/x/*","https://c.test/*"],
+            "content_scripts":[{"matches":["http://*/*","https://m.a.test/*"],"js":["a.js"]},{"matches":["https://c.test/*"],"js":["c.js"]}]}"#).unwrap();
+        let before: Value = serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap();
+        let now = || -> Value { serde_json::from_str(&fs::read_to_string(&file).unwrap()).unwrap() };
+        limit(dir.path(), &["a.test".into()]).unwrap();
+        let m = now();
+        assert_eq!(m["host_permissions"], serde_json::json!(["*://*.a.test/*", "https://*.a.test/x/*"]));
+        assert_eq!(m["permissions"], serde_json::json!(["storage"]));
+        assert_eq!(m["content_scripts"], serde_json::json!([{ "matches": ["http://*.a.test/*", "https://m.a.test/*"], "js": ["a.js"] }]));
+        // Another choice starts from what the maker wrote, and none gives all of it back.
+        limit(dir.path(), &["c.test".into()]).unwrap();
+        assert_eq!(now()["content_scripts"][1]["js"][0], "c.js");
+        limit(dir.path(), &[]).unwrap();
+        assert_eq!(now(), before);
+        // A name that only ends the same is another site.
+        assert_eq!(narrowed("https://nota.test/*", "a.test"), None);
+        assert_eq!([site_name("https://www.a.test/page"), site_name("*.b.test"), site_name("not a site"), site_name("file:///c:/")], [Some("a.test".into()), Some("b.test".into()), None, None]);
+    }
 }

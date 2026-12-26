@@ -23,6 +23,9 @@ pub struct Extension {
     /// It came from Chrome's store, so a newer one can be fetched there.
     #[serde(default)]
     pub store: bool,
+    /// The only sites it may reach. All it asked for when empty.
+    #[serde(default)]
+    pub sites: Vec<String>,
 }
 
 /// Unpacked and read, but not running yet.

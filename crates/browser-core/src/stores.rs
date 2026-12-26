@@ -1,5 +1,6 @@
 //! What the browser remembers, kept as small files on this computer.
 
+use crate::split::Split;
 use crate::{address::display_host, groups::Group, json_file, look::short, words::Language};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, HashMap}, io, path::{Path, PathBuf}};
@@ -25,7 +26,7 @@ pub enum Theme {
     Dark,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Session {
     pub urls: Vec<String>,
     pub active: usize,
@@ -37,6 +38,9 @@ pub struct Session {
     /// For each address, its place in the list of groups.
     #[serde(default)]
     pub grouped: Vec<Option<usize>>,
+    /// Tabs that are beside each other, as places in the list of addresses.
+    #[serde(default)]
+    pub splits: Vec<Split>,
 }
 
 fn matching<'a>(items: &'a [PageEntry], text: &str) -> Vec<&'a PageEntry> {
@@ -181,7 +185,7 @@ impl IconStore {
     }
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 struct Settings {
     search_prefix: String,
@@ -190,6 +194,8 @@ struct Settings {
     show_frequent: bool,
     sleep_tabs: bool,
     save_passwords: bool,
+    /// Windows makes sure who is there before a password is filled in.
+    fill_asks: bool,
     live_search: bool,
     /// The engine for private windows. Empty when it is the same one.
     private_prefix: String,
@@ -209,7 +215,26 @@ struct Settings {
     focus_minutes: u32,
     focus_stay: bool,
     focus_hush: bool,
+    /// Buttons and bookmarks are put away during a session.
+    /// Dust does not suggest itself as the usual browser before this, in seconds since 1970.
+    default_after: u64,
+    focus_plain: bool,
+    /// A card says when a round or a break is over.
+    focus_tell: bool,
+    /// Rounds of work, and minutes of rest between them.
+    focus_rounds: u32,
+    focus_rest: u32,
+    /// Which calm sound plays. Zero is none.
+    focus_sound: u32,
+    /// Whether the time on each site is counted.
+    count_time: bool,
     block_ads: bool,
+    /// Zero stops advertisements only, one also trackers, and two also windows that are in doubt.
+    ads_level: u32,
+    /// Goes past pages that only stand between a link and where it leads.
+    skip_between: bool,
+    /// Asks YouTube for films that every graphics card can decode.
+    light_films: bool,
     /// Sites that may show everything.
     ads_on: Vec<String>,
     /// Whether what is typed into forms is offered again, from the engine's own list. The older `autofill` was on for everybody.
@@ -242,17 +267,33 @@ pub enum Choice {
     FocusMinutes(u32),
     FocusStay(bool),
     FocusHush(bool),
+    FocusPlain(bool),
+    FocusTell(bool),
+    DefaultAfter(u64),
+    FocusRounds(u32),
+    FocusRest(u32),
+    FocusSound(u32),
+    CountTime(bool),
     BlockAds(bool),
+    AdsLevel(u32),
+    SkipBetween(bool),
+    LightFilms(bool),
     /// Nothing means the language of Windows.
     Language(Option<Language>),
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: true, sleep_tabs: true, save_passwords: true, live_search: true, private_prefix: String::new(),
+        Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: false, sleep_tabs: true, save_passwords: true, fill_asks: false, live_search: true, private_prefix: String::new(),
             tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_top: false, notice_text: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
-            block_ads: true, ads_on: Vec::new(), form_fill: false, language: None }
+            default_after: 0, focus_plain: true, focus_tell: true, focus_rounds: 1, focus_rest: 5, focus_sound: 0, count_time: true,
+            block_ads: true, ads_level: 1, skip_between: true, light_films: false, ads_on: Vec::new(), form_fill: false, language: None }
     }
+}
+
+/// Whether someone has been browsing with this folder already.
+pub(crate) fn was_used(dir: &Path) -> bool {
+    dir.join("history.json").exists() || dir.join("session.json").exists()
 }
 
 pub struct SettingsStore {
@@ -263,7 +304,13 @@ pub struct SettingsStore {
 impl SettingsStore {
     pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("settings.json");
-        Ok(Self { data: json_file::load(&path)?, path })
+        let mut data: Settings = json_file::load(&path)?;
+        if !path.exists() {
+            // Whoever used Dust before, and never changed a setting, keeps the homepage as it was.
+            data.show_frequent = was_used(dir);
+            json_file::save(&path, &data)?;
+        }
+        Ok(Self { data, path })
     }
 
     pub fn choose(&mut self, choice: Choice) -> io::Result<()> {
@@ -279,7 +326,17 @@ impl SettingsStore {
             Choice::FocusMinutes(v) => d.focus_minutes = v,
             Choice::FocusStay(v) => d.focus_stay = v,
             Choice::FocusHush(v) => d.focus_hush = v,
+            Choice::FocusPlain(v) => d.focus_plain = v,
+            Choice::FocusTell(v) => d.focus_tell = v,
+            Choice::DefaultAfter(v) => d.default_after = v,
+            Choice::FocusRounds(v) => d.focus_rounds = v,
+            Choice::FocusRest(v) => d.focus_rest = v,
+            Choice::FocusSound(v) => d.focus_sound = v,
+            Choice::CountTime(v) => d.count_time = v,
             Choice::BlockAds(v) => d.block_ads = v,
+            Choice::AdsLevel(v) => d.ads_level = v,
+            Choice::SkipBetween(v) => d.skip_between = v,
+            Choice::LightFilms(v) => d.light_films = v,
             Choice::Language(v) => d.language = v,
         }
         json_file::save(&self.path, &self.data)
@@ -313,6 +370,34 @@ impl SettingsStore {
         self.data.zoom.clamp(50, 300)
     }
 
+    pub fn focus_plain(&self) -> bool {
+        self.data.focus_plain
+    }
+
+    pub fn default_after(&self) -> u64 {
+        self.data.default_after
+    }
+
+    pub fn focus_tell(&self) -> bool {
+        self.data.focus_tell
+    }
+
+    pub fn focus_rounds(&self) -> u32 {
+        self.data.focus_rounds.clamp(1, crate::focus::ROUNDS)
+    }
+
+    pub fn focus_rest(&self) -> u32 {
+        self.data.focus_rest.clamp(1, 60)
+    }
+
+    pub fn focus_sound(&self) -> u32 {
+        self.data.focus_sound.min(3)
+    }
+
+    pub fn count_time(&self) -> bool {
+        self.data.count_time
+    }
+
     pub fn focus_minutes(&self) -> u32 {
         self.data.focus_minutes.min(crate::focus::LONGEST)
     }
@@ -324,6 +409,18 @@ impl SettingsStore {
     /// Whether the other tabs are silent meanwhile.
     pub fn focus_hush(&self) -> bool {
         self.data.focus_hush
+    }
+
+    pub fn ads_level(&self) -> u32 {
+        self.data.ads_level.min(2)
+    }
+
+    pub fn light_films(&self) -> bool {
+        self.data.light_films
+    }
+
+    pub fn skip_between(&self) -> bool {
+        self.data.skip_between
     }
 
     pub fn block_ads(&self) -> bool {
@@ -350,6 +447,22 @@ impl SettingsStore {
 
     pub fn set_download_folder(&mut self, folder: Option<&Path>) -> io::Result<()> {
         self.data.download_folder = folder.map(|f| f.to_string_lossy().into_owned()).unwrap_or_default();
+        json_file::save(&self.path, &self.data)
+    }
+
+    /// Takes over what another profile chose: how Dust works, and what the person prefers to see.
+    pub fn take_from(&mut self, other: &Self, works: bool, prefers: bool) -> io::Result<()> {
+        let (o, d) = (other.data.clone(), &mut self.data);
+        if works {
+            *d = Settings { theme: d.theme, language: d.language, show_frequent: d.show_frequent, notice_sound: d.notice_sound, notice_top: d.notice_top, notice_text: d.notice_text, zoom: d.zoom,
+                focus_minutes: d.focus_minutes, focus_stay: d.focus_stay, focus_hush: d.focus_hush, focus_plain: d.focus_plain, focus_tell: d.focus_tell, focus_rounds: d.focus_rounds,
+                focus_rest: d.focus_rest, focus_sound: d.focus_sound, count_time: d.count_time, ..o.clone() };
+        }
+        if prefers {
+            *d = Settings { theme: o.theme, language: o.language, show_frequent: o.show_frequent, notice_sound: o.notice_sound, notice_top: o.notice_top, notice_text: o.notice_text, zoom: o.zoom,
+                focus_minutes: o.focus_minutes, focus_stay: o.focus_stay, focus_hush: o.focus_hush, focus_plain: o.focus_plain, focus_tell: o.focus_tell, focus_rounds: o.focus_rounds,
+                focus_rest: o.focus_rest, focus_sound: o.focus_sound, ..d.clone() };
+        }
         json_file::save(&self.path, &self.data)
     }
 
@@ -390,6 +503,15 @@ impl SettingsStore {
 
     pub fn set_save_passwords(&mut self, value: bool) -> io::Result<()> {
         self.data.save_passwords = value;
+        json_file::save(&self.path, &self.data)
+    }
+
+    pub fn fill_asks(&self) -> bool {
+        self.data.fill_asks
+    }
+
+    pub fn set_fill_asks(&mut self, value: bool) -> io::Result<()> {
+        self.data.fill_asks = value;
         json_file::save(&self.path, &self.data)
     }
 
@@ -452,6 +574,9 @@ impl SettingsStore {
 pub struct Site {
     pub name: String,
     pub url: String,
+    /// A picture the person chose in place of the site's own. Empty when there is none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub picture: String,
 }
 
 /// The sites someone put on the homepage by hand, in their own order.
@@ -461,6 +586,9 @@ pub struct SitesStore {
 }
 
 pub const SITES_LIMIT: usize = 24;
+const PICTURE_LIMIT: usize = 200_000;
+/// How a tab that shows the homepage is written in the session.
+pub const HOME: &str = "dust:home";
 
 impl SitesStore {
     pub fn open(dir: &Path) -> io::Result<Self> {
@@ -486,13 +614,45 @@ impl SitesStore {
         }
         let name = short(name, 60);
         let host = display_host(url);
-        let site = Site { name: if name.is_empty() { host.strip_prefix("www.").unwrap_or(&host).to_owned() } else { name }, url: url.to_string() };
+        let site = Site { name: if name.is_empty() { host.strip_prefix("www.").unwrap_or(&host).to_owned() } else { name }, url: url.to_string(),
+            picture: at.map(|at| self.items[at].picture.clone()).unwrap_or_default() };
         match at {
             Some(at) => self.items[at] = site,
             None if self.items.len() >= SITES_LIMIT => return Err("Your homepage is full. Remove a site first."),
             None => self.items.push(site),
         }
         Ok(json_file::save(&self.path, &self.items))
+    }
+
+    /// Gives a site a picture of the person's own, or its own one back.
+    pub fn picture(&mut self, url: &str, picture: Option<String>) -> io::Result<bool> {
+        let picture = picture.unwrap_or_default();
+        if !picture.is_empty() && (picture.len() > PICTURE_LIMIT || !crate::look::is_picture(&picture)) {
+            return Ok(false);
+        }
+        if let Some(site) = self.items.iter_mut().find(|s| s.url == url) {
+            site.picture = picture;
+        }
+        json_file::save(&self.path, &self.items)?;
+        Ok(true)
+    }
+
+    /// Adds the sites of another profile that are not here yet.
+    pub fn take_from(&mut self, other: &Self) -> io::Result<()> {
+        for site in &other.items {
+            if self.items.len() < SITES_LIMIT && !self.items.iter().any(|s| s.url == site.url) {
+                self.items.push(site.clone());
+            }
+        }
+        json_file::save(&self.path, &self.items)
+    }
+
+    /// Puts a site at another place in the row.
+    pub fn place(&mut self, url: &str, to: usize) -> io::Result<()> {
+        let Some(from) = self.items.iter().position(|s| s.url == url) else { return Ok(()) };
+        let moved = self.items.remove(from);
+        self.items.insert(to.min(self.items.len()), moved);
+        json_file::save(&self.path, &self.items)
     }
 
     pub fn remove(&mut self, url: &str) -> io::Result<()> {
@@ -519,6 +679,8 @@ impl SessionStore {
         session.active = session.active.min(session.urls.len().saturating_sub(1));
         session.pinned = session.pinned.min(session.urls.len());
         session.grouped.resize(session.urls.len(), None);
+        let pages = session.urls.len();
+        session.splits.retain_mut(|s| s.settle(|t| t < pages));
         let groups = session.groups.len();
         session.grouped.iter_mut().for_each(|g| *g = g.filter(|g| *g < groups));
         Ok(session)

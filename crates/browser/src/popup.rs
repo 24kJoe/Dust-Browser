@@ -41,6 +41,11 @@ pub enum Kind {
     Peek(Vec<(usize, Option<usize>)>),
     Groups(Vec<(usize, Option<usize>)>),
     Bookmark(String),
+    /// The menu of the window itself, and the box for its name.
+    Frame,
+    /// A site on the homepage.
+    Tile(String),
+    WindowName,
     Person,
     /// What is being downloaded. One that opened by itself leaves the keyboard where it is.
     Files { asked: bool },

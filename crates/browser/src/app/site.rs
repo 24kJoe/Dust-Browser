@@ -239,7 +239,7 @@ impl App {
         let wanted: Vec<(TabId, bool)> = self.windows.iter().flat_map(|w| w.tabs.iter().map(move |t| (w, t))).map(|(w, t)| {
             let site = t.committed.as_ref().and_then(site_of);
             let ruled = site.is_some_and(|site| self.right(w.private, t, &site, "Sound") == Some(false));
-            (t.id, ruled || hush && w.only.is_some_and(|only| only != t.id))
+            (t.id, ruled || t.view == View::Enough || hush && w.only.is_some_and(|only| only != t.id))
         }).collect();
         for (tab, silent) in wanted {
             if let Some(t) = self.find_tab(tab) {

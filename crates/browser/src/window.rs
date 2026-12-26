@@ -13,8 +13,8 @@ use windows::Win32::{
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
         },
     },
-    System::{DataExchange::{CloseClipboard, RegisterClipboardFormatW, EmptyClipboard, GetClipboardData, GetClipboardOwner, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW}},
-    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{Common::COMDLG_FILTERSPEC, FOLDERID_Downloads, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
+    System::{DataExchange::{CloseClipboard, RegisterClipboardFormatW, EmptyClipboard, GetClipboardData, GetClipboardOwner, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW}},
+    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{AL_EFFECTIVE, AT_URLPROTOCOL, ApplicationAssociationRegistration, IApplicationAssociationRegistration, Common::COMDLG_FILTERSPEC, FOLDERID_Downloads, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
@@ -249,6 +249,26 @@ pub fn choose(hwnd: HWND, title: &str, kinds: Option<(&str, &str)>) -> Option<Pa
     }
 }
 
+/// Asks where a new file goes.
+pub fn choose_new(hwnd: HWND, title: &str, name: &str, (kind, ending): (&str, &str)) -> Option<PathBuf> {
+    if in_background() {
+        return std::env::var_os("BROWSER_TEST_PICK").map(PathBuf::from);
+    }
+    unsafe {
+        let dialog: IFileSaveDialog = CoCreateInstance(&FileSaveDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        dialog.SetTitle(&HSTRING::from(tr(title))).ok()?;
+        let (kind, pattern) = (HSTRING::from(tr(kind)), HSTRING::from(format!("*.{ending}")));
+        dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(kind.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) }]).ok()?;
+        dialog.SetDefaultExtension(&HSTRING::from(ending)).ok()?;
+        dialog.SetFileName(&HSTRING::from(name)).ok()?;
+        dialog.Show(Some(hwnd)).ok()?;
+        let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
+        let answer = path.to_string().ok();
+        CoTaskMemFree(Some(path.0.cast()));
+        answer.map(PathBuf::from)
+    }
+}
+
 pub fn copy_text(hwnd: HWND, text: &str) -> bool {
     const UNICODE_TEXT: u32 = 13;
     copy(hwnd, UNICODE_TEXT, &text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect::<Vec<_>>())
@@ -369,6 +389,34 @@ pub fn send_behind(child: HWND) {
 pub fn tell(hwnd: Option<HWND>, message: &str) {
     unsafe {
         MessageBoxW(hwnd, &HSTRING::from(tr(message)), w!("Dust"), MB_OK | MB_ICONERROR);
+    }
+}
+
+/// What the taskbar sends for a right click with Shift held down. Windows has no name for it.
+const WM_POPUPSYSTEMMENU: u32 = 0x0313;
+
+pub fn from_screen(hwnd: HWND, mut at: POINT) -> (i32, i32) {
+    unsafe {
+        let _ = ScreenToClient(hwnd, &mut at);
+    }
+    (at.x, at.y)
+}
+
+pub fn to_screen(hwnd: HWND, (x, y): (i32, i32)) -> (i32, i32) {
+    let mut at = POINT { x, y };
+    unsafe {
+        let _ = ClientToScreen(hwnd, &mut at);
+    }
+    (at.x, at.y)
+}
+
+/// Moves or sizes the window with the arrow keys or the mouse, as Windows' own menu does.
+pub fn begin(hwnd: HWND, what: u32) {
+    if !in_background() {
+        unsafe {
+            let _ = SetForegroundWindow(hwnd);
+            let _ = PostMessageW(Some(hwnd), WM_SYSCOMMAND, WPARAM(what as usize), LPARAM(0));
+        }
     }
 }
 
@@ -571,6 +619,39 @@ pub fn shape(popup: HWND, parts: &[[i32; 4]]) {
     }
 }
 
+/// Whether the person is with this window, or with a menu that belongs to it.
+pub fn has_attention(hwnd: HWND) -> bool {
+    if in_background() {
+        return test_setting("BROWSER_TEST_LOOKED").is_some();
+    }
+    unsafe {
+        let front = GetForegroundWindow();
+        front == hwnd || !front.is_invalid() && GetAncestor(front, GA_ROOTOWNER) == hwnd
+    }
+}
+
+/// Milliseconds since the keyboard or the mouse was last used.
+pub fn idle_for() -> u64 {
+    use windows::Win32::{System::SystemInformation::GetTickCount, UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO}};
+    if in_background() {
+        return 0;
+    }
+    let mut last = LASTINPUTINFO { cbSize: size_of::<LASTINPUTINFO>() as u32, dwTime: 0 };
+    unsafe { if GetLastInputInfo(&mut last).as_bool() { u64::from(GetTickCount().wrapping_sub(last.dwTime)) } else { 0 } }
+}
+
+/// The number of today since 1970, and the hour, by the clock on the wall.
+pub fn local_day() -> (u32, u32) {
+    use windows::Win32::{Foundation::FILETIME, System::{SystemInformation::GetLocalTime, Time::SystemTimeToFileTime}};
+    unsafe {
+        let now = GetLocalTime();
+        let mut file = FILETIME::default();
+        let _ = SystemTimeToFileTime(&now, &mut file);
+        let days = (u64::from(file.dwHighDateTime) << 32 | u64::from(file.dwLowDateTime)) / 864_000_000_000;
+        (days.saturating_sub(134_774) as u32, u32::from(now.wHour))
+    }
+}
+
 pub fn in_front(hwnd: HWND) -> bool {
     unsafe { GetForegroundWindow() == hwnd }
 }
@@ -663,6 +744,49 @@ pub fn say_taken(from: isize, stays: bool) {
         unsafe {
             let _ = PostMessageW(Some(from), WM_TAKEN, WPARAM(stays.into()), LPARAM(0));
         }
+    }
+}
+
+/// Shows a window of the same size as another profile's, held below this point of the screen.
+pub fn show_beside(hwnd: HWND, from: isize, (x, y): (i32, i32)) {
+    let _ = copy_place(hwnd, from);
+    unsafe {
+        let _ = RemovePropW(hwnd, ASIDE);
+        let mut now = RECT::default();
+        let _ = GetWindowRect(hwnd, &mut now);
+        let (left, top) = (x - scaled(hwnd, 60), y - scaled(hwnd, 20));
+        let wanted = RECT { left, top, right: left + now.right - now.left, bottom: top + now.bottom - now.top };
+        let r = if in_background() { wanted } else { fit(wanted, monitor(MonitorFromRect(&raw const wanted, MONITOR_DEFAULTTONEAREST)).rcWork) };
+        let _ = SetWindowPos(hwnd, Some(HWND_TOP), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);
+        let _ = ShowWindow(hwnd, if in_background() { SW_SHOWNOACTIVATE } else { SW_SHOWNORMAL });
+        if !in_background() {
+            let _ = SetForegroundWindow(hwnd);
+        }
+    }
+}
+
+/// Moves a window to where it was let go.
+pub fn put_at(hwnd: HWND, at: (i32, i32)) {
+    show_beside(hwnd, hwnd.0 as isize, at);
+}
+
+/// The window of another profile whose row of tabs is right behind this one.
+pub fn relative_behind(hwnd: HWND, mouse: POINT) -> Option<HWND> {
+    tabs_behind(hwnd, mouse).map(|(behind, _)| behind).filter(|w| is_of_dust(*w) && !is_ours(*w) && !waits(*w))
+}
+
+/// A window of another profile that can be seen, the nearest to the front first.
+pub fn relative_seen() -> Option<HWND> {
+    family().into_iter().find(|w| !is_ours(*w) && !waits(*w) && unsafe { IsWindowVisible(*w).as_bool() })
+}
+
+pub fn others_wait() -> bool {
+    family().into_iter().any(|w| waits(w) && !is_ours(w))
+}
+
+pub fn say_near(relative: HWND, near: bool) {
+    unsafe {
+        let _ = PostMessageW(Some(relative), WM_GUEST_NEAR, WPARAM(near.into()), LPARAM(0));
     }
 }
 
@@ -795,6 +919,15 @@ fn is_ours(hwnd: HWND) -> bool {
     process == std::process::id()
 }
 
+thread_local! {
+    /// Whether a window is being moved by its bar right now, and not made larger.
+    static CARRIED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn is_carried() -> bool {
+    CARRIED.get() || in_background()
+}
+
 /// Lets what is behind a carried window show through it.
 pub fn see_through(hwnd: HWND, on: bool) {
     unsafe {
@@ -809,6 +942,14 @@ pub fn see_through(hwnd: HWND, on: bool) {
 
 /// The window right behind this one at a point on the screen, if its row of tabs is there, and how far along the row.
 pub fn tabs_behind(hwnd: HWND, mouse: POINT) -> Option<(HWND, i32)> {
+    let (next, at) = behind(hwnd, mouse)?;
+    // Close to the row is close enough.
+    let (row, near) = (top_strip(next) + scaled(next, 44), scaled(next, 20));
+    (-near..row + near).contains(&at.y).then_some((next, at.x))
+}
+
+/// The window that shows right behind this one at a point on the screen, and where in it that is.
+pub fn behind(hwnd: HWND, mouse: POINT) -> Option<(HWND, POINT)> {
     unsafe {
         let mut next = hwnd;
         loop {
@@ -824,9 +965,7 @@ pub fn tabs_behind(hwnd: HWND, mouse: POINT) -> Option<(HWND, i32)> {
         }
         let mut at = mouse;
         let _ = ScreenToClient(next, &mut at);
-        // Close to the row is close enough.
-        let (row, near) = (top_strip(next) + scaled(next, 40), scaled(next, 20));
-        (-near..row + near).contains(&at.y).then_some((next, at.x))
+        Some((next, at))
     }
 }
 
@@ -841,6 +980,42 @@ fn is_cloaked(hwnd: HWND) -> bool {
 
 pub fn open_file(hwnd: HWND, path: &Path) -> bool {
     unsafe { ShellExecuteW(Some(hwnd), w!("open"), &HSTRING::from(path.as_os_str()), None, None, SW_SHOWNORMAL).0 as usize > 32 }
+}
+
+/// Opens the page of Windows with the passkeys it keeps.
+pub fn passkeys(hwnd: HWND) {
+    if !in_background() {
+        unsafe { ShellExecuteW(Some(hwnd), w!("open"), w!("ms-settings:savedpasskeys"), None, None, SW_SHOWNORMAL) };
+    }
+}
+
+/// Whether Windows opens links with this copy. None if no installer told Windows about it.
+pub fn is_default_browser() -> Option<bool> {
+    if in_background() {
+        return std::env::var("BROWSER_TEST_DEFAULT").ok().map(|v| v == "ours");
+    }
+    let exe = std::env::current_exe().ok()?.to_string_lossy().to_lowercase();
+    let mut text = [0u16; 1024];
+    let mut size = 2048;
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, w!(r"Software\Classes\DustURL\shell\open\command"), None, RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)).ok().ok()?;
+        let command = String::from_utf16_lossy(&text[..(size as usize / 2).saturating_sub(1)]).to_lowercase();
+        if !command.contains(&exe) {
+            return None;
+        }
+        let asks: IApplicationAssociationRegistration = CoCreateInstance(&ApplicationAssociationRegistration, None, CLSCTX_INPROC_SERVER).ok()?;
+        let Ok(name) = asks.QueryCurrentDefault(w!("https"), AT_URLPROTOCOL, AL_EFFECTIVE) else { return Some(false) };
+        let ours = name.to_string().is_ok_and(|n| n == "DustURL");
+        CoTaskMemFree(Some(name.0.cast()));
+        Some(ours)
+    }
+}
+
+/// Windows lets nobody but the person choose the usual browser. This opens its page about Dust.
+pub fn open_default_apps(hwnd: HWND) {
+    if !in_background() {
+        unsafe { ShellExecuteW(Some(hwnd), w!("open"), w!("ms-settings:defaultapps?registeredAppUser=Dust"), None, None, SW_SHOWNORMAL) };
+    }
 }
 
 /// Opens Windows' own list of screens to send the picture to.
@@ -957,16 +1132,40 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             WM_EXITSIZEMOVE if id != 0 => {
                 // Esc puts the window back, and then it was not dropped anywhere.
                 let canceled = GetAsyncKeyState(VK_ESCAPE.0.into()) < 0 && !in_background();
+                CARRIED.set(false);
                 post(Event::WindowDropped { window: id, canceled });
             }
             WM_TAKEN if id != 0 => {
                 post(Event::Taken { window: id, stays: wparam.0 == 1 });
                 return LRESULT(0);
             }
+            WM_GUEST_NEAR if id != 0 => {
+                post(Event::GuestNear(id, wparam.0 == 1));
+                return LRESULT(0);
+            }
+            WM_MOVING if id != 0 => CARRIED.set(true),
+            WM_ENTERSIZEMOVE if id != 0 => CARRIED.set(false),
             WM_COME_BACK if id != 0 => {
                 post(Event::ComeBack(id));
                 return LRESULT(0);
             }
+            // The bar at the top is ours, and so is its menu. A minimized window has nowhere to show it.
+            WM_NCRBUTTONDOWN if id != 0 && matches!(wparam.0 as u32, HTCAPTION | HTTOP | HTSYSMENU) => return LRESULT(0),
+            WM_NCRBUTTONUP if id != 0 && matches!(wparam.0 as u32, HTCAPTION | HTTOP | HTSYSMENU) => {
+                post(Event::FrameMenu(id, POINT { x: lparam.0 as i16 as i32, y: (lparam.0 >> 16) as i16 as i32 }));
+                return LRESULT(0);
+            }
+            WM_POPUPSYSTEMMENU if id != 0 && !IsIconic(hwnd).as_bool() => {
+                post(Event::FrameMenu(id, POINT { x: lparam.0 as i16 as i32, y: (lparam.0 >> 16) as i16 as i32 }));
+                return LRESULT(0);
+            }
+            WM_SYSCOMMAND if id != 0 && wparam.0 & 0xfff0 == SC_KEYMENU as usize && lparam.0 == ' ' as isize && !IsIconic(hwnd).as_bool() => {
+                let mut at = POINT { x: scaled(hwnd, 8), y: scaled(hwnd, 40) };
+                let _ = ClientToScreen(hwnd, &mut at);
+                post(Event::FrameMenu(id, at));
+                return LRESULT(0);
+            }
+            WM_ACTIVATE if id != 0 => post(Event::Look),
             WM_SETFOCUS if id != 0 => post(Event::Focused(id)),
             // Alt alone would open an invisible menu here, and every page would wait for it. Alt+Space still works.
             WM_SYSCOMMAND if is_bare_alt(wparam, lparam) => return LRESULT(0),

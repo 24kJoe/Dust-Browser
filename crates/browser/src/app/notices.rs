@@ -73,6 +73,12 @@ impl App {
         self.show_notice(Notice { id, from: None, text });
     }
 
+    /// Something Dust itself has to say, also when its window is out of sight.
+    pub(super) fn tell(&mut self, title: &str, body: &str) {
+        let id = self.id();
+        self.show_notice(Notice { id, from: None, text: NoticeText { title: title.into(), body: body.into(), ..Default::default() } });
+    }
+
     fn show_notice(&mut self, notice: Notice) {
         if !notice.text.silent && self.settings.notice_sound() {
             window::chime();

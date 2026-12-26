@@ -5,6 +5,9 @@ use crate::{guard, seal};
 use browser_core::{passwords::{self, read_csv}, site_rules::site_of};
 
 const MANAGE: usize = 1_000_000;
+const SUGGEST: usize = 1_000_001;
+/// Who is asked about leaked passwords. Only the first five letters of a fingerprint are sent, which hundreds of passwords share.
+const LEAKS: &str = "api.pwnedpasswords.com";
 /// Windows is not asked again who is there for this long.
 const SURE: Duration = Duration::from_secs(3 * 60);
 
@@ -16,10 +19,15 @@ pub struct Typed {
 }
 
 /// What the person wants once it is clear that it is them.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub enum Wish {
     Show(usize),
     Copy(usize),
+    Check,
+    Leaks,
+    /// Writes them all to a file that opens with this password.
+    Export(String),
+    Fill { tab: TabId, context: i64, site: String, id: usize },
 }
 
 impl App {
@@ -68,21 +76,24 @@ impl App {
     }
 
     /// A box to sign in with was clicked: shows the accounts for exactly this site below it.
-    pub(super) fn field_clicked(&mut self, tab: TabId, context: i64, site: String, [x, y, w, h]: [i32; 4]) {
+    pub(super) fn field_clicked(&mut self, tab: TabId, context: i64, site: String, [x, y, w, h]: [i32; 4], fresh: bool) {
+        self.part_entered(tab);
         let Some(window) = self.window_of(tab).filter(|w| w.active == tab) else { return };
-        let from = window.last_layout.map_or(0, |(_, site, ..)| site.left);
-        let (id, top) = (window.id, if window.fullscreen.is_some() { 0 } else { window::top_strip(window.hwnd) + window.chrome_height });
+        let (from, top) = window.last_layout.map_or((0, 0), |(_, site, ..)| (site.left, site.top));
+        let id = window.id;
         // What the page itself could be made to say counts for nothing here: the engine knows best where it is.
         if self.find_tab(tab).is_none_or(|t| !t.is_web() || t.committed.as_ref().and_then(site_of).as_ref() != Some(&site)) {
             return;
         }
         let logins = self.passwords.of(&site);
-        if logins.is_empty() || !passwords::may_keep(&site) {
+        // A new password can be made up here, if Dust may also remember it.
+        let fresh = fresh && self.settings.save_passwords() && !self.passwords.is_never(&site);
+        if logins.is_empty() && !fresh || !passwords::may_keep(&site) {
             return;
         }
         let rows: Vec<_> = logins.iter().map(|l| json!({ "id": l.id, "user": if l.user.is_empty() { tr("No name") } else { l.user.clone() } })).collect();
         let host = Url::parse(&site).map(|u| display_host(&u)).unwrap_or_default();
-        let content = json!({ "type": "accounts", "rows": rows, "host": host, "manage": MANAGE, "width": w });
+        let content = json!({ "type": "accounts", "rows": rows, "host": host, "manage": MANAGE, "suggest": fresh.then_some(SUGGEST), "width": w });
         self.open_popup(id, Anchor { x: x + from, y: y + h + top + 4, side: Side::Left }, Kind::Accounts { tab, context, site }, content);
     }
 
@@ -94,8 +105,23 @@ impl App {
 
     pub(super) fn account_chosen(&mut self, window: WindowId, tab: TabId, context: i64, site: &str, id: usize) {
         if id == MANAGE {
-            return self.settings_at(window, "passwords");
+            return self.show(window, View::Passwords);
         }
+        if id == SUGGEST {
+            let made = passwords::make(18, true, true, seal::random);
+            let core = self.find_tab(tab).filter(|t| t.committed.as_ref().and_then(site_of).as_deref() == Some(site)).and_then(|t| t.core.clone());
+            if core.is_some_and(|core| guard::answer(&core, context, "dustNew", &[site, &made]).is_ok()) {
+                self.notice(window, "A strong password was filled in. Dust offers to remember it when you go on.");
+            }
+            return;
+        }
+        if self.settings.fill_asks() {
+            return self.wish(window, Wish::Fill { tab, context, site: site.to_owned(), id });
+        }
+        self.fill_in(window, tab, context, site, id);
+    }
+
+    fn fill_in(&mut self, window: WindowId, tab: TabId, context: i64, site: &str, id: usize) {
         let Some((user, sealed)) = self.passwords.get(id).filter(|l| l.site == site).map(|l| (l.user.clone(), l.sealed.clone())) else { return };
         let Some(secret) = seal::open(&sealed) else { return self.notice(window, "This password can't be read. It was saved by another Windows account.") };
         let Some(core) = self.find_tab(tab).filter(|t| t.committed.as_ref().and_then(site_of).as_deref() == Some(site)).and_then(|t| t.core.clone()) else { return };
@@ -133,21 +159,28 @@ impl App {
         let Some((window, wish)) = self.wished.take() else { return };
         let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
         // Without a PIN or the like, whoever sits here can only be asked.
-        if answer.unwrap_or_else(|| self.ask(hwnd, "Anyone who can see your screen will be able to read this password. Go on?", "Go on")) {
+        let question = if matches!(wish, Wish::Show(_) | Wish::Copy(_)) { "Anyone who can see your screen will be able to read this password. Go on?" } else { "Dust can't make sure that it's you, because this Windows account has no PIN. Go on?" };
+        if answer.unwrap_or_else(|| self.ask(hwnd, question, "Go on")) {
             self.sure = Some(Instant::now());
             self.grant(window, wish);
         }
     }
 
     fn grant(&mut self, window: WindowId, wish: Wish) {
-        let (Wish::Show(id) | Wish::Copy(id)) = wish;
+        let (id, wish) = match wish {
+            Wish::Show(id) | Wish::Copy(id) => (id, wish),
+            Wish::Check => return self.check_passwords(window),
+            Wish::Leaks => return self.ask_leaks(window),
+            Wish::Export(password) => return self.export_passwords(window, &password),
+            Wish::Fill { tab, context, site, id } => return self.fill_in(window, tab, context, &site, id),
+        };
         let Some(secret) = self.passwords.get(id).and_then(|l| seal::open(&l.sealed)) else {
             return self.notice(window, "This password can't be read. It was saved by another Windows account.");
         };
         let Some(w) = self.window(window) else { return };
         match wish {
             Wish::Show(_) => w.send(&json!({ "type": "secret", "id": id, "text": secret })),
-            Wish::Copy(_) => {
+            _ => {
                 let copied = window::copy_secret(w.hwnd, &secret);
                 self.notice(window, if copied { "Password copied. Windows won't keep it in its clipboard history." } else { "The password couldn't be copied. Try again." });
             }
@@ -165,11 +198,97 @@ impl App {
         self.send_passwords(window);
     }
 
+    /// Adds an account by hand, or changes one.
+    pub(super) fn put_password(&mut self, window: WindowId, id: Option<usize>, site: &str, user: &str, secret: Option<&str>) {
+        let sealed = secret.map(seal::seal);
+        if sealed == Some(None) {
+            return self.notice(window, "Windows couldn't protect the password, so it wasn't saved.");
+        }
+        let sealed = sealed.flatten();
+        let now = site::now();
+        let done = match id {
+            Some(id) => self.passwords.edit(id, user, sealed, now),
+            None => {
+                let address = if site.contains("://") { site.trim().to_owned() } else { format!("https://{}", site.trim()) };
+                let site = Url::parse(&address).ok().as_ref().and_then(site_of).filter(|s| passwords::may_keep(s));
+                let (Some(site), Some(sealed)) = (site, sealed) else { return self.notice(window, "Enter the address of a site with https, and a password.") };
+                if self.passwords.of(&site).iter().any(|l| l.user == user) { Ok(false) } else { self.passwords.put(&site, user, sealed, now).map(|()| true) }
+            }
+        };
+        match done {
+            Ok(true) => self.notice(window, "Saved."),
+            Ok(false) => self.notice(window, "There is already an account with this name on that site."),
+            Err(e) => self.check(Err(e)),
+        }
+        self.send_passwords(window);
+    }
+
+    fn opened(&self) -> Vec<passwords::Opened> {
+        self.passwords.all().iter().filter_map(|l| Some(passwords::Opened { id: l.id, user: l.user.clone(), host: Url::parse(&l.site).map(|u| display_host(&u)).unwrap_or_default(), secret: seal::open(&l.sealed)? })).collect()
+    }
+
+    fn check_passwords(&mut self, window: WindowId) {
+        let found = passwords::check(&self.opened());
+        if let Some(w) = self.window(window) {
+            w.send(&json!({ "type": "checkup", "weak": found.weak, "reused": found.reused }));
+        }
+    }
+
+    /// Asks a list of known leaks, beside the program. Neither a password nor its whole fingerprint leaves this computer.
+    fn ask_leaks(&mut self, window: WindowId) {
+        if self.asking_leaks.replace(window).is_some() {
+            return;
+        }
+        let prints: Vec<(usize, String)> = self.opened().iter().filter_map(|o| Some((o.id, seal::fingerprint(&o.secret)?))).collect();
+        let dispatcher = dispatcher().0 as isize;
+        std::thread::spawn(move || tell_from_afar(dispatcher, Distant::Leaked(leaked(prints))));
+    }
+
+    pub(super) fn leaks_known(&mut self, found: Option<Vec<usize>>) {
+        let Some(window) = self.asking_leaks.take() else { return };
+        if let Some(w) = self.window(window) {
+            w.send(&json!({ "type": "leaks", "found": found }));
+        }
+    }
+
+    fn export_passwords(&mut self, window: WindowId, password: &str) {
+        if password.chars().count() < 8 {
+            return self.notice(window, "Give the file a password of at least 8 characters.");
+        }
+        let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
+        let list: Vec<(String, String, String)> = self.passwords.all().iter().filter_map(|l| Some((l.site.clone(), l.user.clone(), seal::open(&l.sealed)?))).collect();
+        let Some(file) = window::choose_new(hwnd, "Save your passwords", "Dust passwords.dustkeys", ("Locked passwords (*.dustkeys)", "dustkeys")) else { return };
+        let written = serde_json::to_string(&list).ok().and_then(|text| seal::lock(&text, password)).is_some_and(|text| std::fs::write(&file, text).is_ok());
+        self.notice(window, &if written { say!("{0} passwords were written to a locked file. Without its password nobody can open it, not even you.", list.len()) } else { tr("The file couldn't be written.") });
+    }
+
+    pub(super) fn unlock_passwords(&mut self, window: WindowId, password: &str) {
+        let Some(file) = self.locked.take() else { return };
+        match seal::unlock(&file, password).and_then(|text| serde_json::from_str::<Vec<(String, String, String)>>(&text).ok()) {
+            Some(list) => self.bring_in(window, list),
+            None => {
+                self.locked = Some(file);
+                self.notice(window, "That password doesn't open the file.");
+            }
+        }
+    }
+
     /// Reads a file that another browser wrote.
     pub(super) fn import_passwords(&mut self, window: WindowId) {
         let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
         let Some(file) = window::choose(hwnd, "Choose the file with your passwords", Some(("Passwords (*.csv)", "*.csv"))) else { return };
-        let found = std::fs::read(&file).map(|bytes| read_csv(&String::from_utf8_lossy(&bytes))).unwrap_or_default();
+        let text = std::fs::read(&file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+        if seal::is_locked(&text) {
+            self.locked = Some(text);
+            if let Some(w) = self.window(window) {
+                w.send(&json!({ "type": "locked" }));
+            }
+            return;
+        }
+        self.bring_in(window, read_csv(&text));
+    }
+
+    fn bring_in(&mut self, window: WindowId, found: Vec<(String, String, String)>) {
         if found.is_empty() {
             return self.notice(window, "No passwords were found in that file. It should be the CSV file that your other browser exports.");
         }
@@ -180,4 +299,24 @@ impl App {
         }
         self.send_passwords(window);
     }
+}
+
+fn leaked(prints: Vec<(usize, String)>) -> Option<Vec<usize>> {
+    use crate::web::{Place, Web};
+    let web = Web::new(8000).ok()?;
+    let (mut lists, mut found) = (HashMap::<String, String>::new(), Vec::new());
+    for (id, print) in prints {
+        let (start, rest) = print.split_at(5);
+        if !lists.contains_key(start) {
+            let own = if window::in_background() { Some(crate::store::test_store()?.port()?) } else { None };
+            let place = own.map_or(Place { host: LEAKS, port: 443, secure: true }, |port| Place { host: "127.0.0.1", port, secure: false });
+            // With this the size of the answer tells nobody on the way anything either.
+            let list = web.get_with(&place, &format!("/range/{start}"), 512 * 1024, "Add-Padding: true\r\n").ok()?;
+            lists.insert(start.to_owned(), String::from_utf8_lossy(&list).into_owned());
+        }
+        if passwords::is_leaked(&lists[start], rest) {
+            found.push(id);
+        }
+    }
+    Some(found)
 }

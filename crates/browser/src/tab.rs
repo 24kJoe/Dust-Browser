@@ -11,6 +11,8 @@ pub enum View {
     Start,
     /// `after_error` means the failed attempt replaced the previous page.
     Insecure { url: Url, after_error: bool },
+    /// The page could not be shown, for this reason and with this answer of the server. Without a reason another attempt has just begun.
+    Failed { why: &'static str, http: i32 },
     Crashed,
     History,
     Favorites,
@@ -20,6 +22,11 @@ pub enum View {
     Reader,
     Extensions,
     Profiles,
+    Passwords,
+    /// Screen time and focus.
+    Time,
+    /// The site has had its time for today.
+    Enough,
 }
 
 /// An https attempt that can fall back to asking about http.
@@ -36,6 +43,8 @@ pub enum Prompt {
     /// A page wanted a window, or wanted to go there itself.
     Popup { from: String, url: Url, moved: bool },
     Password { typed: Typed, new: bool },
+    Dialog(DialogRequest),
+    SignIn(SignInRequest),
 }
 
 pub struct Tab {
@@ -81,6 +90,8 @@ pub struct Tab {
     /// The page has an article, so the reader view is offered.
     pub readable: bool,
     pub article: Option<Article>,
+    /// How long somebody looked at it since it was opened, in milliseconds.
+    pub looked_at: u64,
     /// Since when nobody has seen this tab.
     pub hidden: Option<Instant>,
     pub asleep: bool,
@@ -92,6 +103,11 @@ pub struct Tab {
     pub policy: Rc<RefCell<HttpsPolicy>>,
     /// Questions waiting for an answer, each with its own number.
     pub prompts: VecDeque<(usize, Prompt)>,
+    /// What the engine calls the last failure.
+    pub error_name: String,
+    /// How many dialogs the page has opened, and whether it may open no more.
+    pub dialogs: usize,
+    pub quiet: bool,
     pub decisions: HashMap<(String, &'static str), bool>,
     pub find: Option<ICoreWebView2Find>,
     pub tools: Option<Tools>,
@@ -104,15 +120,16 @@ impl Tab {
         Self {
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
             opener: None, from_page: false, opened_by: None, typed: None, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
-            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, hushed: false, cookies: None, stale: false, loading: false, readable: false, article: None, hidden: None, asleep: false, can_go: None, put_away: None, upgrade: None,
-            prompts: VecDeque::new(), decisions: HashMap::new(), find: None, tools: None, page_width: None,
+            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, hushed: false, cookies: None, stale: false, loading: false, readable: false, article: None, looked_at: 0, hidden: None, asleep: false, can_go: None, put_away: None, upgrade: None,
+            prompts: VecDeque::new(), error_name: String::new(), dialogs: 0, quiet: false, decisions: HashMap::new(), find: None, tools: None, page_width: None,
         }
     }
 
     /// Opens an address the person asked for.
     pub fn navigate(&mut self, url: Url) {
         self.closes_when_answered = false;
-        self.view = View::Web;
+        // The engine still has its own page about what went wrong, which nobody should see on the way to the next.
+        self.view = if matches!(self.view, View::Failed { .. }) { View::Failed { why: "", http: 0 } } else { View::Web };
         self.set_upgrade(None);
         self.load(&url);
         self.pending = Some(url);
@@ -201,6 +218,11 @@ impl Tab {
         self.upgrade = upgrade;
     }
 
+    /// Nothing covers the page, except for what Dust says about its failure.
+    pub fn is_page(&self) -> bool {
+        matches!(self.view, View::Web | View::Failed { .. })
+    }
+
     pub fn is_web(&self) -> bool {
         self.view == View::Web
     }
@@ -209,7 +231,8 @@ impl Tab {
     pub fn url(&self) -> Option<&Url> {
         match &self.view {
             View::Insecure { url, .. } => Some(url),
-            View::Web | View::Crashed | View::Reader => self.committed.as_ref().or(self.asked_for()),
+            View::Failed { why: "", .. } => self.asked_for().or(self.committed.as_ref()),
+            View::Web | View::Crashed | View::Reader | View::Enough | View::Failed { .. } => self.committed.as_ref().or(self.asked_for()),
             _ => None,
         }
     }
@@ -230,12 +253,15 @@ impl Tab {
             View::Favorites => tr("Bookmarks"),
             View::Extensions => tr("Extensions"),
             View::Profiles => tr("Profiles"),
+            View::Passwords => tr("Passwords"),
+            View::Time => tr("Screen time"),
             View::Downloads => tr("Downloads"),
             View::Settings => tr("Settings"),
             View::Shortcuts => tr("Keyboard shortcuts"),
             View::Insecure { url, .. } => display_host(url),
-            View::Web | View::Crashed | View::Reader if !self.title.is_empty() => self.title.clone(),
-            View::Web | View::Crashed | View::Reader => self.url().map(display_host).unwrap_or_else(|| if self.from_page { "about:blank".into() } else { tr("New tab") }),
+            View::Failed { .. } => self.url().map(display_host).unwrap_or_else(|| tr("New tab")),
+            View::Web | View::Crashed | View::Reader | View::Enough if !self.title.is_empty() => self.title.clone(),
+            View::Web | View::Crashed | View::Reader | View::Enough => self.url().map(display_host).unwrap_or_else(|| if self.from_page { "about:blank".into() } else { tr("New tab") }),
         }
     }
 
@@ -245,6 +271,7 @@ impl Tab {
             View::Start => "start",
             View::Insecure { .. } => "insecure",
             View::Crashed => "crashed",
+            View::Failed { .. } => "failed",
             View::History => "history",
             View::Favorites => "favorites",
             View::Downloads => "downloads",
@@ -253,6 +280,9 @@ impl Tab {
             View::Reader => "reader",
             View::Extensions => "extensions",
             View::Profiles => "profiles",
+            View::Passwords => "passwords",
+            View::Time => "time",
+            View::Enough => "enough",
         }
     }
 

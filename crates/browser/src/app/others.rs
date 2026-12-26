@@ -15,7 +15,8 @@ const PATIENCE: Duration = Duration::from_secs(30);
 
 impl App {
     /// Shows another profile where this window is, and takes a tab there if one is given.
-    pub(super) fn switch_profile(&mut self, window: WindowId, person: &str, tab: Option<TabId>) {
+    /// With a place on the screen it gets a window of its own there, and this one stays.
+    pub(super) fn switch_profile(&mut self, window: WindowId, person: &str, tab: Option<TabId>, beside: Option<(i32, i32)>) {
         self.reload_profiles();
         if self.refuses(window) || person == self.person && self.window(window).is_some_and(|w| !w.private) {
             return;
@@ -43,11 +44,14 @@ impl App {
             return;
         }
         self.popup.close();
-        let arrival = Arrival { from, url };
+        let arrival = Arrival { from, url, beside };
         let started = crate::call(&folder, &arrival) || {
             let start = || {
                 let mut program = std::process::Command::new(std::env::current_exe()?);
                 program.arg("--data-dir").arg(&self.root).arg("--profile").arg(person).arg("--instead-of").arg(from.to_string());
+                if let Some((x, y)) = beside {
+                    program.arg("--beside").arg(format!("{x},{y}"));
+                }
                 if let Some(url) = &arrival.url {
                     program.arg("--open").arg(url);
                 }
@@ -71,6 +75,9 @@ impl App {
 
     /// Another profile wants this one in the place of its window.
     pub(super) fn arrive(&mut self, arrival: Arrival) {
+        if arrival.from == 0 {
+            return self.link_arrived(arrival);
+        }
         self.reload_profiles(); // some may be new since this one stepped aside
         let waiting = self.windows.iter().find(|w| w.aside && !w.private).map(|w| (w.id, w.hwnd));
         // One that is open somewhere else stays where the person put it.
@@ -80,12 +87,18 @@ impl App {
                 if let Some(w) = self.window(id) {
                     w.aside = false;
                 }
-                window::show_instead(hwnd, false, arrival.from);
+                match arrival.beside {
+                    Some(at) => window::show_beside(hwnd, arrival.from, at),
+                    None => window::show_instead(hwnd, false, arrival.from),
+                }
                 self.open_arrived(id, arrival.url);
                 self.refresh();
-                window::say_taken(arrival.from, false);
+                window::say_taken(arrival.from, arrival.beside.is_some());
             }
             (None, Some((id, hwnd))) => {
+                if let Some(at) = arrival.beside {
+                    window::put_at(hwnd, at);
+                }
                 window::bring_forward(hwnd);
                 self.open_arrived(id, arrival.url);
                 window::say_taken(arrival.from, true);
@@ -126,6 +139,120 @@ impl App {
             }
             self.close_tab(tab);
         }
+    }
+
+    /// A profile was pulled out of the row: it gets its own window there. Pulling the one that shows takes this window along, and the next one comes back in its place.
+    pub(super) fn tear_profile(&mut self, window: WindowId, person: &str, x: i32, y: i32) {
+        let Some(w) = self.window(window).filter(|w| w.fullscreen.is_none()) else { return };
+        let hwnd = w.hwnd;
+        let at = window::to_screen(hwnd, (x, y));
+        if person != self.person {
+            return self.switch_profile(window, person, None, Some(at));
+        }
+        if window::others_wait() {
+            window::call_back();
+        }
+        window::put_at(hwnd, at);
+    }
+
+    /// Follows a window that is carried by its bar, and tells the profile below that it could join.
+    pub(super) fn carried_near(&mut self, id: WindowId, mouse: POINT) {
+        let Some(w) = self.windows.iter().find(|w| w.id == id && !w.private && w.only.is_none() && w.ready) else { return };
+        let below = window::relative_behind(w.hwnd, mouse);
+        self.near_relative(id, below);
+    }
+
+    /// Remembers what the window is over now, and gives back what it was over.
+    pub(super) fn near_relative(&mut self, id: WindowId, now: Option<HWND>) -> Option<HWND> {
+        let before = self.relative.take().filter(|(w, _)| *w == id).map(|(_, r)| r);
+        self.relative = now.map(|r| (id, r));
+        if before != now {
+            before.into_iter().for_each(|r| window::say_near(r, false));
+            now.into_iter().for_each(|r| window::say_near(r, true));
+            if let Some(w) = self.window(id) {
+                window::see_through(w.hwnd, now.is_some());
+            }
+        }
+        before
+    }
+
+    /// This window goes behind that of another profile, with everything in it alive.
+    pub(super) fn join_relative(&mut self, id: WindowId, relative: HWND) {
+        let Some(w) = self.window(id).filter(|w| !w.private) else { return };
+        w.aside = true;
+        window::step_aside(w.hwnd);
+        window::bring_forward(relative);
+    }
+
+    pub(super) fn copy_from_profile(&mut self, window: WindowId, from: &str, parts: &[ProfilePart]) {
+        self.reload_profiles();
+        let Some(folder) = self.profiles.folder(&self.root, from).filter(|_| from != self.person && !self.is_guest()) else { return };
+        let done = self.copy_parts(&folder, parts);
+        match done {
+            Ok(()) => {
+                let name = self.profiles.get(from).map(|p| p.name.clone()).unwrap_or_default();
+                if let Some(w) = self.window(window) {
+                    w.notice = say!("Copied from {0}. Passwords and cookies stayed there.", name);
+                }
+            }
+            Err(e) => self.check(Err(e)),
+        }
+    }
+
+    fn copy_parts(&mut self, folder: &std::path::Path, parts: &[ProfilePart]) -> std::io::Result<()> {
+        // Everything is read before anything is changed.
+        let theirs = if folder.join("look.json").exists() { Look::load(folder)? } else { Look::default() };
+        let picture: String = json_file::load(&folder.join("background.json"))?;
+        let wants = |part: ProfilePart| parts.contains(&part);
+        let mut look = self.look.clone();
+        if wants(ProfilePart::Themes) {
+            look.style = theirs.style.clone();
+            for saved in &theirs.saved {
+                if !look.saved.contains(saved) {
+                    look.saved.push(saved.clone());
+                }
+            }
+        }
+        if wants(ProfilePart::Appearance) {
+            // Extensions belong to a profile, and so do their buttons.
+            let own = look.buttons.iter().filter(|b| b.starts_with("ext:")).cloned();
+            let buttons: Vec<String> = theirs.buttons.iter().filter(|b| !b.starts_with("ext:")).cloned().chain(own).collect();
+            look = Look { density: theirs.density.clone(), buttons, address_left: theirs.address_left, full_address: theirs.full_address, bookmarks_bar: theirs.bookmarks_bar,
+                clock: theirs.clock, home_bookmarks: theirs.home_bookmarks, ..look };
+        }
+        if wants(ProfilePart::Background) {
+            (look.motes, look.dim) = (theirs.motes, theirs.dim);
+            if theirs.picture {
+                self.set_background(Some(picture));
+            }
+            (look.picture, look.scene) = (self.look.picture, theirs.scene.clone());
+        }
+        self.set_look(look);
+        if wants(ProfilePart::Sites) {
+            let sites = SitesStore::open(folder)?;
+            self.sites.take_from(&sites)?;
+            let theirs = IconStore::open(folder)?;
+            for host in self.sites.all().iter().filter_map(|s| Some(Url::parse(&s.url).ok()?.host_str()?.to_owned())).collect::<Vec<_>>() {
+                if let Some(icon) = theirs.get(&host) {
+                    self.icons.set(&host, icon)?;
+                }
+            }
+        }
+        if wants(ProfilePart::Shortcuts) {
+            crate::shortcuts::load(folder)?;
+            crate::shortcuts::save(&self.data_dir)?;
+            let keys = crate::shortcuts::describe();
+            self.windows.iter().for_each(|w| w.send(&keys));
+        }
+        if folder.join("settings.json").exists() && (wants(ProfilePart::Settings) || wants(ProfilePart::Preferences)) {
+            let theirs = SettingsStore::open(folder)?;
+            self.settings.take_from(&theirs, wants(ProfilePart::Settings), wants(ProfilePart::Preferences))?;
+            self.settings_changed();
+        }
+        for id in self.windows.iter().filter(|w| w.tabs.iter().any(|t| t.id == w.active && t.view == View::Start)).map(|w| w.id).collect::<Vec<_>>() {
+            self.send_home(id);
+        }
+        Ok(())
     }
 
     pub(super) fn come_back(&mut self, id: WindowId) {
@@ -190,8 +317,8 @@ impl App {
 
     pub(super) fn person_menu_chosen(&mut self, window: WindowId, person: &str, id: usize) {
         match id {
-            1 => self.switch_profile(window, person, None),
-            2 => self.open_profile(window, person),
+            1 => self.switch_profile(window, person, None, None),
+            2 => self.tear_profile(window, person, 90, 90),
             3 => self.show(window, View::Profiles),
             _ => {}
         }

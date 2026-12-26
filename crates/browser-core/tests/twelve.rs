@@ -52,12 +52,12 @@ fn a_changed_file_cannot_allow_more() {
 fn a_focus_session_ends_and_can_go_on() {
     let mut s = Session::new("  Write the report ", 25, true, Some(&url("https://www.docs.example/a")), 1000, 60_000);
     assert_eq!((s.goal.as_str(), s.ends, s.sites.clone()), ("Write the report", Some(1_501_000), vec!["docs.example".to_owned()]));
-    assert!(!s.check(1_500_999) && s.check(1_501_000) && !s.check(1_502_000), "says so once");
+    assert!(s.check(1_500_999, 60_000).is_none() && s.check(1_501_000, 60_000).is_some() && s.check(1_502_000, 60_000).is_none(), "says so once");
     s.extend(5, 2_000_000, 60_000);
     assert_eq!((s.over, s.ends), (false, Some(2_300_000)));
     s.extend(5, 2_100_000, 60_000);
     assert_eq!(s.ends, Some(2_600_000), "added to what is left");
-    assert!(!Session::new("", 0, false, None, 5, 60_000).check(u64::MAX), "no limit");
+    assert!(!Session::new("", 0, false, None, 5, 60_000).check(u64::MAX, 60_000).is_some(), "no limit");
 }
 
 #[test]

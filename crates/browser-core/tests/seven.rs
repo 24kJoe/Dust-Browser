@@ -137,12 +137,14 @@ mod groups {
         fs::write(dir.path().join("session.json"), r#"{"urls":["https://a.test/"],"active":0}"#).unwrap();
         assert!(store.load().unwrap().groups.is_empty());
         let session = Session { urls: vec!["https://a.test/".into(), "https://b.test/".into()], active: 1, pinned: 0,
-            groups: vec![Group { name: "Work".into(), color: "blue".into(), folded: true, ..Group::default() }], grouped: vec![None, Some(0)] };
+            groups: vec![Group { name: "Work".into(), color: "blue".into(), folded: true, ..Group::default() }], grouped: vec![None, Some(0)],
+            splits: vec![browser_core::split::Split::new(0, 1)] };
         store.save(&session).unwrap();
         assert_eq!(store.load().unwrap(), session);
         // A damaged number must not point at a group that is not there.
-        store.save(&Session { grouped: vec![Some(9)], ..session }).unwrap();
+        store.save(&Session { grouped: vec![Some(9)], splits: vec![browser_core::split::Split::new(1, 9)], ..session }).unwrap();
         assert_eq!(store.load().unwrap().grouped, [None, None]);
+        assert!(store.load().unwrap().splits.is_empty());
     }
     #[test]
     fn a_group_has_a_short_name_and_a_known_colour() {

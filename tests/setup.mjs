@@ -20,7 +20,10 @@ async function until(what, check, ms = 15000) {
   throw new Error(`timed out waiting for: ${what} (last: ${JSON.stringify(last)})`);
 }
 let failed = 0;
+// `--only=words` runs the first test, which makes the installer, and those with these words in their names.
+const only = process.argv.find(a => a.startsWith("--only="))?.slice(7);
 async function test(name, body) {
+  if (only && fs.existsSync(full) && !new RegExp(only).test(name)) return;
   const at = Date.now();
   try { await body(); console.log(`ok    ${name} (${Date.now() - at} ms)`); } catch (e) { failed++; console.log(`FAIL  ${name}\n      ${e.message}`); }
 }
@@ -114,6 +117,28 @@ try {
     await w.press("start"); await w.sees("finished"); await w.press("end"); await w.over();
     same([files(second), files(lost), files(stranger), registry("InstallLocation"), fs.existsSync(path.join(data, "kept"))], [["dust-planet.ico", "dust.exe", "uninstall.exe"], ["mine.txt"], ["dust.exe"], second, true], "what is there now");
     quiet(path.join(second, "uninstall.exe"), "--remove"); await until("gone", () => !fs.existsSync(second)); fs.rmSync(path.join(trial, "drive"), { recursive: true });
+  });
+  await test("Windows hears that Dust can open links, and forgets it with Dust", async () => {
+    const can = (key, name) => { try { return execFileSync("reg", ["query", `HKCU\\Software\\DustTrial\\Software\\${key}`, ...(name ? ["/v", name] : ["/ve"])], { stdio: "pipe" }).toString(); } catch { return ""; } };
+    quiet(full); same([can("RegisteredApplications", "Dust").includes("StartMenuInternet\\Dust\\Capabilities"), can("Clients\\StartMenuInternet\\Dust\\Capabilities\\URLAssociations", "https").includes("DustURL"), can("Classes\\DustURL\\shell\\open\\command").includes(`"${exe}" --open "%1"`)], [true, true, true], "known");
+    quiet(path.join(app, "uninstall.exe"), "--remove"); await until("gone", () => !fs.existsSync(app)); same([can("RegisteredApplications", "Dust"), can("Classes\\DustURL"), can("Clients\\StartMenuInternet\\Dust")], ["", "", ""], "forgotten");
+  });
+  const report = path.join(dir, "report.json"), said = () => { const r = JSON.parse(fs.readFileSync(report, "utf8")); fs.rmSync(report); return [r.ok, r.back, r.version]; }, env = { ...process.env, BROWSER_TEST_BACKGROUND: "1" };
+  const renew = (program, ...args) => { try { execFileSync(program, [...args, "--from", app, "--report", report, "--data-dir", data, "--trial", trial], { stdio: "ignore", env, timeout: 60000 }); return true; } catch { return false; } };
+  const closeIt = async () => { execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process dust,doskey -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | Stop-Process -Force; exit 0`], { stdio: "ignore", env: { ...process.env, PATH: `${process.env.PATH};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0` } }); await sleep(800); };
+  await test("an update keeps the version before, opens again, and can be taken back", async () => {
+    quiet(full); fs.appendFileSync(exe, "older"); const older = fs.statSync(exe).size; same(renew(full, "--update", "--reopen", "main"), true, "updated"); await closeIt();
+    same([files(app), fs.statSync(exe).size === older, fs.statSync(path.join(app, "dust-before.exe")).size === older, said()[0]], [["dust-before.exe", "dust-before.txt", "dust-planet.ico", "dust.exe", "uninstall.exe"], false, true, true], "in its place");
+    same(renew(path.join(app, "uninstall.exe"), "--back"), true, "back"); same([files(app), fs.statSync(exe).size, said().slice(0, 2)], [["dust-planet.ico", "dust.exe", "uninstall.exe"], older, [true, true]], "as before");
+  });
+  await test("a new version that does not start changes nothing, and one that opens no window is taken back", async () => {
+    const size = fs.statSync(exe).size, broken = path.join(dir, "Broken.exe"), silent = path.join(dir, "Silent.exe"), where = path.join(process.env.SystemRoot, "System32", "where.exe");
+    execFileSync(setup, ["--pack", where, broken]); same(renew(broken, "--update", "--reopen", "main"), false, "refused"); await closeIt(); same([fs.statSync(exe).size, files(app).length, said()[0]], [size, 3, false], "unchanged");
+    execFileSync(setup, ["--pack", path.join(process.env.SystemRoot, "System32", "doskey.exe"), silent]); renew(silent, "--update", "--reopen", "main"); await closeIt(); same([fs.statSync(exe).size, files(app).length, said()[0]], [size, 3, false], "taken back");
+  });
+  await test("an update for later leaves an open Dust alone", async () => {
+    const running = spawn(exe, ["--data-dir", data], { env }); programs.push(running); await until("open", () => fs.existsSync(path.join(data, "Engine"))); await sleep(2000); const at = fs.statSync(exe).mtimeMs;
+    same(renew(full, "--update", "--when-closed"), true, "waited"); same([running.exitCode, fs.statSync(exe).mtimeMs, fs.existsSync(report)], [null, at, false], "still open"); running.kill(); await closeIt(); quiet(path.join(app, "uninstall.exe"), "--remove", "--data-too"); await until("gone", () => !fs.existsSync(app));
   });
   await test("nothing is cut off in the other languages", async () => {
     for (const [language, way] of [["ar", "rtl"], ["es", "ltr"]]) for (const args of [[], ["--remove"]]) {

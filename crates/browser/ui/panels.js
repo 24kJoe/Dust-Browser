@@ -56,6 +56,9 @@ function fitButtons() {
   const room = Math.floor((width - 40 - left - address - 34) / 34);
   const fits = wanted.length <= room ? wanted : [...wanted].sort((a, b) => rank(b) - rank(a)).slice(0, Math.max(0, room - 1));
   for (const b of all) b.hidden = !fits.includes(b);
+  // Extensions and the button for all of them look like one thing.
+  const together = all.filter(b => !b.hidden && (b.dataset.button.startsWith("ext:") || b.dataset.button === "extensions" && all.some(o => !o.hidden && o.dataset.button.startsWith("ext:"))));
+  for (const b of all) { b.classList.toggle("together", together.includes(b)); b.classList.toggle("first", b === together[0]); b.classList.toggle("last", b === together.at(-1)); }
   $("more").hidden = fits.length === wanted.length;
 }
 $("more").onclick = e => {
@@ -74,7 +77,7 @@ function showPeople() {
   const { profiles, profile } = state;
   $("people").hidden = profiles.length < 2 || state.private || !!state.focus;
   const key = JSON.stringify([profiles, profile]);
-  if (key === shownPeople) return;
+  if (key === shownPeople || personHeld?.live) return;
   shownPeople = key;
   $("people").classList.toggle("many", profiles.length > 3);
   $("people").replaceChildren(...profiles.map((p, i) => {
@@ -90,9 +93,61 @@ function showPeople() {
     node.ariaPressed = String(mine);
     node.title = mine ? tr("Profile: {0}", p.name) : i < 9 ? `${p.name} (Alt+${i + 1})` : p.name;
     node.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); send("person_menu", { id: p.id, ...at(e) }); };
+    node.onkeydown = e => {
+      if (!e.shiftKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+      e.preventDefault();
+      const to = i + (e.key === "ArrowRight" ? 1 : -1) * WAY;
+      if (to >= 0 && to < profiles.length) { send("profile_place", { id: p.id, to }); setTimeout(() => $("people").children[to]?.focus(), 120); }
+    };
     return node;
   }));
 }
+// A profile is carried to another place in the row, or out of it to get a window of its own.
+let personHeld = null;
+$("people").addEventListener("pointerdown", e => {
+  const node = e.target.closest("[data-person]");
+  if (node && e.button === 0) personHeld = { node, id: e.pointerId, x: e.clientX, y: e.clientY, live: false, out: false };
+});
+addEventListener("pointermove", e => {
+  const h = personHeld;
+  if (!h || e.pointerId !== h.id) return;
+  if (!h.live) {
+    if (Math.hypot(e.clientX - h.x, e.clientY - h.y) < 6) return;
+    h.live = true;
+    h.node.setPointerCapture(e.pointerId);
+    h.node.classList.add("carried");
+    h.ghost = h.node.cloneNode(true);
+    h.ghost.id = "person-ghost";
+    document.body.append(h.ghost);
+  }
+  const row = $("people"), r = row.getBoundingClientRect(), out = e.clientY > r.bottom + 26 || e.clientY < r.top - 26 || e.clientX < r.left - 60 || e.clientX > r.right + 60;
+  if (out !== h.out) { h.out = out; h.ghost.classList.toggle("out", out); }
+  h.ghost.style.translate = `${e.clientX - 18}px ${e.clientY - 14}px`;
+  if (out) return;
+  const over = [...row.children].find(b => { const q = b.getBoundingClientRect(); return b !== h.node && e.clientX >= q.left && e.clientX < q.right; });
+  if (!over) return;
+  const q = over.getBoundingClientRect(), after = (e.clientX - q.left - q.width / 2) * WAY > 0;
+  if ((after ? over.nextSibling : over) !== h.node && (after ? over : over.previousSibling) !== h.node) moveTiles(row, () => over[after ? "after" : "before"](h.node), null);
+});
+const dropPerson = e => {
+  const h = personHeld;
+  if (!h || e.pointerId !== h.id) return;
+  personHeld = null;
+  if (!h.live) return;
+  h.node.classList.remove("carried");
+  addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
+  const { ghost } = h, r = h.node.getBoundingClientRect(), gone = () => ghost.remove();
+  if (e.type === "pointercancel") { gone(); shownPeople = ""; return showPeople(); }
+  if (h.out) {
+    shownPeople = ""; showPeople();
+    play(ghost, [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "1.6" }], 200)?.finished.finally(gone) ?? gone();
+    return send("profile_tear", { id: h.node.dataset.person, ...at(e) });
+  }
+  play(ghost, [{ translate: ghost.style.translate }, { translate: `${r.left}px ${r.top}px` }], 160)?.finished.finally(gone) ?? gone();
+  send("profile_place", { id: h.node.dataset.person, to: [...$("people").children].indexOf(h.node) });
+};
+addEventListener("pointerup", dropPerson);
+addEventListener("pointercancel", dropPerson);
 addEventListener("visibilitychange", () => { for (const node of $("people").children) node.ariaBusy = null; });
 
 let shownButtons = "";
@@ -291,7 +346,6 @@ function showPanel() {
 $("panel-pin").onclick = () => setLook(l => { l.buttons = l.buttons.includes(state.panel) ? l.buttons.filter(b => b !== state.panel) : [...l.buttons, state.panel]; });
 const heading = text => el("h3", { textContent: text });
 const setting = (label, ...controls) => el("div", { className: "setting" }, el("span", { textContent: label }), ...controls);
-const toggle = (label, on, onchange) => el("input", { type: "checkbox", className: "switch", role: "switch", ariaLabel: label, checked: on, onchange });
 
 let listQuery = "";
 const askList = kind => send("library", { kind, query: listQuery });
@@ -410,11 +464,7 @@ function customize() {
   const syncs = [];
   /** A control, and how it follows the look when something else changes it. */
   const follow = (node, sync) => { syncs.push(() => { if (document.activeElement !== node || node.type === "checkbox") sync(node); }); return node; };
-  const segments = (label, options, now, choose) => {
-    const node = el("div", { className: "segments", role: "group", ariaLabel: label }, ...options.map(([value, text]) => { const b = button(text, () => choose(value)); b.dataset.value = value; return b; }));
-    syncs.push(() => { for (const b of node.children) b.ariaPressed = String(b.dataset.value === String(now())); });
-    return node;
-  };
+  const segments = (label, options, now, choose) => { const node = segmented(label, options, choose); syncs.push(() => node.mark(now())); return node; };
   const range = (label, max, now, choose) => setting(label, follow(el("input", { type: "range", min: 0, max, ariaLabel: label, oninput: e => choose(Number(e.target.value)) }), n => { n.value = now(); }));
   const flip = (label, now, choose) => setting(label, follow(toggle(label, now(), e => choose(e.target.checked)), n => { n.checked = now(); }));
   const lookFlip = (label, name) => flip(label, () => state.look[name], on => setLook(l => { l[name] = on; }));
@@ -438,7 +488,7 @@ function customize() {
     return setting(label, undo, input);
   });
 
-  const font = follow(el("select", { ariaLabel: tr("Letters"), onchange: e => { setLook(l => { l.style.font = e.target.value; }); e.target.blur(); } }, ...Object.entries(FONTS).map(([value, [name]]) => el("option", { value, textContent: name }))), n => { n.value = state.look.style.font; });
+  const font = follow(pickOne(tr("Letters"), Object.entries(FONTS).map(([value, [name]]) => [value, name]), v => { setLook(l => { l.style.font = v; }); font.blur(); }), n => { n.value = state.look.style.font; });
 
   const list = el("div");
   let shownList = "";
@@ -531,7 +581,7 @@ function customize() {
     home: [tr("Homepage"), [lookFlip(tr("Clock and date"), "clock"), lookFlip(tr("Bookmarks"), "home_bookmarks"), flip(tr("Frequently visited sites"), () => state.settings.frequent, on => send("set_frequent", { on }))]],
   };
   const sheets = Object.entries(tabs).map(([id, [title, nodes]]) => { const node = el("div", { className: "sheet-part", role: "tabpanel", ariaLabel: title }, ...nodes); node.dataset.sheet = id; return node; });
-  const bar = el("div", { className: "part-tabs", role: "tablist" }, ...Object.entries(tabs).map(([id, [title]]) => { const b = button(title, () => turnTo(id)); b.role = "tab"; b.dataset.tab = id; return b; }));
+  const bar = el("div", { className: "part-tabs marks", role: "tablist" }, ...Object.entries(tabs).map(([id, [title]]) => { const b = button(title, () => turnTo(id)); b.role = "tab"; b.dataset.tab = id; return b; }));
   bar.onkeydown = e => {
     const by = { ArrowRight: WAY, ArrowLeft: -WAY }[e.key];
     if (!by) return;
@@ -624,13 +674,32 @@ function makeFile(id) {
 
 // Extensions
 
+/** Where an extension may work: everywhere it asked for, or only on some sites. */
+let choosingSites = "";
+function sitesOf(x) {
+  const only = x.sites.length > 0 || choosingSites === x.id, set = sites => { choosingSites = ""; send("extension_sites", { id: x.id, sites }); };
+  const choice = segmented(tr("Where it works"), [[false, tr("Every site it asked for")], [true, tr("Only these sites")]], value => { if (value === only) return; if (!value && x.sites.length) return set([]); choosingSites = value ? x.id : ""; shownView = ""; showView(); document.querySelector(`[data-sites="${x.id}"] input`)?.focus(); }).mark(only);
+  const node = el("div", { className: "works-on" }, el("b", { textContent: tr("Where it works") }), choice);
+  node.dataset.sites = x.id;
+  if (!only) return node;
+  const box = el("input", { className: "box", placeholder: tr("Address of a site"), ariaLabel: tr("Address of a site"), autocomplete: "off", spellcheck: false, dir: "ltr" });
+  const form = el("form", { className: "add-site" }, box, el("button", { type: "submit", textContent: tr("Add") }));
+  form.onsubmit = e => { e.preventDefault(); if (box.value.trim()) set([...x.sites, box.value]); };
+  node.append(el("div", { className: "chips" }, ...x.sites.map(s => { const b = button("", () => set(x.sites.filter(o => o !== s)), "rule"); b.append(s, el("span", { className: "icon", textContent: "\uE711" })); b.title = b.ariaLabel = tr("Take away {0}", s); return b; })), form);
+  if (x.blocks) node.append(el("small", { textContent: tr("What it blocks with the engine's own rules is blocked everywhere all the same.") }));
+  return node;
+}
 views.extensions = () => {
   const add = [button(tr("Open Chrome's store"), () => send("open_store"), "primary"), button(tr("Add from file"), () => send("extension_add", { folder: false })), button(tr("Add from folder"), () => send("extension_add", { folder: true }))];
   const cards = state.extensions.map(x => {
     const say = (cmd, more = {}) => () => send(cmd, { id: x.id, ...more });
     const actions = el("div", { className: "actions" }, ...[x.on && x.popup && button(tr("Open"), say("extension_open", { page: "popup" })), x.on && x.options && button(tr("Options"), say("extension_open", { page: "options" })), x.store && button(state.updating === x.id ? tr("Checking…") : tr("Update"), say("extension_update")), button(tr("Remove"), say("extension_remove"))].filter(Boolean));
     return el("section", { className: "card item" }, el("div", {}, el("h2", { textContent: x.name }), el("p", { textContent: [tr("Version {0}", x.version), x.about].filter(Boolean).join(". ") })),
-      toggle(tr("{0} is on", x.name), x.on, e => send("extension_on", { id: x.id, on: e.target.checked })), ...(x.powers.length ? [el("ul", {}, ...x.powers.map(p => el("li", { textContent: p })))] : []), actions);
+      toggle(tr("{0} is on", x.name), x.on, e => send("extension_on", { id: x.id, on: e.target.checked })), ...(x.powers.length ? [el("ul", {}, ...x.powers.map(p => el("li", { textContent: p })))] : []), ...(x.reaches ? [sitesOf(x)] : []), actions);
+  });
+  cards.forEach((card, i) => {
+    const name = `ext:${state.extensions[i].id}`, shown = state.look.buttons.includes(name);
+    card.querySelector(".actions").prepend(button(shown ? tr("Hide from the toolbar") : tr("Show in the toolbar"), () => { send("pin_button", { name, on: !shown }); shownView = ""; }));
   });
   const none = el("div", { className: "empty" }, el("span", { className: "icon", textContent: "\uEA86" }), el("b", { textContent: tr("No extensions yet") }), el("p", { textContent: tr("Extensions add things to Dust, such as blocking ads or checking your spelling.") }));
   return page(tr("Extensions"), el("p", { textContent: tr("Open Chrome's store, choose an extension and press Add to Dust. Dust checks the maker's signature and tells you what the extension can do before it is added. Some need Chrome itself and won't fully work. They never run in private windows.") }),
@@ -691,7 +760,22 @@ views.profiles = () => {
   }
   const sheet = page(tr("Profiles"), el("p", { className: "lead", textContent: tr("Each has its own bookmarks, passwords, look and shortcuts, and stays on this computer.") }), el("div", { className: "people" }, ...cards, last));
   sheet.classList.add("wider");
+  if (state.profiles.length > 1 && !state.private) sheet.append(copyCard());
   return sheet;
 };
+
+/** Things from another profile, each only when it is wanted. What proves who someone is stays where it is. */
+function copyCard() {
+  const others = state.profiles.filter(p => p.id !== state.profile.id);
+  const from = pickOne(tr("Copy from"), others.map(p => [p.id, p.name]), () => {});
+  const parts = [["background", tr("Background")], ["themes", tr("Colors and themes")], ["appearance", tr("Toolbar and layout")], ["sites", tr("Sites on the homepage")], ["shortcuts", tr("Keyboard shortcuts")], ["preferences", tr("Preferences, such as language and focus")], ["settings", tr("Settings for search, downloads and privacy")]];
+  const boxes = parts.map(([value, label]) => tick(label, { value }));
+  const go = button(tr("Copy to this profile"), () => send("profile_copy", { from: from.value, parts: boxes.map(b => b[0]).filter(b => b.checked).map(b => b.value) }), "primary");
+  go.id = "copy-go";
+  go.disabled = true;
+  boxes.forEach(([box]) => { box.onchange = () => { go.disabled = !boxes.some(b => b[0].checked); }; });
+  return el("section", { className: "card copy", id: "copy-card" }, el("h2", { textContent: tr("Bring something from another profile") }), from, el("div", { className: "copy-parts" }, ...boxes.map(b => b[1])),
+    el("p", { textContent: tr("Passwords, cookies, sign-ins, history and bookmarks are never copied.") }), go);
+}
 
 send("ready");

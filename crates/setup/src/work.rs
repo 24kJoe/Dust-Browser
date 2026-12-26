@@ -9,7 +9,7 @@ use windows::{
         Storage::FileSystem::{GetDiskFreeSpaceExW, GetDriveTypeW, GetLogicalDrives},
         System::{
             Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree, IPersistFile, STGM_READ, STGM_READWRITE},
-            Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_SZ, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW},
+            Registry::{HKEY_CURRENT_USER, REG_DWORD, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_SZ, RegDeleteKeyValueW, RegDeleteTreeW, RegGetValueW, RegSetKeyValueW},
             Threading::{OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW},
         },
         UI::{
@@ -25,7 +25,7 @@ const ICON: &[u8] = include_bytes!("../../browser/assets/dust.ico");
 const ICON_NAME: &str = "dust-planet.ico";
 const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 /// All that an installer ever puts into the folder.
-const OWN_FILES: [&str; 7] = ["dust.exe", "dust.new", "dust.old", ICON_NAME, "uninstall.exe", "unins000.exe", "unins000.dat"];
+const OWN_FILES: [&str; 9] = ["dust-before.exe", "dust-before.txt", "dust.exe", "dust.new", "dust.old", ICON_NAME, "uninstall.exe", "unins000.exe", "unins000.dat"];
 /// Dust itself, twice while it is being replaced.
 const ROOM: u64 = 60_000_000;
 /// What an earlier installer of Dust called itself.
@@ -41,6 +41,8 @@ pub struct Place {
     data: PathBuf,
     /// The key for this program in the registry, below the one with all programs.
     keys: String,
+    /// Where Windows looks for what programs can do.
+    software: String,
     old: Option<PathBuf>,
 }
 
@@ -99,11 +101,11 @@ impl Place {
     /// Where it goes when nobody chose anything.
     fn usual(trial: Option<&Path>) -> Result<Self, String> {
         Ok(match trial {
-            Some(dir) => Self { app: dir.join("Programs").join("Dust"), before: Vec::new(), menu: dir.join("menu"), desktop: dir.join("desktop"), data: dir.join("Dust"), keys: r"Software\DustTrial".into(), old: None },
+            Some(dir) => Self { app: dir.join("Programs").join("Dust"), before: Vec::new(), menu: dir.join("menu"), desktop: dir.join("desktop"), data: dir.join("Dust"), keys: r"Software\DustTrial".into(), software: r"Software\DustTrial\Software".into(), old: None },
             None => {
                 let local = known(&FOLDERID_LocalAppData)?;
                 let programs = local.join("Programs");
-                Self { app: programs.join("Dust"), before: Vec::new(), menu: known(&FOLDERID_Programs)?, desktop: known(&FOLDERID_Desktop)?, data: local.join("Dust"), keys: UNINSTALL.into(), old: Some(programs.join("Browser")) }
+                Self { app: programs.join("Dust"), before: Vec::new(), menu: known(&FOLDERID_Programs)?, desktop: known(&FOLDERID_Desktop)?, data: local.join("Dust"), keys: UNINSTALL.into(), software: "Software".into(), old: Some(programs.join("Browser")) }
             }
         })
     }
@@ -132,7 +134,11 @@ impl Place {
             return Err(tr("There is not enough space here."));
         }
         let before = [&self.app].into_iter().chain(&self.before).filter(|f| f.join("dust.exe").exists() && !same_place(f, &app)).cloned().collect();
-        Ok(Self { app, before, menu: self.menu.clone(), desktop: self.desktop.clone(), data: self.data.clone(), keys: self.keys.clone(), old: self.old.clone() })
+        Ok(Self { app, before, menu: self.menu.clone(), desktop: self.desktop.clone(), data: self.data.clone(), keys: self.keys.clone(), software: self.software.clone(), old: self.old.clone() })
+    }
+
+    pub fn note_version(&self, version: &str) -> io::Result<()> {
+        write_text(&format!(r"{}\Dust", self.keys), "DisplayVersion", version)
     }
 
     fn programs(&self) -> impl Iterator<Item = PathBuf> {
@@ -179,7 +185,7 @@ fn same_place(a: &Path, b: &Path) -> bool {
     plain(a) == plain(b)
 }
 
-fn windows_of(exe: &Path) -> Vec<HWND> {
+pub fn windows_of(exe: &Path) -> Vec<HWND> {
     let (mut found, mut last) = (Vec::new(), None);
     while let Ok(next) = unsafe { FindWindowExW(None, last, w!("BrowserWindow"), None) } {
         if program_of(next).is_some_and(|p| p.as_os_str().eq_ignore_ascii_case(exe)) {
@@ -318,7 +324,7 @@ fn wrong(e: io::Error) -> String {
 }
 
 /// A virus scanner may hold a new file for a moment.
-fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+pub fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     for _ in 0..20 {
         match act() {
             Err(e) if matches!(e.raw_os_error(), Some(5 | 32)) => sleep(Duration::from_millis(150)),
@@ -328,8 +334,37 @@ fn patiently<T>(mut act: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     act()
 }
 
+/// Tells Windows that this program can open links, so that it is offered as the usual browser. Only the person can choose it.
+fn offer_as_browser(place: &Place, exe: &Path, icon: &Path) -> io::Result<()> {
+    let (class, client) = (format!(r"{}\Classes\DustURL", place.software), format!(r"{}\Clients\StartMenuInternet\Dust", place.software));
+    let (picture, open) = (format!("{},0", icon.display()), format!("\"{}\" --open \"%1\"", exe.display()));
+    let can = format!(r"{client}\Capabilities");
+    for (key, name, text) in [
+        (class.clone(), "", "Dust"), (class.clone(), "URL Protocol", ""), (format!(r"{class}\DefaultIcon"), "", &picture), (format!(r"{class}\shell\open\command"), "", &open),
+        (client.clone(), "", "Dust"), (format!(r"{client}\DefaultIcon"), "", &picture), (format!(r"{client}\shell\open\command"), "", &format!("\"{}\"", exe.display())),
+        (can.clone(), "ApplicationName", "Dust"), (can.clone(), "ApplicationDescription", "Dust"), (can.clone(), "ApplicationIcon", &picture),
+        (format!(r"{can}\StartMenu"), "StartMenuInternet", "Dust"), (format!(r"{can}\URLAssociations"), "http", "DustURL"), (format!(r"{can}\URLAssociations"), "https", "DustURL"),
+        (format!(r"{}\RegisteredApplications", place.software), "Dust", &can)] {
+        write_text(&key, name, text)?;
+    }
+    Ok(())
+}
+
+fn offer_no_more(place: &Place) {
+    forget(&format!(r"{}\Classes\DustURL", place.software));
+    forget(&format!(r"{}\Clients\StartMenuInternet\Dust", place.software));
+    unsafe {
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{}\RegisteredApplications", place.software)), w!("Dust"));
+    }
+}
+
 /// Puts Dust on the computer, or a newer one in place of an older one. `told` hears how far it is, up to 1.
 pub fn install(place: &Place, on_desktop: bool, told: impl Fn(f64)) -> Result<(), String> {
+    put(place, on_desktop, false, told)
+}
+
+/// With `keep` the program that was there stays beside the new one as "dust-before.exe".
+pub fn put(place: &Place, on_desktop: bool, keep: bool, told: impl Fn(f64)) -> Result<(), String> {
     told(0.05);
     let (own, program) = pack::open().map_err(|e| e.to_string())?;
     told(0.45);
@@ -349,7 +384,15 @@ pub fn install(place: &Place, on_desktop: bool, told: impl Fn(f64)) -> Result<()
         }
         return Err(wrong(e));
     }
-    let _ = fs::remove_file(&before);
+    let kept = [place.app.join("dust-before.exe"), place.app.join("dust-before.txt")];
+    if keep && had {
+        let _ = fs::write(&kept[1], place.version().unwrap_or_default());
+        let _ = fs::rename(&before, &kept[0]);
+    } else {
+        // It belonged to a version that is not here any more.
+        kept.iter().for_each(|f| drop(fs::remove_file(f)));
+        let _ = fs::remove_file(&before);
+    }
     let (icon, uninstaller) = (place.app.join(ICON_NAME), place.uninstaller());
     let rest = || -> io::Result<()> {
         fs::write(&icon, ICON)?;
@@ -373,7 +416,7 @@ pub fn install(place: &Place, on_desktop: bool, told: impl Fn(f64)) -> Result<()
         for (name, number) in [("NoModify", 1), ("NoRepair", 1), ("EstimatedSize", ((program.len() + own.len() + ICON.len()) / 1024) as u32)] {
             write(&key, name, REG_DWORD, &number.to_le_bytes())?;
         }
-        Ok(())
+        offer_as_browser(place, &exe, &icon)
     };
     rest().map_err(|e| format!("{} {}", tr("Dust is installed, but not everything around it could be set up."), say!("Details: {0}", e)))?;
     for before in &place.before {
@@ -429,6 +472,7 @@ pub fn remove(place: &Place, data_too: bool, told: impl Fn(f64)) -> Result<(), S
     for name in ["Dust", EARLIER] {
         forget(&format!(r"{}\{name}", place.keys));
     }
+    offer_no_more(place);
     icons_changed();
     told(1.0);
     Ok(())

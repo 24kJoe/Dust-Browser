@@ -39,9 +39,10 @@ impl App {
         let engine = search::engine_name(self.search_prefix(private)).unwrap_or("the web");
         let bookmarked = self.windows.iter().flat_map(|w| &w.tabs).find(|t| t.id == tab).and_then(|t| t.page()).is_some_and(|u| self.favorites.contains(u.as_str()));
         // A page nobody is looking at has no menu.
+        self.part_entered(tab);
+        let at_home = self.windows.iter().flat_map(|w| &w.tabs).find(|t| t.id == tab).and_then(|t| t.page()).is_some_and(|u| self.sites.all().iter().any(|s| s.url == u.as_str()));
         let Some(w) = self.window_of(tab).filter(|w| w.active == tab) else { return };
-        let top = if w.fullscreen.is_some() { 0 } else { window::top_strip(w.hwnd) + w.chrome_height };
-        let from = w.last_layout.map_or(0, |(_, site, ..)| site.left);
+        let (from, top) = w.last_layout.map_or((0, 0), |(_, site, ..)| (site.left, site.top));
         let (window, focused) = (w.id, w.only.is_some());
         let Some(t) = w.tab() else { return };
         let (back, forward, readable) = (t.can_back(), t.can_forward(), t.readable);
@@ -71,6 +72,9 @@ impl App {
         } else {
             let (star, label) = if bookmarked { ("favorite_on", "Remove bookmark\tCtrl+D") } else { ("favorite", "Add bookmark\tCtrl+D") };
             let mut strip = vec![own(1, "back", "Back\tAlt+Left"), own(2, "forward", "Forward\tAlt+Right"), own(3, "reload", "Reload\tCtrl+R"), own(4, star, label), own(5, "copyLinkLocation", "Copy the page's link")];
+            if !private {
+                strip.insert(4, own(48, "home", if at_home { "Remove from homepage" } else { "Add to homepage" }));
+            }
             (strip[0]["disabled"], strip[1]["disabled"]) = ((!back).into(), (!forward).into());
             content["strip"] = strip.into();
         }
@@ -81,6 +85,7 @@ impl App {
                 rows.push(own(10, "tab", if focused { "Open link after focusing" } else { "Open link in new tab" }));
                 if !focused {
                     rows.push(own(11, "behind", "Open link behind this tab"));
+                    rows.push(own(15, "split", "Open link in split view"));
                     if !private { rows.push(own(12, "private", "Open link in private window")); }
                 }
             }
@@ -165,6 +170,9 @@ impl App {
             10 | 11 => if let Some(url) = link() {
                 self.open_beside(window, tab, url, own == 11);
             },
+            15 => if let Some(url) = link() {
+                self.split_open(window, Some(url));
+            },
             12 => if let Some(url) = link() {
                 self.report(|app| app.open_window_at(true, url));
             },
@@ -191,6 +199,7 @@ impl App {
             44 => self.ask_picture(window),
             45 => self.show_code(window, page.map(Into::into)),
             46 => self.translate(window),
+            48 => self.tab_to_home(window, tab),
             47 => if let Some(source) = page.and_then(|p| Url::parse(&format!("view-source:{p}")).ok()) {
                 self.open_beside(window, tab, source, false);
             },

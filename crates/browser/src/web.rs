@@ -54,12 +54,18 @@ impl Web {
 
     /// Windows' own way of loading a file. It follows redirects, but never from https to http, and refuses bad certificates.
     pub fn get(&self, place: &Place, path: &str, largest: usize) -> std::result::Result<Vec<u8>, Problem> {
+        self.get_with(place, path, largest, "")
+    }
+
+    /// The same with more lines about the question.
+    pub fn get_with(&self, place: &Place, path: &str, largest: usize, headers: &str) -> std::result::Result<Vec<u8>, Problem> {
         unsafe {
             let connection = Handle::new(WinHttpConnect(self.0.0, &HSTRING::from(place.host), place.port, 0))?;
             let flags = if place.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
             let request = Handle::new(WinHttpOpenRequest(connection.0, w!("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
             WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&WINHTTP_DISABLE_COOKIES.to_ne_bytes()))?;
-            WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
+            let headers: Vec<u16> = headers.encode_utf16().collect();
+            WinHttpSendRequest(request.0, Some(&headers).filter(|h| !h.is_empty()).map(Vec::as_slice), None, 0, 0, 0)?;
             WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
             let (mut status, mut size) = (0u32, 4u32);
             WinHttpQueryHeaders(request.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some((&raw mut status).cast()), &mut size, std::ptr::null_mut())?;

@@ -2,21 +2,6 @@
 // Titles and addresses come from websites: they are only ever inserted as text.
 const $ = id => document.getElementById(id);
 const send = (cmd, data = {}) => chrome.webview.postMessage({ cmd, ...data });
-const el = (tag, props = {}, ...children) => {
-  const node = Object.assign(document.createElement(tag), props);
-  node.append(...children);
-  return node;
-};
-const button = (text, onclick, className = "") => el("button", { type: "button", textContent: text, onclick, className });
-
-const calm = matchMedia("(prefers-reduced-motion: reduce)");
-/** Runs an animation of transform and opacity only, which never makes the page measure itself again.
-    People who asked Windows for less movement get the fades without the movement. */
-const play = (node, frames, duration) => {
-  if (calm.matches) frames = frames.map(({ transform, ...rest }) => rest);
-  if (!frames.some(f => Object.keys(f).length)) return null;
-  return node.animate(frames, { duration, easing: "cubic-bezier(.23, 1, .32, 1)" });
-};
 // What is opened from the keyboard, all day long, appears at once.
 let clickedAt = -Infinity;
 addEventListener("pointerdown", () => { clickedAt = performance.now(); }, true);
@@ -36,6 +21,7 @@ for (const [id, cmd] of Object.entries({
 
 for (const id of ["leave-focus", "over-leave"]) $(id).onclick = () => send("shortcut", { name: "focus_mode" });
 $("focus-chip").onclick = () => { const r = $("focus-chip").getBoundingClientRect(); send("focus_menu", { x: Math.round((RTL ? r.right : r.left) * devicePixelRatio), y: Math.round((r.bottom + 6) * devicePixelRatio) }); };
+$("pause-focus").onclick = () => send("focus_pause");
 $("over-more").onclick = () => send("focus_more", { minutes: 5 });
 for (const answer of ["stay", "later", "allow"]) $(`stray-${answer}`).onclick = () => send("focus_stray", { answer });
 let refusedTimer = 0, focusTimer = 0;
@@ -49,6 +35,8 @@ function showFocus() {
   clearTimeout(focusTimer);
   const { focus } = state;
   $("focus-bar").hidden = !focus;
+  document.documentElement.classList.toggle("plain", !!focus?.plain);
+  if (focus) { const b = $("pause-focus"); b.hidden = focus.over; b.textContent = focus.paused ? "\uE768" : "\uE769"; b.title = b.ariaLabel = focus.paused ? tr("Resume") : tr("Pause"); $("focus-chip").classList.toggle("resting", focus.resting); }
   $("stray").hidden = !focus?.strayed;
   $("over").hidden = !focus?.over;
   if (!focus) return;
@@ -57,9 +45,33 @@ function showFocus() {
   if (focus.over) $("over-text").textContent = (focus.goal ? tr("Time is up for \"{0}\". A short break helps before you go on.", focus.goal) : tr("Time is up. A short break helps before you go on.")) + waits;
   if ($("focus-chip").classList.contains("refused")) return;
   const left = focus.ends && !focus.over ? focus.ends - Date.now() : 0;
-  $("focus-text").textContent = [focus.goal || tr("Focus"), focus.over ? tr("time is up") : focus.ends ? timeLeft(focus.ends) : "", focus.later ? tr("{0} for later", focus.later) : ""].filter(Boolean).join(" · ");
+  $("focus-text").textContent = [focus.resting ? tr("Break") : focus.goal || tr("Focus"), focus.rounds > 1 && !focus.over ? `${focus.round}/${focus.rounds}` : "", focus.over ? tr("time is up") : focus.paused ? tr("paused") : focus.ends ? timeLeft(focus.ends) : "", focus.later ? tr("{0} for later", focus.later) : ""].filter(Boolean).join(" · ");
   // Wakes only when the text changes: once a minute, and every second in the last one.
   if (left > 0) focusTimer = setTimeout(showFocus, left > 61000 ? (left - 60000) % 60000 + 50 : 1000);
+}
+
+/** What stands for Dust's own pages in the row of tabs. */
+const ownIcons = { start: "\uE80F", settings: "\uE713", downloads: "\uE896", favorites: "\uE734", extensions: "\uEA86", profiles: "\uE77B", passwords: "\uE8D7", time: "\uE823", enough: "\uE823", history: "\uE81C", shortcuts: "\uE765", failed: "\uE7BA", crashed: "\uE7BA", insecure: "\uE7BA" };
+/** One line at the top: a new version, or Dust as the browser for links. It never comes twice in a row, and "never" means never. */
+let suggested = "";
+function showSuggestion() {
+  const { update } = state, { ask, there, done } = update, key = JSON.stringify([ask, there, done]);
+  $("suggest").hidden = !ask;
+  if (!ask || key === suggested) return;
+  suggested = key;
+  const say = (icon, text, yes, onYes, later, onLater, never, onNever) => {
+    $("suggest-icon").textContent = icon; $("suggest-text").textContent = text;
+    for (const [id, label, does] of [["suggest-yes", yes, onYes], ["suggest-later", later, onLater], ["suggest-never", never, onNever]]) { $(id).hidden = !label; $(id).textContent = label ?? ""; $(id).onclick = does; }
+  };
+  const close = () => send("update", { do: "close" }), more = () => { openSection("updates"); send("shortcut", { name: "settings" }); };
+  if (ask === "default") {
+    const wait = days => () => send("choose", { choice: { default_after: days ? Math.round(Date.now() / 1000) + days * 86400 : Number.MAX_SAFE_INTEGER } });
+    say("\uE774", tr("Open links from other programs in Dust? Choose it as your default browser in Windows."), tr("Choose Dust"), () => send("update", { do: "make_default" }), tr("Not now"), wait(14), tr("Don't ask again"), wait(0));
+  } else if (ask === "done") {
+    const good = done.ok && !done.back;
+    say(good ? "\uE73E" : "\uE777", good ? tr("Dust is now version {0}.", done.version) : done.back ? tr("You are back on version {0}.", state.settings.version) : tr("The update to {0} didn't work here, so your earlier version is back. Nothing was lost.", done.version), good ? tr("What's new") : null, () => { close(); more(); }, tr("Done"), close);
+  } else if (there.ready) say("\uE777", tr("Dust {0} is ready. It goes in when you close Dust, or now.", there.version), tr("Restart now"), () => send("update", { do: "install" }), tr("What's new"), more, tr("Later"), close);
+  else say("\uE777", tr("Dust {0} is out.", there.version), tr("See it"), more, tr("Later"), close);
 }
 
 $("reload").onclick = () => send(state.loading ? "stop" : "reload");
@@ -234,7 +246,7 @@ function showTabs() {
       t.chip.ariaExpanded = String(!group.folded);
     }
     if (group) t.node.dataset.color = group.color; else delete t.node.dataset.color;
-    t.node.className = `tab${group ? " grouped" : ""}${group?.folded ? first && !group.away ? " name-only" : " folded" : ""}${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${tab.asleep ? " asleep" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
+    t.node.className = `tab${group ? " grouped" : ""}${group?.folded ? first && !group.away ? " name-only" : " folded" : ""}${tab.loading ? " loading" : ""}${tab.pinned ? " pinned" : ""}${tab.asleep ? " asleep" : ""}${tab.split ? " split" : ""}${drag?.live && drag.id === tab.id ? " dragging" : ""}`;
     t.node.ariaLabel = tab.title;
     t.node.title = tab.asleep ? `${tab.title}\n${tr("Sleeping to save memory")}` : tab.title;
     t.node.ariaSelected = String(tab.id === state.active);
@@ -243,7 +255,7 @@ function showTabs() {
     t.sound.hidden = !tab.playing && !tab.muted;
     t.sound.textContent = tab.muted ? "\uE74F" : "\uE767";
     t.sound.ariaLabel = t.sound.title = tab.muted ? tr("Unmute") : tr("Mute");
-    const icon = (tab.web && tabIcons.get(tab.id)) || (tab.web ? "\uE774" : "\uE80F");
+    const icon = (tab.web && tabIcons.get(tab.id)) || (ownIcons[tab.view] ?? "\uE774");
     if (icon !== t.shownIcon) {
       t.shownIcon = icon;
       t.icon.classList.toggle("icon", !icon.startsWith("data:"));
@@ -264,6 +276,7 @@ $("tabs").onwheel = e => { $("tabs").scrollLeft += e.deltaY * WAY || e.deltaX; }
 
 // Dragging a tab: it follows the mouse along the row, and leaves the window when pulled away from it.
 
+const GAP = 4; // between two tabs, as in the style sheet
 function startDrag() {
   const bar = $("tabs");
   const from = state.tabs.findIndex(t => t.id === drag.id);
@@ -301,7 +314,7 @@ function moveDrag() {
   drag.node.classList.toggle("grouped", !!color);
   if (color) drag.node.dataset.color = color; else delete drag.node.dataset.color;
   state.tabs.forEach((t, i) => {
-    const by = i === from ? left - box.left : i > from && i <= to ? -box.width - 2 : i < from && i >= to ? box.width + 2 : 0;
+    const by = i === from ? left - box.left : i > from && i <= to ? -box.width - GAP : i < from && i >= to ? box.width + GAP : 0;
     tabNodes.get(t.id).node.style.transform = by ? `translateX(${by * WAY}px)` : "";
   });
 }
@@ -383,7 +396,7 @@ function showIncoming({ x, title, icon, web }) {
   bar.style.paddingInlineEnd = `${width + 2}px`;
   ghost.style.width = `${width}px`;
   ghost.style.insetInlineStart = `${to < boxes.length ? boxes[to].left : boxes.at(-1).left + boxes.at(-1).width + 2}px`;
-  state.tabs.forEach((t, i) => { tabNodes.get(t.id).node.style.transform = i < to ? "" : `translateX(${(width + 2) * WAY}px)`; });
+  state.tabs.forEach((t, i) => { tabNodes.get(t.id).node.style.transform = i < to ? "" : `translateX(${(width + GAP) * WAY}px)`; });
 }
 
 /** A tab dropped here from another window goes where the mouse was. */
@@ -416,8 +429,9 @@ $("find-done").onclick = () => send("find_close");
 function showBars() {
   const id = state.prompt?.id ?? null;
   if (id !== promptId) { promptId = id; promptSince = performance.now(); }
-  $("prompt").hidden = !state.prompt;
-  if (state.prompt) {
+  showDialog();
+  $("prompt").hidden = !state.prompt || state.prompt.value !== undefined;
+  if (!$("prompt").hidden) {
     $("prompt-text").textContent = state.prompt.text;
     $("allow").textContent = state.prompt.allow;
     $("deny").textContent = state.prompt.deny;
@@ -521,7 +535,7 @@ function tile({ entry, icon }, removable) {
 }
 // The sites added by hand
 
-let editing = null;
+let editing = null, siteIdeas = [];
 function editSite(entry) {
   editing = entry;
   $("site-title").textContent = entry ? tr("Edit site") : tr("Add a site");
@@ -529,9 +543,38 @@ function editSite(entry) {
   $("site-url").value = entry?.url ?? "";
   $("site-why").textContent = "";
   $("site-remove").hidden = !entry;
+  $("site-look").hidden = !entry;
+  $("site-own-picture").hidden = !entry?.picture;
+  drawIdeas();
   $("site").showModal();
   $(entry ? "site-name" : "site-url").select();
 }
+function drawIdeas() {
+  const list = $("site-ideas");
+  list.hidden = !!editing || !siteIdeas.length;
+  list.replaceChildren(...siteIdeas.map(({ entry, icon }) => {
+    const pick = button("", () => send("site_put", { old: null, name: entry.title, url: entry.url }));
+    pick.append(icon ? el("img", { src: icon, alt: "" }) : el("span", { className: "icon", ariaHidden: "true", textContent: "\uE774" }), el("span", { dir: "auto", textContent: entry.title }));
+    pick.title = entry.url;
+    return pick;
+  }));
+}
+/** Small enough to keep, and with its own shape where it is transparent. */
+async function tinyPicture(file) {
+  const picture = await createImageBitmap(file), scale = Math.min(1, 128 / Math.max(picture.width, picture.height));
+  const canvas = el("canvas", { width: Math.max(1, Math.round(picture.width * scale)), height: Math.max(1, Math.round(picture.height * scale)) });
+  canvas.getContext("2d").drawImage(picture, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL("image/png");
+}
+$("site-file").onchange = async () => {
+  const url = editing?.url, file = $("site-file").files[0];
+  $("site-file").value = "";
+  if (!url || !file) return;
+  try { send("site_picture", { url, picture: await tinyPicture(file) }); }
+  catch { $("site-why").textContent = tr("This picture couldn't be read. Try a JPG, PNG or WebP file."); }
+};
+$("site-picture").onclick = () => $("site-file").click();
+$("site-own-picture").onclick = () => send("site_picture", { url: editing.url, picture: null });
 $("site-cancel").onclick = () => $("site").close();
 $("site-remove").onclick = () => { send("site_remove", { url: editing.url }); $("site").close(); };
 // It closes when the new list of sites arrives, or stays open and says what is wrong.
@@ -543,7 +586,16 @@ $("site-url").oninput = $("site-name").oninput = () => { $("site-why").textConte
 $("site").onpointerdown = e => { if (e.target === $("site")) $("site").close(); };
 function siteTile(item) {
   const node = tile(item, false);
-  const edit = button("\uE70F", () => editSite(item.entry), "icon remove");
+  const entry = { ...item.entry, picture: item.picture };
+  if (item.picture) node.querySelector(".face").classList.add("own");
+  node.dataset.url = item.entry.url;
+  node.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); send("tile_menu", { url: entry.url, ...at(e) }); };
+  node.onkeydown = e => {
+    if (!e.shiftKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
+    const to = [...node.parentNode.children].indexOf(node) + (e.key === "ArrowRight" ? 1 : -1) * WAY;
+    if (to >= 0) { e.preventDefault(); send("site_place", { url: entry.url, to }); refocus = entry.url; }
+  };
+  const edit = button("\uE70F", () => editSite(entry), "icon remove");
   edit.ariaLabel = edit.title = tr("Edit {0}", item.entry.title);
   node.append(edit);
   return node;
@@ -555,11 +607,70 @@ function addTile() {
   open.append(el("div", { className: "face icon", textContent: "\uE710" }), el("span", { textContent: tr("Add") }));
   return el("div", { className: "tile add" }, open);
 }
+// Sites are carried to another place in the row, and the others make room.
+let held = null, refocus = null;
+function moveTiles(row, change, skip = held?.node) {
+  const from = new Map([...row.children].map(n => [n, n.getBoundingClientRect()]));
+  change();
+  for (const n of row.children) {
+    if (n === skip) continue;
+    const a = from.get(n), b = n.getBoundingClientRect();
+    if (a && (a.x !== b.x || a.y !== b.y)) play(n, [{ transform: `translate(${a.x - b.x}px, ${a.y - b.y}px)` }, { transform: "none" }], 220);
+  }
+}
+addEventListener("pointerdown", e => {
+  const node = e.target.closest?.("#own-sites .tile:not(.add)");
+  if (node && e.button === 0 && e.target.closest(".open")) held = { node, id: e.pointerId, x: e.clientX, y: e.clientY, live: false };
+});
+addEventListener("pointermove", e => {
+  if (!held || e.pointerId !== held.id) return;
+  const { node } = held, row = node.parentNode;
+  if (!row) { held = null; return; }
+  if (!held.live) {
+    if (Math.hypot(e.clientX - held.x, e.clientY - held.y) < 6) return;
+    const r = node.getBoundingClientRect();
+    Object.assign(held, { live: true, dx: held.x - r.left, dy: held.y - r.top });
+    node.setPointerCapture(e.pointerId);
+    node.classList.add("carried");
+  }
+  const follow = () => {
+    node.style.translate = "none";
+    const r = node.getBoundingClientRect();
+    node.style.translate = `${e.clientX - held.dx - r.left}px ${e.clientY - held.dy - r.top}px`;
+  };
+  // The place that is nearest to the mouse, wherever the others are moving right now.
+  const all = [...row.children].filter(n => !n.classList.contains("add")), g = row.getBoundingClientRect();
+  const far = all.map(n => Math.hypot(g.left + n.offsetLeft - row.offsetLeft + n.offsetWidth / 2 - e.clientX, g.top + n.offsetTop - row.offsetTop + n.offsetHeight / 2 - e.clientY)), to = far.indexOf(Math.min(...far));
+  const now = all.indexOf(node);
+  if (to !== now) moveTiles(row, () => all[to][to > now ? "after" : "before"](node));
+  follow();
+});
+const letGo = e => {
+  if (!held || e.pointerId !== held.id) return;
+  const { node, live } = held;
+  held = null;
+  if (!live) return;
+  const from = node.style.translate;
+  node.style.translate = "";
+  node.classList.remove("carried");
+  play(node, [{ translate: from }, { translate: "0 0" }], 200);
+  addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
+  if (e.type === "pointercancel") return send("home");
+  send("site_place", { url: node.dataset.url, to: [...node.parentNode.children].indexOf(node) });
+};
+addEventListener("pointerup", letGo);
+addEventListener("pointercancel", letGo);
+
 let shownSites = null;
-function showHome({ sites: own, room, favorites, frequent }) {
+function showHome({ sites: own, room, favorites, frequent, ideas }) {
+  siteIdeas = ideas;
   const sites = $("sites");
   if (!sites) return;
-  if ($("site").open) $("site").close();
+  if (held?.live) return;
+  // After a new picture the dialog stays, so that it can be looked at.
+  const same = $("site").open && editing && own.find(s => s.entry.url === editing.url && s.entry.title === editing.title && s.picture !== editing.picture);
+  if (same) { editing.picture = same.picture; $("site-own-picture").hidden = !same.picture; }
+  else if ($("site").open) $("site").close();
   const tiles = (items, removable) => el("div", { className: "tiles" }, ...items.map(i => tile(i, removable)));
   const urls = new Set(own.map(s => s.entry.url));
   const mine = el("div", { className: "tiles", id: "own-sites" }, ...own.map(siteTile), ...(room ? [addTile()] : []));
@@ -569,6 +680,8 @@ function showHome({ sites: own, room, favorites, frequent }) {
   // Only a site that has just been added comes in with a movement.
   if (shownSites) own.forEach((s, i) => { if (!shownSites.has(s.entry.url)) play(mine.children[i], [{ opacity: 0, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], 180); });
   shownSites = urls;
+  if (refocus) mine.querySelector(`[data-url="${CSS.escape(refocus)}"] .open`)?.focus();
+  refocus = null;
 }
 function showClock() {
   const clock = document.querySelector(".clock");
@@ -642,7 +755,7 @@ function showView() {
   const { look } = state;
   const key = JSON.stringify([state.active, state.view, state.private,
     { start: [state.favorites, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes, look.home_bookmarks, look.picture, look.scene, look.dim],
-      insecure: state.address, extensions: [state.extensions, state.updating], profiles: [state.profiles, state.start] }[state.view]]);
+      insecure: state.address, failed: [state.failed, state.address], enough: state.enough, extensions: [state.extensions, state.updating, look.buttons], profiles: [state.profiles, state.start] }[state.view]]);
   if (key === shownView) { if (state.view === "downloads") showFiles(); if (state.view === "settings") followSettings(); return; }
   shownView = key;
   const place = `${state.active} ${state.view}`, entering = place !== shownPlace;
@@ -661,6 +774,8 @@ function showView() {
 chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "list") return showList(data);
   if (data.type === "home") return showHome(data);
+  if (data.type === "guest") return $("strip").classList.toggle("guest", data.near);
+  if (data.type === "site_edit") return editSite({ ...data.entry, picture: data.picture });
   if (data.type === "site_refused") { $("site-why").textContent = data.why; $("site-url").focus(); return; }
   if (data.type === "bookmarks") { bookmarks = data.items; return state && showBookmarks(); }
   if (data.type === "media") return showMedia(data.items);
@@ -675,7 +790,11 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "rules") { showNotices(data); return showRules(data); }
   if (data.type === "keys") return setKeys(data);
   if (data.type === "key_refused") return keyRefused(data);
+  if (data.type === "filters") return showFilters(data);
+  if (data.type === "time") return showTime(data);
+  if (data.type === "time_at") return openTime(data.part);
   if (data.type === "passwords") return showLogins(data);
+  if (["made", "checkup", "leaks", "locked"].includes(data.type)) return heardVault(data);
   if (data.type === "secret") return showSecret(data);
   if (data.type === "settings_at") return openSection(data.section, true);
   if (data.type === "incoming") return showIncoming(data);
@@ -699,9 +818,10 @@ chrome.webview.addEventListener("message", ({ data }) => {
   $("new-tab").hidden = !!state.focus;
   if (!state.focus) showRefused("");
   showFocus();
+  showSuggestion();
   $("back").disabled = !state.can_back;
   $("forward").disabled = !state.can_forward;
-  $("reload").disabled = state.view !== "web" && state.view !== "crashed";
+  $("reload").disabled = !["web", "crashed", "failed"].includes(state.view);
   $("reload").textContent = state.loading ? "\uE711" : "\uE72C";
   $("reload").ariaLabel = $("reload").title = state.loading ? tr("Stop") : tr("Reload");
   $("maximize").textContent = state.maximized ? "\uE923" : "\uE922";
@@ -711,6 +831,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   showBookmarks();
   showPanel();
   showTools();
+  showParts();
   showStore();
   showAddress();
   showTabs();
@@ -723,6 +844,6 @@ sizes.observe($("chrome"));
 sizes.observe($("panel"));
 addEventListener("resize", () => fitButtons());
 addEventListener("resize", sendHeight); // also when moving to a screen with different scaling
-addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#toolbar") && !e.target.matches("input")) send("toolbar_menu", { name: e.target.closest("[data-button]")?.dataset.button ?? null, ...at(e) }); });
+addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#strip") && !e.target.closest("button, .tab, #people")) return send("frame_menu", at(e)); if (e.target.closest("#toolbar") && !e.target.matches("input")) send("toolbar_menu", { name: e.target.closest("[data-button]")?.dataset.button ?? null, ...at(e) }); });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { if (!e.target.matches("input")) e.preventDefault(); });

@@ -207,11 +207,17 @@ pub fn setup_interface(
                         Some((words.as_str(), "text/javascript"))
                     }
                     Some("menu.js") => Some((include_str!("../ui/menu.js"), "text/javascript")),
+                    Some("kit.css") => Some((include_str!("../ui/kit.css"), "text/css")),
+                    Some("kit.js") => Some((include_str!("../ui/kit.js"), "text/javascript")),
                     Some("ui.css") => Some((include_str!("../ui/ui.css"), "text/css")),
                     Some("look.js") => Some((include_str!("../ui/look.js"), "text/javascript")),
                     Some("panels.js") => Some((include_str!("../ui/panels.js"), "text/javascript")),
                     Some("keys.js") => Some((include_str!("../ui/keys.js"), "text/javascript")),
                     Some("scenes.js") => Some((include_str!("../ui/scenes.js"), "text/javascript")),
+                    Some("pages.js") => Some((include_str!("../ui/pages.js"), "text/javascript")),
+                    Some("parts.js") => Some((include_str!("../ui/parts.js"), "text/javascript")),
+                    Some("time.js") => Some((include_str!("../ui/time.js"), "text/javascript")),
+                    Some("passwords.js") => Some((include_str!("../ui/passwords.js"), "text/javascript")),
                     Some("settings.js") => Some((include_str!("../ui/settings.js"), "text/javascript")),
                     Some("ui.js") => Some((include_str!("../ui/ui.js"), "text/javascript")),
                     _ => None,
@@ -366,7 +372,7 @@ thread_local! {
     /// The tabs in which an extension's own pages may show, each with the extension's number.
     static EXTENSION_TABS: RefCell<HashMap<TabId, String>> = RefCell::new(HashMap::new());
     /// The sites a tab in focus mode stays on.
-    static STAYING: RefCell<HashMap<TabId, Vec<String>>> = RefCell::new(HashMap::new());
+    static STAYING: RefCell<HashMap<TabId, (Vec<String>, Vec<String>)>> = RefCell::new(HashMap::new());
     static ASK_WHERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -374,9 +380,9 @@ pub fn allow_extension(tab: TabId, extension: String) {
     EXTENSION_TABS.with_borrow_mut(|t| t.insert(tab, extension));
 }
 
-/// Keeps a tab on these sites. Without any it may go everywhere.
-pub fn stay_on(tab: TabId, sites: Vec<String>) {
-    STAYING.with_borrow_mut(|s| if sites.is_empty() { s.remove(&tab) } else { s.insert(tab, sites) });
+/// Keeps a tab on the first sites, if there are any, and away from the others.
+pub fn stay_on(tab: TabId, only: Vec<String>, never: Vec<String>) {
+    STAYING.with_borrow_mut(|s| if only.is_empty() && never.is_empty() { s.remove(&tab) } else { s.insert(tab, (only, never)) });
 }
 
 /// Whether the person is asked for every download where it goes.
@@ -486,7 +492,7 @@ pub fn setup_site(
                     post(Event::Started { tab, id, url: Some(url) });
                     return Ok(());
                 }
-                if STAYING.with_borrow(|s| s.get(&tab).is_some_and(|sites| !focus::within(sites, &url))) {
+                if STAYING.with_borrow(|s| s.get(&tab).is_some_and(|(only, never)| !focus::may_open(only, never, &url))) {
                     args.SetCancel(true)?;
                     post(Event::Strayed { tab, url });
                     return Ok(());
@@ -497,6 +503,11 @@ pub fn setup_site(
                     args.SetCancel(true)?;
                     *strayed.borrow_mut() = Some((id, url, verdict == Verdict::Ask));
                     return Ok(());
+                }
+                if let Some(to) = guard::past(&url, page.as_ref()) && let Some(core) = &core {
+                    args.SetCancel(true)?;
+                    // Not by Dust's own hand: the guard looks at that visit like at any other.
+                    return core.Navigate(&HSTRING::from(to.as_str()));
                 }
                 let fresh = flag(|v| args.IsUserInitiated(v)) && !flag(|v| args.IsRedirected(v));
                 match policy.borrow_mut().decide(&url, fresh) {
@@ -530,7 +541,8 @@ pub fn setup_site(
                 if let Some((_, url, ask)) = gone.borrow_mut().take_if(|(id, ..)| *id == get(|v| args.NavigationId(v))) {
                     post(Event::Astray { tab, url, ask });
                 }
-                post(Event::Finished { tab, id: get(|v| args.NavigationId(v)), ok: flag(|v| args.IsSuccess(v)), status: get(|v| args.WebErrorStatus(v)) });
+                post(Event::Finished { tab, id: get(|v| args.NavigationId(v)), ok: flag(|v| args.IsSuccess(v)), status: get(|v| args.WebErrorStatus(v)),
+                    http: args.cast::<ICoreWebView2NavigationCompletedEventArgs2>().map_or(0, |a| get(|v| a.HttpStatusCode(v))) });
                 Ok(())
             })),
             &mut 0,
@@ -569,6 +581,37 @@ pub fn setup_site(
             })),
             &mut 0,
         )?;
+        settings.SetAreDefaultScriptDialogsEnabled(false)?;
+        core.add_ScriptDialogOpening(
+            &ScriptDialogOpeningEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let kind = match get(|v| args.Kind(v)) {
+                    COREWEBVIEW2_SCRIPT_DIALOG_KIND_CONFIRM => DialogKind::Confirm,
+                    COREWEBVIEW2_SCRIPT_DIALOG_KIND_PROMPT => DialogKind::Ask,
+                    COREWEBVIEW2_SCRIPT_DIALOG_KIND_BEFOREUNLOAD => DialogKind::Leave,
+                    _ => DialogKind::Say,
+                };
+                let short = |t: String, most: usize| t.chars().take(most).collect::<String>();
+                let from = Url::parse(&text(|v| args.Uri(v))).map(|u| browser_core::address::display_host(&u)).unwrap_or_default();
+                let request = DialogRequest { kind, text: short(text(|v| args.Message(v)), 2000), value: short(text(|v| args.DefaultText(v)), 2000), from, deferral: args.GetDeferral()?, args };
+                post(Event::Dialog { tab, request });
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        if let Ok(asks) = core.cast::<ICoreWebView2_10>() {
+            asks.add_BasicAuthenticationRequested(
+                &BasicAuthenticationRequestedEventHandler::create(Box::new(move |_, args| {
+                    let Some(args) = args else { return Ok(()) };
+                    let from = Url::parse(&text(|v| args.Uri(v))).map(|u| browser_core::address::display_host(&u)).unwrap_or_default();
+                    args.SetCancel(true)?;
+                    let request = SignInRequest { from, deferral: args.GetDeferral()?, args };
+                    post(Event::SignIn { tab, request });
+                    Ok(())
+                })),
+                &mut 0,
+            )?;
+        }
         core.add_WindowCloseRequested(
             &WindowCloseRequestedEventHandler::create(Box::new(move |_, _| { post(Event::PageClosedItself(tab)); Ok(()) })),
             &mut 0,
@@ -693,6 +736,10 @@ pub fn setup_site(
         sound.add_IsMutedChanged(
             &IsMutedChangedEventHandler::create(Box::new(move |_, _| { post(Event::Changed(tab)); Ok(()) })), &mut 0)?;
         add_shortcuts(controller, true, move |found| Event::TabShortcut(tab, found))?;
+        controller.add_GotFocus(&FocusChangedEventHandler::create(Box::new(move |_, _| {
+            post(Event::PageEntered(tab));
+            Ok(())
+        })), &mut 0)?;
         Ok(core)
     }
 }
@@ -749,6 +796,19 @@ pub fn read_article(core: &ICoreWebView2, tab: TabId, show: bool) -> Result<()> 
         Ok(())
     }));
     unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/reader.js")), &done) }
+}
+
+/// Reads the name of the error on the engine's own page about it. Its events tell many of them only as "unknown".
+pub fn error_name(core: &ICoreWebView2, tab: TabId) -> Result<()> {
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+        let name: Option<String> = serde_json::from_str(&answer).unwrap_or_default();
+        if let Some(name) = name.filter(|n| n.len() < 80) {
+            post(Event::ErrorName { tab, name });
+        }
+        Ok(())
+    }));
+    let script = "location.protocol === 'chrome-error:' || document.querySelector('#main-frame-error, .neterror') ? (/(ERR|DNS)_[A-Z0-9_]+/.exec(document.documentElement.textContent) || [null])[0] : null";
+    unsafe { core.ExecuteScript(&HSTRING::from(script), &done) }
 }
 
 /// Lets the button of a page in Chrome's store work.
@@ -932,6 +992,13 @@ pub fn set_dark(core: &ICoreWebView2, dark: bool) {
     let scheme = if dark { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_DARK } else { COREWEBVIEW2_PREFERRED_COLOR_SCHEME_LIGHT };
     unsafe {
         let _ = core.cast::<ICoreWebView2_13>().and_then(|c| c.Profile()?.SetPreferredColorScheme(scheme));
+    }
+}
+
+pub fn pause_media(core: &ICoreWebView2) {
+    let done = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe {
+        let _ = core.ExecuteScript(&HSTRING::from("document.querySelectorAll('video, audio').forEach(m => m.pause())"), &done);
     }
 }
 

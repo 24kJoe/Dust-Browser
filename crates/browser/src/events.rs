@@ -16,25 +16,35 @@ pub const WM_ACTIVATE_EXISTING: u32 = WM_APP + 2;
 pub const WM_TAKEN: u32 = WM_APP + 3;
 pub const WM_OTHERS_GONE: u32 = WM_APP + 4;
 pub const WM_COME_BACK: u32 = WM_APP + 5;
+/// The window of another profile is carried over the row of this one, or has left it.
+pub const WM_GUEST_NEAR: u32 = WM_APP + 6;
 
 /// A profile is wanted in the place of this window of another one, perhaps with a page from there.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
 pub struct Arrival {
     pub from: isize,
     pub url: Option<String>,
+    /// Where on the screen its own window goes, when it should not take the other's place.
+    #[serde(default)]
+    pub beside: Option<(i32, i32)>,
 }
 
 pub enum Event {
     Arrival(Arrival),
     /// The other profile shows what was wanted, in the place of this window or in one of its own.
     Taken { window: WindowId, stays: bool },
+    GuestNear(WindowId, bool),
+    /// The keyboard went into the page of this tab.
+    PageEntered(TabId),
     /// A window of some profile was closed.
     OthersGone,
     /// The clipboard has something new in it.
     Copied,
     /// The only window that was left is this one.
     ComeBack(WindowId),
-    SecondLaunch { private: bool },
+    SecondLaunch(Launch),
+    /// The bar at the top was right-clicked, or Windows was about to open its own menu for this window. A point on the screen.
+    FrameMenu(WindowId, windows::Win32::Foundation::POINT),
     ThemeChanged,
     Resized(WindowId),
     Focused(WindowId),
@@ -54,7 +64,11 @@ pub enum Event {
     UpgradeTimeout(TabId),
     Insecure { tab: TabId, url: Url },
     Loaded { tab: TabId, id: u64, error_page: bool },
-    Finished { tab: TabId, id: u64, ok: bool, status: COREWEBVIEW2_WEB_ERROR_STATUS },
+    Finished { tab: TabId, id: u64, ok: bool, status: COREWEBVIEW2_WEB_ERROR_STATUS, http: i32 },
+    ErrorName { tab: TabId, name: String },
+    /// A page says or asks something with a dialog, or a server wants a name and a password.
+    Dialog { tab: TabId, request: DialogRequest },
+    SignIn { tab: TabId, request: SignInRequest },
     Changed(TabId),
     /// The engine's verdict on the connection of the page that is showing.
     Connection { tab: TabId, message: String },
@@ -68,7 +82,8 @@ pub enum Event {
     /// The page has no box for a password.
     Calm(TabId),
     /// A box for a name or a password was clicked, at this place inside the page's view.
-    Field { tab: TabId, context: i64, site: String, place: [i32; 4] },
+    /// `fresh` when the page wants a new password there.
+    Field { tab: TabId, context: i64, site: String, place: [i32; 4], fresh: bool },
     /// The list below the box gets the keyboard, or is not wanted any more.
     FieldKeys,
     FieldLeft,
@@ -121,6 +136,8 @@ pub enum Event {
     Strayed { tab: TabId, url: Url },
     /// The time of a focus session may be up.
     FocusTick,
+    /// Time to see again which page is being looked at.
+    Look,
     /// A file waits until the person says where it goes.
     DownloadPlace { tab: TabId, request: PlaceRequest },
     /// The engine opened or closed a window with developer tools.
@@ -136,8 +153,12 @@ pub enum Distant {
     Guessed { prefix: String, text: String, words: Vec<String> },
     /// The rules against advertisements, and when they were made. None if they could not be fetched.
     Shield { shield: Option<std::sync::Arc<browser_core::shield::Shield>>, at: Option<u64> },
+    /// What looking for a newer release led to.
+    Update(crate::update::News),
     /// Whether Windows knows the person. None if it cannot tell.
     Owner(Option<bool>),
+    /// The accounts whose passwords are on lists of known leaks. None if nobody could be asked.
+    Leaked(Option<Vec<usize>>),
 }
 
 static FROM_AFAR: Mutex<VecDeque<Distant>> = Mutex::new(VecDeque::new());
@@ -268,7 +289,7 @@ pub enum PopupCommand {
     /// The name or colour in the popup changed.
     Edit { turn: usize, name: String, color: String },
     /// A focus session starts.
-    Focus { turn: usize, goal: String, minutes: u32, stay: bool, hush: bool },
+    Focus { turn: usize, goal: String, minutes: u32, stay: bool, hush: bool, plain: bool, rounds: u32 },
     /// Something is done with a download, or with all of them.
     File { turn: usize, id: usize, act: String },
     Close,
@@ -277,6 +298,86 @@ pub enum PopupCommand {
     Left,
     #[serde(skip)]
     Crashed,
+}
+
+/// What another start of Dust asks the one that is running for.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Launch {
+    Show,
+    Private,
+    Window,
+    Tab,
+}
+
+impl Launch {
+    pub fn numbered(number: usize) -> Self {
+        [Self::Show, Self::Private, Self::Window, Self::Tab].get(number).copied().unwrap_or(Self::Show)
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DialogKind {
+    Say,
+    Confirm,
+    Ask,
+    /// The page has something that would be lost by leaving it.
+    Leave,
+}
+
+/// The page stands still until this is dropped. Without an answer it is told "no".
+pub struct DialogRequest {
+    pub kind: DialogKind,
+    pub text: String,
+    pub value: String,
+    pub from: String,
+    pub args: ICoreWebView2ScriptDialogOpeningEventArgs,
+    pub deferral: ICoreWebView2Deferral,
+}
+
+impl DialogRequest {
+    pub fn accept(self, words: &str) {
+        unsafe {
+            if self.kind == DialogKind::Ask {
+                let _ = self.args.SetResultText(&windows::core::HSTRING::from(words));
+            }
+            let _ = self.args.Accept();
+        }
+    }
+}
+
+impl Drop for DialogRequest {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.deferral.Complete();
+        }
+    }
+}
+
+/// A server asks who is there before it sends its page. Dropping it goes on without a name.
+pub struct SignInRequest {
+    pub from: String,
+    pub args: ICoreWebView2BasicAuthenticationRequestedEventArgs,
+    pub deferral: ICoreWebView2Deferral,
+}
+
+impl SignInRequest {
+    pub fn answer(self, user: &str, secret: &str) {
+        unsafe {
+            if let Ok(answer) = self.args.Response() {
+                let _ = answer.SetUserName(&windows::core::HSTRING::from(user));
+                let _ = answer.SetPassword(&windows::core::HSTRING::from(secret));
+            }
+            let _ = self.args.SetCancel(false);
+        }
+    }
+}
+
+impl Drop for SignInRequest {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = self.deferral.Complete();
+        }
+    }
 }
 
 /// Held until the person answers. Dropping it without an answer denies the request.
@@ -387,12 +488,26 @@ pub enum Command {
     PasswordCopy { id: usize },
     PasswordRemove { id: usize },
     PasswordsImport,
+    PasswordUser { id: usize },
+    PasswordPut { id: Option<usize>, site: String, user: String, secret: Option<String> },
+    PasswordMake { length: usize, digits: bool, signs: bool },
+    PasswordsCheck,
+    PasswordsLeaks,
+    PasswordsExport { secret: String },
+    /// The password of a file that was chosen before.
+    PasswordsUnlock { secret: String },
+    PasswordVisit { id: usize },
+    SetFillAsks { on: bool },
+    PasskeysOpen,
     /// Offers again to save passwords for this site.
     PasswordsAgain { site: String },
     /// Fetches the lists against advertisements now.
     ShieldUpdate,
     /// Blocks advertisements again on this site.
     AdsOff { host: String },
+    AdsFree { site: String },
+    Filters,
+    SetFilters { text: String },
     ForgetAutofill,
     ExtensionAdd { folder: bool },
     /// Adds the extension whose page in Chrome's store is showing.
@@ -403,13 +518,16 @@ pub enum Command {
     /// A button of the toolbar was right-clicked, or the toolbar itself.
     ToolbarMenu { name: Option<String>, x: i32, y: i32 },
     PlaceButton { name: String, to: usize },
+    PinButton { name: String, on: bool },
     /// The edge of the developer tools was moved, in screen pixels.
     ToolsSize { size: i32 },
+    Parts(PartsCommand),
     ToolsSide { side: ToolsSide },
     ToolsClose,
     /// Shows the page as narrow as on a phone or a tablet while its developer tools are open, or as wide as there is room.
     PageWidth { width: Option<i32> },
     ExtensionOn { id: String, on: bool },
+    ExtensionSites { id: String, sites: Vec<String> },
     ExtensionRemove { id: String },
     ExtensionOpen { id: String, page: ExtensionPage },
     ProfileMenu { x: i32, y: i32 },
@@ -419,6 +537,11 @@ pub enum Command {
     ProfileOpen { id: String },
     /// In the place of this window.
     ProfileSwitch { id: String },
+    ProfilePlace { id: String, to: usize },
+    /// A profile was pulled out of the row and let go here, in pixels inside this window.
+    ProfileTear { id: String, x: i32, y: i32 },
+    /// Copies how things look and work from another profile. Never passwords, cookies, history or bookmarks.
+    ProfileCopy { from: String, parts: Vec<ProfilePart> },
     /// The toolbar's buttons that there is no room for.
     /// Shows how notifications look.
     NoticeTry,
@@ -464,6 +587,9 @@ pub enum Command {
     /// Adds a site to the homepage, or changes the one that had the address `old`.
     SitePut { old: Option<String>, name: String, url: String },
     SiteRemove { url: String },
+    SitePlace { url: String, to: usize },
+    SitePicture { url: String, picture: Option<String> },
+    TileMenu { url: String, x: i32, y: i32 },
     /// Opens what is behind the lock.
     SiteMenu { x: i32, y: i32 },
     /// Asks for the rules of all sites, or changes one.
@@ -475,6 +601,9 @@ pub enum Command {
     ResetSettings,
     /// What the running focus session is about.
     FocusMenu { x: i32, y: i32 },
+    FocusPause,
+    Time(TimeCommand),
+    Update(UpdateCommand),
     FocusMore { minutes: u32 },
     FocusStray { answer: StrayAnswer },
     NewTab,
@@ -489,6 +618,9 @@ pub enum Command {
     TabAction { id: TabId, action: TabAction },
     CloseView,
     InsecureBack,
+    /// Shows what the engine itself says about a page that didn't open.
+    FailedDetails,
+    FrameMenu { x: i32, y: i32 },
     InsecureContinue { url: String },
     Answer {
         id: usize,
@@ -496,6 +628,11 @@ pub enum Command {
         /// From now on, not only in this tab.
         #[serde(default)]
         always: bool,
+        /// What was typed into the boxes of the question.
+        #[serde(default)]
+        text: String,
+        #[serde(default)]
+        secret: String,
     },
     Find { text: String },
     FindNext,
@@ -557,6 +694,30 @@ pub struct Clearing {
     pub hours: u32,
 }
 
+/// What the lines and gaps of tabs beside each other can do.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum PartsCommand {
+    Open,
+    Shares { shares: Vec<f64> },
+    Swap { tab: TabId, to: usize },
+    Turn,
+    Leave { tab: TabId },
+    End,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ProfilePart {
+    Background,
+    Themes,
+    Appearance,
+    Sites,
+    Shortcuts,
+    Preferences,
+    Settings,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StrayAnswer {
@@ -574,12 +735,41 @@ pub enum Panel {
     Customize,
 }
 
+/// What can be done about newer releases, and about being the usual browser.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum UpdateCommand {
+    Check,
+    How { how: browser_core::update::How },
+    Channel { channel: browser_core::update::Channel },
+    Load,
+    Install,
+    Back,
+    /// The line at the top goes away until something else happens.
+    Close,
+    MakeDefault,
+}
+
+/// What can be done on the page of screen time.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum TimeCommand {
+    Show,
+    Limit { site: String, minutes: u32 },
+    More { site: String, minutes: u32 },
+    Fun { site: String, on: bool },
+    InFocus { site: String, open: bool, on: bool },
+    Forget,
+}
+
 /// Those of our own pages that have no shortcut.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum OwnView {
+    Time,
     Extensions,
     Profiles,
+    Passwords,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
@@ -649,6 +839,20 @@ pub fn focus_timer(after: Option<u64>) {
             None => {
                 let _ = KillTimer(Some(dispatcher()), FOCUS_TIMER);
             }
+        }
+    }
+}
+
+pub const LOOK_TIMER: usize = usize::MAX - 3;
+
+/// Looks now and then while a page is in front, so that nothing runs otherwise.
+pub fn look_timer(on: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+    unsafe {
+        if on {
+            SetTimer(Some(dispatcher()), LOOK_TIMER, if crate::window::test_setting("BROWSER_TEST_MINUTE_MS").is_some() { 200 } else { 10_000 }, None);
+        } else {
+            let _ = KillTimer(Some(dispatcher()), LOOK_TIMER);
         }
     }
 }
