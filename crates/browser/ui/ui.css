@@ -82,6 +82,9 @@ button.caption { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; width: 
 #bookmark-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #all-bookmarks { font-size: 10px; width: 26px; height: 26px; }
 
+#tab-search { flex: none; width: 28px; height: 28px; margin-inline-end: 5px; border-radius: 8px; color: var(--strip-muted); }
+#tab-search:hover { background: var(--hover); }
+#people:has(> :only-child) { max-width: 150px; }
 /* The profiles. The one that is open has its colour and name. */
 #people { flex: none; display: flex; align-items: center; gap: 3px; max-width: 36vw; height: 28px; margin-inline: 0 8px; padding-inline-end: 8px; border-inline-end: 1px solid var(--line); overflow-x: auto; scrollbar-width: none; }
 #people button { flex: none; display: flex; align-items: center; gap: 7px; height: 28px; max-width: 150px; padding-block: 0; padding-inline: 3px 10px; border-radius: 14px; color: var(--muted); font-size: 12px; font-weight: 600; }
@@ -684,3 +687,14 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 .enough { text-align: center; justify-items: center; align-items: center; }
 .enough > .icon { margin-bottom: 14px; }
 .enough .actions { justify-content: center; }
+
+#people .profile-target { outline: 2px solid var(--accent); outline-offset: 1px; }
+#people .profile-target .person { animation: profile-join 180ms var(--ease-out); }
+@keyframes profile-join { 50% { transform: scale(1.18); } }
+@media (prefers-reduced-motion: reduce) { #people .profile-target .person { animation: none; } }
+#people { gap: 5px; height: 32px; margin-inline-end: 7px; padding-inline-end: 10px; }
+#people button { height: 28px; gap: 7px; padding-inline: 3px 10px; color: var(--strip-text); font-weight: 500; }
+#people .person { width: 22px; height: 22px; flex: none; background: #737b80; color: #fff; }
+#people [aria-pressed=true], #people [aria-pressed=true]:hover:enabled { background: #737b80; color: #fff; filter: none; }
+#people [aria-pressed=true] .person { background: #a2aaae; }
+#tab-search { margin-inline-end: 10px; }

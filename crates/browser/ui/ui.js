@@ -80,6 +80,7 @@ const below = node => {
   const r = node.getBoundingClientRect();
   return { x: Math.round((RTL ? r.left : r.right) * devicePixelRatio), y: Math.round((r.bottom + 4) * devicePixelRatio) };
 };
+$("tab-search").onclick = e => { const r = e.currentTarget.getBoundingClientRect(); send("tabs_menu", { x: Math.round((RTL ? r.right : r.left) * devicePixelRatio), y: Math.round((r.bottom + 4) * devicePixelRatio) }); };
 $("reader").onclick = () => send("shortcut", { name: "reader" });
 $("menu").onclick = e => send("menu", below(e.currentTarget));
 $("security").onclick = () => { const r = $("security").getBoundingClientRect(); send("site_menu", { x: Math.round((RTL ? r.right + 4 : r.left - 4) * devicePixelRatio), y: Math.round((r.bottom + 6) * devicePixelRatio) }); };

@@ -538,8 +538,10 @@ pub enum Command {
     /// In the place of this window.
     ProfileSwitch { id: String },
     ProfilePlace { id: String, to: usize },
+    TabsMenu { x: i32, y: i32 },
     /// A profile was pulled out of the row and let go here, in pixels inside this window.
     ProfileTear { id: String, x: i32, y: i32 },
+    ProfileDrop { id: String, x: i32, y: i32 },
     /// Copies how things look and work from another profile. Never passwords, cookies, history or bookmarks.
     ProfileCopy { from: String, parts: Vec<ProfilePart> },
     /// The toolbar's buttons that there is no room for.

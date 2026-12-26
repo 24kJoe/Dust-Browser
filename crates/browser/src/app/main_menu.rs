@@ -224,6 +224,9 @@ impl App {
             if !others.is_empty() {
                 groups.push(json!({ "title": tr("Other profiles"), "rows": others }));
             }
+            if self.profiles.list.len() > 1 && !self.profiles.separate.contains(&self.person) {
+                groups.push(json!({ "rows": [line(67, "window", "Separate this profile")] }));
+            }
             if self.windows.iter().any(|w| w.id == window && !w.private) && window::relative_seen().is_some() {
                 groups.push(json!({ "rows": [line(66, "people", "Back into one window")] }));
             }
@@ -321,6 +324,10 @@ impl App {
                 }
             }
             61 => self.open_profile(id, GUEST),
+            67 => {
+                let person = self.person.clone();
+                self.tear_profile(id, &person, 90, 90);
+            }
             66 => if let Some(relative) = window::relative_seen() {
                 self.join_relative(id, relative);
             },

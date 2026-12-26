@@ -1756,7 +1756,16 @@ impl App {
                     },
                     Kind::Accounts { tab, context, site } => self.account_chosen(open.window, tab, context, &site, id),
                     Kind::Suggestions(typed, found) => self.pick(open.window, &typed, &found, id),
-                    Kind::Tabs => self.go_to_tab(id),
+                    Kind::Tabs(closed) => {
+                        if let Some(url) = id.checked_sub(1_000_000_000).and_then(|i| closed.get(i)) {
+                            if !self.refuses(open.window) && let Ok(page) = Url::parse(url) {
+                                self.closed.take(url);
+                                self.new_tab(open.window, Some(page));
+                            }
+                        } else {
+                            self.go_to_tab(id);
+                        }
+                    }
                     Kind::Question => {}
                     Kind::Frame => self.frame_chosen(open.window, id, open.anchor),
                     Kind::WindowName => {}
@@ -1806,11 +1815,21 @@ impl App {
     fn search_tabs(&mut self, window: WindowId) {
         let Some(w) = self.windows.iter().find(|w| w.id == window) else { return };
         let anchor = Anchor { x: window::client_size(w.hwnd).0 / 2, y: w.chrome_height + window::top_strip(w.hwnd) + window::scaled(w.hwnd, 8), side: Side::Center };
+        self.search_tabs_at(window, anchor);
+    }
+
+    fn search_tabs_at(&mut self, window: WindowId, anchor: Anchor) {
+        let Some(w) = self.windows.iter().find(|w| w.id == window) else { return };
         let active = w.active;
         let tabs: Vec<_> = self.tabs_for(window).into_iter().map(|t| json!({
             "id": t.id, "title": t.label(), "detail": t.page().map(display_host), "image": t.icon(), "active": t.id == active,
         })).collect();
-        self.open_popup(window, anchor, Kind::Tabs, json!({ "type": "tabs", "tabs": tabs }));
+        let closed: Vec<String> = if w.private { Vec::new() } else { self.closed.newest().take(20).cloned().collect() };
+        let recent: Vec<_> = closed.iter().enumerate().map(|(i, url)| {
+            let title = self.history.all().find(|p| p.url == *url).map_or(url.as_str(), |p| p.title.as_str());
+            json!({ "id": 1_000_000_000 + i, "title": title, "detail": Url::parse(url).ok().map(|u| display_host(&u)), "image": self.icon_for(url) })
+        }).collect();
+        self.open_popup(window, anchor, Kind::Tabs(closed), json!({ "type": "tabs", "tabs": tabs, "recent": recent }));
     }
 
     /// Puts tabs to sleep that nobody has used for a while. Pinned ones, and ones with sound or a download, stay awake.
@@ -2069,9 +2088,23 @@ impl App {
             Command::ProfileEdit { id: person, name, color } => self.edit_profile(&person, &name, &color),
             Command::ProfileOpen { id: person } => self.open_profile(id, &person),
             Command::ProfileSwitch { id: person } => self.switch_profile(id, &person, None, None),
+            Command::TabsMenu { x, y } => {
+                self.search_tabs_at(id, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start });
+            }
             Command::ProfilePlace { id: person, to } => {
                 self.change_profiles(|p| p.place(&person, to));
                 self.fill_taskbar();
+            }
+            Command::ProfileDrop { id: person, x, y } => {
+                if let Some(w) = self.window(id) {
+                    let hwnd = w.hwnd;
+                    let at = window::to_screen(hwnd, (x, y));
+                    if person == self.person && let Some(relative) = window::relative_behind(hwnd, POINT { x: at.0, y: at.1 }) {
+                        self.join_relative(id, relative);
+                    } else {
+                        self.tear_profile(id, &person, x, y);
+                    }
+                }
             }
             Command::ProfileTear { id: person, x, y } => self.tear_profile(id, &person, x, y),
             Command::ProfileCopy { from, parts } => self.copy_from_profile(id, &from, &parts),
@@ -2687,7 +2720,7 @@ impl App {
             "focus": focus, "enough": self.enough(t), "panel": w.panel, "colors": colors, "look": self.look,
             "groups": w.groups.iter().filter(|_| w.only.is_none()).map(|(id, g)| json!({ "id": id, "name": g.name, "color": g.color, "folded": g.hidden(), "away": g.away })).collect::<Vec<_>>(),
             "saved": if w.private || w.only.is_some() { Vec::new() } else { self.describe_groups(w) },
-            "profile": self.me(), "profiles": self.profiles.list, "start": self.profiles.start,
+            "profile": self.me(), "profiles": self.profiles.list.iter().filter(|p| p.id == self.person || !self.profiles.separate.iter().any(|id| id == &self.person || id == &p.id)).collect::<Vec<_>>(), "start": self.profiles.start,
             "failed": match t.view { View::Failed { why, http } => Some(json!({ "why": why, "http": http, "name": t.error_name })), _ => None },
             "tools": w.tools.map(|r| json!({ "side": self.tools.side, "left": r.left, "top": r.top, "width": r.right - r.left, "height": r.bottom - r.top, "page": t.page_width })),
             "split": (!w.parts.is_empty()).then(|| {

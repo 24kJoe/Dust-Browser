@@ -75,7 +75,7 @@ function pressButton(name) {
 let shownPeople = "";
 function showPeople() {
   const { profiles, profile } = state;
-  $("people").hidden = profiles.length < 2 || state.private || !!state.focus;
+  $("people").hidden = state.private || !!state.focus;
   const key = JSON.stringify([profiles, profile]);
   if (key === shownPeople || personHeld?.live) return;
   shownPeople = key;
@@ -106,7 +106,7 @@ function showPeople() {
 let personHeld = null;
 $("people").addEventListener("pointerdown", e => {
   const node = e.target.closest("[data-person]");
-  if (node && e.button === 0) personHeld = { node, id: e.pointerId, x: e.clientX, y: e.clientY, live: false, out: false };
+  if (node && e.button === 0) { node.setPointerCapture(e.pointerId); personHeld = { node, id: e.pointerId, x: e.clientX, y: e.clientY, live: false, out: false }; }
 });
 addEventListener("pointermove", e => {
   const h = personHeld;
@@ -122,11 +122,22 @@ addEventListener("pointermove", e => {
   }
   const row = $("people"), r = row.getBoundingClientRect(), out = e.clientY > r.bottom + 26 || e.clientY < r.top - 26 || e.clientX < r.left - 60 || e.clientX > r.right + 60;
   if (out !== h.out) { h.out = out; h.ghost.classList.toggle("out", out); }
+  h.onto?.classList.remove("profile-target");
+  h.onto = null;
   h.ghost.style.translate = `${e.clientX - 18}px ${e.clientY - 14}px`;
   if (out) return;
   const over = [...row.children].find(b => { const q = b.getBoundingClientRect(); return b !== h.node && e.clientX >= q.left && e.clientX < q.right; });
   if (!over) return;
   const q = over.getBoundingClientRect(), after = (e.clientX - q.left - q.width / 2) * WAY > 0;
+  const middle = Math.abs(e.clientX - q.left - q.width / 2) < Math.min(18, q.width * .28);
+  if (middle) {
+    h.onto?.classList.remove("profile-target");
+    h.onto = over;
+    over.classList.add("profile-target");
+    return;
+  }
+  h.onto?.classList.remove("profile-target");
+  h.onto = null;
   if ((after ? over.nextSibling : over) !== h.node && (after ? over : over.previousSibling) !== h.node) moveTiles(row, () => over[after ? "after" : "before"](h.node), null);
 });
 const dropPerson = e => {
@@ -137,11 +148,18 @@ const dropPerson = e => {
   h.node.classList.remove("carried");
   addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
   const { ghost } = h, r = h.node.getBoundingClientRect(), gone = () => ghost.remove();
+  h.onto?.classList.remove("profile-target");
+  if (h.onto && e.type !== "pointercancel") {
+    const target = h.onto.getBoundingClientRect();
+    const motion = play(ghost, [{ translate: ghost.style.translate, opacity: 1 }, { translate: `${target.left}px ${target.top}px`, opacity: 0 }], 180);
+    if (motion) motion.finished.then(gone, gone); else gone();
+    return send("profile_switch", { id: h.onto.dataset.person });
+  }
   if (e.type === "pointercancel") { gone(); shownPeople = ""; return showPeople(); }
   if (h.out) {
     shownPeople = ""; showPeople();
-    play(ghost, [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "1.6" }], 200)?.finished.finally(gone) ?? gone();
-    return send("profile_tear", { id: h.node.dataset.person, ...at(e) });
+    play(ghost, [{ opacity: 1, scale: "1" }, { opacity: 0, scale: ".85" }], 180)?.finished.finally(gone) ?? gone();
+    return send("profile_drop", { id: h.node.dataset.person, ...at(e) });
   }
   play(ghost, [{ translate: ghost.style.translate }, { translate: `${r.left}px ${r.top}px` }], 160)?.finished.finally(gone) ?? gone();
   send("profile_place", { id: h.node.dataset.person, to: [...$("people").children].indexOf(h.node) });

@@ -1288,3 +1288,5 @@ Dust is your default browser. | Dust هو متصفحك الافتراضي. | Dus
 Lighter videos on YouTube | فيديوهات أخف على YouTube | Vídeos más ligeros en YouTube
 For computers that get hot or stutter: asks for a format that nearly every graphics card can play by itself. The sharpest is then 1080p. Counts from the next page on. | للأجهزة التي تسخن أو يتقطع فيها الفيديو: يطلب صيغة تشغلها معظم بطاقات الرسوميات بنفسها. أعلى دقة عندها 1080p. يبدأ من الصفحة التالية. | Para equipos que se calientan o van a tirones: pide un formato que casi cualquier tarjeta gráfica reproduce sola. Lo más nítido es entonces 1080p. Cuenta desde la página siguiente.
 Since when | منذ متى | Desde cuándo
+Open tabs | علامات التبويب المفتوحة | Pestañas abiertas
+Separate this profile | فصل هذا الملف الشخصي | Separar este perfil

@@ -237,3 +237,14 @@ body { display: block; background: var(--bar); }
 .focuscard .more button { display: flex; align-items: center; justify-content: center; gap: 8px; }
 .focuscard .more .icon { font-size: 13px; color: inherit; }
 .focuscard .actions { gap: 8px; }
+
+/* Tab search */
+.tabs { width: min(320px, 85vw); }
+.tabs input { width: 100%; margin: 4px 0 8px; }
+.tab-results details { border-top: 1px solid var(--line); }
+.tab-results summary { cursor: pointer; padding: 11px 10px; font-weight: 600; color: var(--muted); }
+.tab-results .row { display: flex; gap: 10px; height: 46px; padding: 4px 10px; }
+.tab-results .pic { flex: none; width: 30px; height: 30px; background: var(--field); border-radius: 7px; }
+.tab-results .tab-words { display: grid; min-width: 0; text-align: start; }
+.tab-results small { color: var(--muted); font-size: 11px; overflow: hidden; text-overflow: ellipsis; }
+.tab-results .current { color: var(--ink); }

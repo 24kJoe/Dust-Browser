@@ -509,7 +509,7 @@ pub fn place_popup(popup: HWND, owner: HWND, (x, y): (i32, i32), (width, height)
         let mut at = POINT { x, y };
         let _ = ClientToScreen(owner, &mut at);
         let wanted = RECT { left: at.x, top: at.y, right: at.x + width, bottom: at.y + height };
-        let r = if in_background() { wanted } else { fit(wanted, monitor(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)).rcWork) };
+        let r = if in_background() { wanted } else { fit(wanted, monitor(MonitorFromRect(&raw const wanted, MONITOR_DEFAULTTONEAREST)).rcWork) };
         let _ = SetWindowPos(popup, Some(HWND_TOP), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
         if take_keyboard && !in_background() {
             let _ = SetForegroundWindow(popup);
@@ -754,7 +754,7 @@ pub fn show_beside(hwnd: HWND, from: isize, (x, y): (i32, i32)) {
         let _ = RemovePropW(hwnd, ASIDE);
         let mut now = RECT::default();
         let _ = GetWindowRect(hwnd, &mut now);
-        let (left, top) = (x - scaled(hwnd, 60), y - scaled(hwnd, 20));
+        let (left, top) = (x - scaled(hwnd, 18), y - scaled(hwnd, 14));
         let wanted = RECT { left, top, right: left + now.right - now.left, bottom: top + now.bottom - now.top };
         let r = if in_background() { wanted } else { fit(wanted, monitor(MonitorFromRect(&raw const wanted, MONITOR_DEFAULTTONEAREST)).rcWork) };
         let _ = SetWindowPos(hwnd, Some(HWND_TOP), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE);

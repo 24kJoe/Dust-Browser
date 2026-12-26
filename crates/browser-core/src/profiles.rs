@@ -46,6 +46,8 @@ pub struct Profiles {
     pub list: Vec<Person>,
     /// The one that Dust opens with.
     pub start: String,
+    /// Profiles displayed in their own windows.
+    pub separate: Vec<String>,
 }
 
 fn is_id(id: &str) -> bool {

@@ -31,7 +31,7 @@ pub enum Kind {
     Code(String),
     /// What was typed, and what is offered below it.
     Suggestions(String, Vec<Offer>),
-    Tabs,
+    Tabs(Vec<String>),
     Question,
     /// The name, colour and tabs of a group.
     Group(usize),
@@ -206,7 +206,7 @@ impl Popup {
         self.send(&content);
         let before = self.open.take().filter(|_| same);
         let shown = before.as_ref().is_some_and(|o| o.shown);
-        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Kept(_) | Kind::Groups(_) | Kind::Bookmark(_) | Kind::Tabs | Kind::Site(..) | Kind::Focus | Kind::Files { .. })), |o| o.watch);
+        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Kept(_) | Kind::Groups(_) | Kind::Bookmark(_) | Kind::Tabs(_) | Kind::Site(..) | Kind::Focus | Kind::Files { .. })), |o| o.watch);
         let keyed = !matches!(kind, Kind::Suggestions(..) | Kind::Accounts { .. } | Kind::Peek(_) | Kind::Files { asked: false });
         self.open = Some(Open { window, anchor, kind, owner, shown, keyed, watch });
         true

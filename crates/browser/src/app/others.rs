@@ -146,11 +146,21 @@ impl App {
         let Some(w) = self.window(window).filter(|w| w.fullscreen.is_none()) else { return };
         let hwnd = w.hwnd;
         let at = window::to_screen(hwnd, (x, y));
+        // Dropping the profile chip over another Dust row joins the windows.
+        if person == self.person
+            && let Some(relative) = window::relative_behind(hwnd, POINT { x: at.0, y: at.1 })
+        {
+            return self.join_relative(window, relative);
+        }
+        let person_owned = person.to_owned();
+        self.change_profiles(|p| { if p.get(&person_owned).is_some() && !p.separate.contains(&person_owned) { p.separate.push(person_owned); } });
         if person != self.person {
             return self.switch_profile(window, person, None, Some(at));
         }
         if window::others_wait() {
             window::call_back();
+        } else if let Some(other) = self.profiles.list.iter().find(|p| p.id != self.person && !self.profiles.separate.contains(&p.id)).map(|p| p.id.clone()) {
+            self.open_profile(window, &other);
         }
         window::put_at(hwnd, at);
     }
@@ -180,8 +190,15 @@ impl App {
     pub(super) fn join_relative(&mut self, id: WindowId, relative: HWND) {
         let Some(w) = self.window(id).filter(|w| !w.private) else { return };
         w.aside = true;
-        window::step_aside(w.hwnd);
+        let hwnd = w.hwnd;
+        let person = self.person.clone();
+        self.change_profiles(|p| {
+            p.separate.retain(|id| id != &person);
+            if p.list.len() == 2 { p.separate.clear(); }
+        });
+        window::step_aside(hwnd);
         window::bring_forward(relative);
+        self.refresh();
     }
 
     pub(super) fn copy_from_profile(&mut self, window: WindowId, from: &str, parts: &[ProfilePart]) {
@@ -256,6 +273,7 @@ impl App {
     }
 
     pub(super) fn come_back(&mut self, id: WindowId) {
+        self.reload_profiles();
         let Some(w) = self.window(id) else { return };
         let hwnd = w.hwnd;
         if std::mem::take(&mut w.aside) {

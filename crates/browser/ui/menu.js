@@ -232,10 +232,10 @@ const shows = {
   groups({ groups }) {
     root.role = "dialog";
     const box = el("input", { className: "box", placeholder: tr("Search groups and their tabs"), ariaLabel: tr("Search groups and their tabs"), autocomplete: "off", spellcheck: false });
-    const list = el("div");
+    const list = el("div", { className: "tab-results" });
     let marked = 0;
     const mark = by => {
-      const rows = [...list.querySelectorAll(".row")];
+      const rows = [...list.querySelectorAll("details[open] .row")];
       marked = rows.length ? (marked + by + rows.length) % rows.length : 0;
       rows.forEach((r, i) => r.classList.toggle("marked", i === marked));
       rows[marked]?.scrollIntoView({ block: "nearest" });
@@ -256,15 +256,15 @@ const shows = {
     box.oninput = () => { fill(); measure(); };
     box.onkeydown = e => {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); mark(e.key === "ArrowDown" ? 1 : -1); }
-      if (e.key === "Enter") { e.preventDefault(); list.querySelector(".marked")?.click(); }
+      if (e.key === "Enter") { e.preventDefault(); list.querySelector("details[open] .marked")?.click(); }
     };
     fill();
     return [el("div", { className: "tabs" }, box, list)];
   },
-  tabs({ tabs }) {
+  tabs({ tabs, recent = [] }) {
     root.role = "dialog";
     const box = el("input", { className: "box", placeholder: tr("Search tabs"), ariaLabel: tr("Search tabs"), autocomplete: "off", spellcheck: false });
-    const list = el("div");
+    const list = el("div", { className: "tab-results" });
     let marked = 0;
     const mark = by => {
       const rows = [...list.querySelectorAll(".row")];
@@ -275,19 +275,32 @@ const shows = {
     const fill = () => {
       const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
       const found = tabs.filter(t => words.every(w => `${t.title} ${t.detail ?? ""}`.toLowerCase().includes(w)));
-      list.replaceChildren(...found.map(t => {
-        const node = el("button", { className: "row", tabIndex: -1, onclick: () => choose(t.id) }, picture({ image: t.image, icon: "globe" }), el("span", { dir: "auto", textContent: t.title }), el("span", { className: "detail", textContent: t.detail ?? "" }));
-        if (t.active) node.append(el("span", { className: "chip", textContent: tr("This tab") }));
+      const closed = recent.filter(t => words.every(w => `${t.title} ${t.detail ?? ""}`.toLowerCase().includes(w)));
+      const row = t => {
+        const node = el("button", { className: "row", onclick: () => choose(t.id) },
+          picture({ image: t.image, icon: "globe" }),
+          el("span", { className: "tab-words", dir: "auto" },
+            el("span", { textContent: t.title }),
+            el("small", { textContent: t.detail ?? "" })));
+        if (t.active) node.classList.add("current");
         return node;
-      }));
-      if (!found.length) list.append(el("p", { textContent: tr("No tab matches.") }));
+      };
+      const section = (label, items, open) => {
+        const group = el("details", { open: open || !!box.value }, el("summary", { textContent: tr(label) }), ...items.map(row));
+        group.ontoggle = () => { measure(); mark(0); };
+        return group;
+      };
+      list.replaceChildren();
+      if (found.length) list.append(section("Open tabs", found, false));
+      if (closed.length) list.append(section("Recently closed", closed, true));
+      if (!found.length && !closed.length) list.append(el("p", { textContent: tr("No tab matches.") }));
       marked = 0;
       mark(0);
     };
     box.oninput = () => { fill(); measure(); };
     box.onkeydown = e => {
       if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); e.stopPropagation(); mark(e.key === "ArrowDown" ? 1 : -1); }
-      if (e.key === "Enter") { e.preventDefault(); list.querySelector(".marked")?.click(); }
+      if (e.key === "Enter") { e.preventDefault(); list.querySelector("details[open] .marked")?.click(); }
     };
     fill();
     return [el("div", { className: "tabs" }, box, list)];
@@ -532,6 +545,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   }
   // Zooming redraws the menu, and the keyboard stays where it was.
   (root.querySelectorAll("button")[again] ?? root.querySelector("input, .cancel") ?? root).focus();
+  if (data.type === "tabs") root.querySelector("input")?.focus();
   if (data.type === "form") root.querySelector("input").select();
   measure();
 });
