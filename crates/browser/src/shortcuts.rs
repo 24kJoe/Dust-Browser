@@ -122,6 +122,8 @@ pub fn shortcut(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut
     if LISTENING.get() || ctrl && alt {
         return None;
     }
+    // F11 always toggles the browser window, including with custom shortcuts.
+    if key == 0x7A && !ctrl && !shift && !alt { return Some(Shortcut::FullScreen); }
     OWN.with_borrow(|own| {
         if own.is_empty() {
             return standard(key, ctrl, shift, alt);

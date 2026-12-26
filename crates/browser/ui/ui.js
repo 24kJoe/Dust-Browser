@@ -176,6 +176,10 @@ function makeTab(id) {
   const sound = button("", e => { e.stopPropagation(); send("tab_action", { id, action: "mute" }); }, "icon sound");
   const close = button("\uE8BB", e => { e.stopPropagation(); send("close_tab", { id }); }, "icon close");
   const chip = button("", e => { e.stopPropagation(); send("fold_group", { group: tabNodes.get(id).group }); }, "chip");
+  chip.onpointerdown = e => {
+    e.stopPropagation();
+    if (e.button === 0) holdGroupChip(e, chip, tabNodes.get(id).group);
+  };
   chip.oncontextmenu = e => { e.stopPropagation(); e.preventDefault(); send("group_menu", { group: tabNodes.get(id).group, ...at(e) }); };
   const node = el("div", { tabIndex: 0 }, chip, icon, name, sound, close);
   node.role = "tab";
@@ -848,3 +852,50 @@ addEventListener("resize", sendHeight); // also when moving to a screen with dif
 addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#strip") && !e.target.closest("button, .tab, #people")) return send("frame_menu", at(e)); if (e.target.closest("#toolbar") && !e.target.matches("input")) send("toolbar_menu", { name: e.target.closest("[data-button]")?.dataset.button ?? null, ...at(e) }); });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { if (!e.target.matches("input")) e.preventDefault(); });
+
+/* Group badges have their own pointer capture. Tab dragging never starts here. */
+let badgeDrag = null;
+function holdGroupChip(e, chip, group) {
+  if (group == null) return;
+  chip.setPointerCapture(e.pointerId);
+  badgeDrag = { chip, group, pointer: e.pointerId, x: e.clientX, y: e.clientY, live: false };
+}
+addEventListener("pointermove", e => {
+  const d = badgeDrag;
+  if (!d || d.pointer !== e.pointerId) return;
+  if (!d.live) {
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
+    d.live = true;
+    d.ghost = d.chip.cloneNode(true);
+    d.ghost.classList.add("group-ghost");
+    d.ghost.removeAttribute("id");
+    document.body.append(d.ghost);
+    d.chip.classList.add("group-held");
+  }
+  d.ghost.style.transform = `translate3d(${e.clientX - 12}px,${e.clientY - 12}px,0) scale(1.06)`;
+  const target = document.elementsFromPoint(e.clientX, e.clientY)
+    .map(n => n.closest(".tab")).find(n => n && n !== d.chip.closest(".tab") && state.tabs.some(t => tabNodes.get(t.id)?.node === n && t.group != null));
+  const chip = target?.querySelector(".chip:not([hidden])");
+  if (chip !== d.target) {
+    d.target?.classList.remove("profile-target");
+    d.target = chip;
+    chip?.classList.add("profile-target");
+  }
+});
+function releaseGroupChip(e) {
+  const d = badgeDrag;
+  if (!d || d.pointer !== e.pointerId) return;
+  badgeDrag = null;
+  if (!d.live) return;
+  d.chip.classList.remove("group-held");
+  d.target?.classList.remove("profile-target");
+  d.chip.addEventListener("click", e => { e.preventDefault(); e.stopImmediatePropagation(); }, { capture: true, once: true, signal: AbortSignal.timeout(150) });
+  const r = (d.target ?? d.chip).getBoundingClientRect();
+  const animation = play(d.ghost, [{ transform: d.ghost.style.transform, opacity: 1 }, { transform: `translate3d(${r.left}px,${r.top}px,0) scale(1)`, opacity: 0 }], 180);
+  if (animation) animation.finished.then(() => d.ghost.remove(), () => d.ghost.remove()); else d.ghost.remove();
+  if (e.type === "pointercancel") return;
+  const target = d.target ? state.tabs.find(t => tabNodes.get(t.id)?.node.contains(d.target))?.group : null;
+  send("group_drop", { group: d.group, target: target ?? null, ...at(e) });
+}
+addEventListener("pointerup", releaseGroupChip);
+addEventListener("pointercancel", releaseGroupChip);

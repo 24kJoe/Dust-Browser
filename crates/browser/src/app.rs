@@ -435,6 +435,7 @@ impl App {
     fn tear_tab(&mut self, window: WindowId, id: TabId, x: i32, y: i32) -> Result<()> {
         let Some(w) = self.window(window).filter(|w| w.tabs.iter().any(|t| t.id == id)) else { return Ok(()) };
         let (old, private) = (w.hwnd, w.private);
+        let group = w.tabs.iter().find(|t| t.id == id).and_then(|t| t.group).and_then(|g| w.groups.iter().find(|(key, _)| *key == g).map(|(_, value)| value.clone()));
         if w.in_row() == 1 || w.only.is_some() {
             self.carried = w.only.is_none().then_some(window);
             window::drag(old, x, y);
@@ -450,6 +451,18 @@ impl App {
         };
         self.windows.push(window_like_it);
         self.hand_over(id, new);
+        if let Some(mut group) = group {
+            let group_id = self.id();
+            group.folded = false;
+            group.away = false;
+            group.saved = None;
+            if let Some(w) = self.window(new) {
+                w.groups.push((group_id, group));
+                if let Some(tab) = w.tabs.iter_mut().find(|t| t.id == id) {
+                    tab.group = Some(group_id);
+                }
+            }
+        }
         self.carried = Some(new);
         self.refresh();
         window::drag(hwnd, x, y);
@@ -757,6 +770,7 @@ impl App {
                         t.policy.borrow_mut().settle();
                     }
                 }
+                self.restore_site_zoom(tab);
                 self.send_icon(tab);
                 self.site_left(tab);
                 self.settle_sounds();
@@ -1672,13 +1686,36 @@ impl App {
         }
     }
 
+    fn restore_site_zoom(&mut self, tab: TabId) {
+        let private = self.window_of(tab).is_none_or(|w| w.private);
+        let sites: std::collections::HashMap<String, f64> = if private { Default::default() }
+            else { json_file::load(&self.data_dir.join("site-zoom.json")).unwrap_or_default() };
+        let usual = f64::from(self.settings.zoom()) / 100.0;
+        if let Some(t) = self.find_tab(tab) {
+            let zoom = t.page().and_then(|u| u.host_str()).and_then(|h| sites.get(h)).copied().unwrap_or(usual).clamp(0.25, 5.0);
+            if let Some(controller) = &t.controller {
+                unsafe { let _ = controller.SetZoomFactor(zoom); }
+            }
+        }
+    }
+
     fn zoom(&mut self, window: WindowId, factor: f64) {
         let usual = f64::from(self.settings.zoom()) / 100.0;
+        let site = self.window(window).filter(|w| !w.private).and_then(|w| w.tab()).and_then(|t| t.page()).and_then(|u| u.host_str()).map(str::to_owned);
+        let mut changed = None;
         self.page(window, |controller, _| unsafe {
             let mut now = 1.0;
             let _ = controller.ZoomFactor(&mut now);
-            let _ = controller.SetZoomFactor(if factor == 0.0 { usual } else { (now * factor).clamp(0.25, 5.0) });
+            let next = if factor == 0.0 { usual } else { (now * factor).clamp(0.25, 5.0) };
+            if controller.SetZoomFactor(next).is_ok() { changed = Some(next); }
         });
+        if let (Some(host), Some(zoom)) = (site, changed) {
+            let path = self.data_dir.join("site-zoom.json");
+            let mut sites: std::collections::HashMap<String, f64> = match json_file::load(&path) { Ok(s) => s, Err(_) => return };
+            if factor == 0.0 { sites.remove(&host); } else { sites.insert(host, zoom); }
+            let saved = json_file::save(&path, &sites);
+            self.check(saved);
+        }
     }
 
     /// Opens the popup in the colours of its window.
@@ -1948,6 +1985,17 @@ impl App {
             },
             Command::KeptMenu { group, x, y } => self.kept_menu(id, group, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start }),
             Command::KeptTake { group, id: tab } => self.take_tab(group, tab),
+            Command::GroupDrop { group, target, x: _, y: _ } => {
+                if let Some(target) = target.filter(|t| *t != group) {
+                    if let Some(w) = self.window(id) && w.groups.iter().any(|(g, _)| *g == target) {
+                        for tab in &mut w.tabs { if tab.group == Some(group) { tab.group = Some(target); } }
+                        w.groups.retain(|(g, _)| *g != group);
+                        Self::settle_groups(w);
+                    }
+                } else {
+                    self.group_menu_chosen(id, group, 1);
+                }
+            }
             Command::FoldGroup { group } => self.fold_group(id, group),
             Command::GroupMenu { group, x, y } => self.group_menu(id, group, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start }),
             Command::Media => self.ask_media(id),

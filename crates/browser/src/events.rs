@@ -454,6 +454,7 @@ pub enum Command {
     /// A tab was dropped on one.
     KeptTake { group: usize, id: TabId },
     FoldGroup { group: usize },
+    GroupDrop { group: usize, target: Option<usize>, x: i32, y: i32 },
     GroupMenu { group: usize, x: i32, y: i32 },
     Media,
     MediaAction {

@@ -132,6 +132,10 @@ fn add_shortcuts(controller: &ICoreWebView2Controller, is_page: bool, event: imp
                     return Ok(());
                 }
                 let held = |key: u16| GetKeyState(key.into()) < 0;
+                // Let the page receive F11 so video fullscreen has a user gesture.
+                if is_page && get(|v| args.VirtualKey(v)) == 0x7A && !held(VK_CONTROL.0) && !held(VK_SHIFT.0) && !held(VK_MENU.0) {
+                    return Ok(());
+                }
                 if let Some(found) = shortcut(get(|v| args.VirtualKey(v)), held(VK_CONTROL.0), held(VK_SHIFT.0), held(VK_MENU.0)) {
                     if is_page && found.belongs_to_page() {
                         return Ok(());
@@ -466,6 +470,7 @@ pub fn setup_site(
         guard::listen(&core, tab)?;
         guard::watch_films(&core, tab);
         watch_notices(&core, tab)?;
+        core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(include_str!("../ui/video-fullscreen.js")), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))))?;
         core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(include_str!("../ui/notice.js")), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))))?;
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |core, args| {

@@ -698,3 +698,8 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 #people [aria-pressed=true], #people [aria-pressed=true]:hover:enabled { background: #737b80; color: #fff; filter: none; }
 #people [aria-pressed=true] .person { background: #a2aaae; }
 #tab-search { margin-inline-end: 10px; }
+
+.chip { touch-action: none; }
+.group-held { opacity: .35; }
+.group-ghost { position: fixed; left: 0; top: 0; z-index: 60; pointer-events: none; box-shadow: 0 6px 18px #0005; }
+
