@@ -1,0 +1,94 @@
+/* What's new: the page Dust opens after an update. Motion uses transform and opacity only. */
+.news{overflow-x:clip;max-width:1240px;margin:auto;padding:clamp(34px,5vw,76px) 28px 10px;--out:cubic-bezier(.23,1,.32,1);--through:cubic-bezier(.77,0,.175,1)}
+.news-hero{display:flex;flex-direction:column;align-items:center;text-align:center;position:relative;isolation:isolate}
+.news-hero:before{content:"";position:absolute;z-index:-1;inset:-90px -28px 40px;background:radial-gradient(26% 46% at 27% 46%,color-mix(in srgb,var(--accent) 17%,transparent),transparent),radial-gradient(24% 44% at 74% 46%,#d58bd026,transparent),radial-gradient(28% 34% at 51% 62%,#c79a4b1c,transparent);pointer-events:none}
+.news-pill{display:inline-flex;gap:8px;align-items:center;font-size:14px;font-weight:700;padding:9px 17px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}
+.news-hero h1{font-size:clamp(34px,4.6vw,62px);line-height:1.1;letter-spacing:-.045em;font-weight:700;margin:20px 0 0}
+.news-number{color:var(--accent)}
+.news-dust{display:block;width:100%;height:clamp(170px,27vw,350px);touch-action:pan-y}
+.news-hero p{font-size:clamp(17px,1.5vw,21px);line-height:1.6;color:var(--muted);max-width:620px;margin:0 0 26px}
+.news-part{display:grid;grid-template-columns:minmax(0,.82fr) minmax(0,1fr);align-items:center;gap:clamp(28px,6vw,90px);padding:clamp(46px,6vw,88px) 0}
+.news-part.swap .news-words{order:2}
+#news-first{scroll-margin-top:60px;margin-top:clamp(20px,4vw,60px)}
+.news-words h2,.news-more h2,.news-end h2,.news-older h2{font-size:clamp(27px,3vw,42px);line-height:1.16;letter-spacing:-.04em;font-weight:700}
+.news-words p{font-size:17px;line-height:1.7;color:var(--muted);margin-top:16px;max-width:52ch}
+.news-scene{min-width:0;border-radius:26px;background:var(--surface2);padding:clamp(16px,2.4vw,30px);min-height:350px;display:flex;flex-direction:column;justify-content:center;gap:20px;overflow:hidden}
+/* A small Dust */
+.news-window{border-radius:calc(var(--round) + 4px);background:linear-gradient(90deg,var(--one),var(--two));box-shadow:0 18px 46px #1d29552b;overflow:hidden;color:#262b3a;font-size:11px;user-select:none}
+.news-window *{transition:border-radius .32s var(--out),background-color .32s ease}
+.news-strip{display:flex;align-items:center;gap:5px;padding:7px 10px 5px}
+.news-strip>i{width:9px;height:2px;background:#262b3a70;margin-inline-start:7px}.news-strip>i:first-of-type{margin-inline-start:auto}
+.news-tab{display:flex;align-items:center;gap:6px;padding:6px 11px;border-radius:9px;white-space:nowrap;position:relative}
+.news-tab svg{color:var(--dot)}
+.news-tab.on{background:#fffc}
+.news-window[data-tabs=joined] .news-strip{padding-bottom:0}.news-window[data-tabs=joined] .news-tab{border-radius:9px 9px 0 0;padding-bottom:9px}.news-window[data-tabs=joined] .news-bar{background:#fffc}
+.news-window[data-tabs=line] .news-tab.on{background:transparent}.news-window[data-tabs=line] .news-tab.on:after{content:"";position:absolute;inset-inline:9px;bottom:0;height:2px;border-radius:2px;background:var(--dot)}
+.news-bar{display:flex;align-items:center;gap:9px;padding:5px 10px 7px}
+.news-address{flex:1;display:flex;align-items:center;gap:7px;padding:7px 12px;border-radius:99px;background:#ffffffb0;color:#565d70;white-space:nowrap;overflow:hidden}
+.news-window[data-tabs=joined] .news-address{background:#eceff7}
+.news-bar>b{width:21px;height:21px;border-radius:50%;background:var(--dot)}
+.news-page{position:relative;isolation:isolate;height:clamp(175px,19vw,232px);margin:0 7px 7px;border-radius:var(--round);overflow:hidden;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:15px;color:var(--sheet-ink);background:#fff}
+.news-window[data-frame=full] .news-page{margin:0;border-radius:0}
+.news-backdrop{position:absolute;inset:0;z-index:-1;background:var(--sheet);animation:news-appear .6s var(--out)}
+.news-page strong{font-size:23px;letter-spacing:-.03em}
+.news-search{width:58%;padding:10px 13px;border-radius:99px;background:#fffffff0;color:#565d70;display:flex;box-shadow:0 5px 18px #15204324}
+.news-choices{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}.news-choices>span{display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
+.news-choices button{display:flex;align-items:center;gap:8px;min-height:38px;padding:7px 14px;border-radius:99px;font-size:13px;background:var(--surface);border:1px solid var(--line);transition:background-color .16s,color .16s,border-color .16s,transform .14s var(--out)}
+.news-choices button:active{transform:scale(.97)}
+.news-choices button[aria-pressed=true]{background:var(--accent-soft);border-color:var(--accent);color:var(--accent);font-weight:700}
+.news-choices button i{width:17px;height:17px;border-radius:50%}
+/* The address */
+.news-typed{display:flex;align-items:center;gap:10px;background:var(--surface);border:1px solid var(--line);border-radius:99px;padding:10px 12px;font-size:clamp(14px,1.5vw,18px);box-shadow:0 10px 30px #1d295514;min-height:56px;white-space:nowrap;overflow:hidden}
+.news-chip{display:flex;align-items:center;gap:7px;font-size:13px;font-weight:700;padding:6px 12px;border-radius:99px;background:var(--accent-soft);color:var(--accent)}.news-chip b{width:9px;height:9px;border-radius:50%;background:currentColor}
+.news-typed>i{width:2px;height:22px;margin-inline-start:-9px;background:var(--accent);animation:news-blink 1.1s steps(2,jump-none) infinite}
+.news-result{display:grid;grid-template-columns:.3fr 1fr;gap:16px;padding:18px;border-radius:18px;background:var(--surface);border:1px solid var(--line);opacity:.25;transform:translateY(12px) scale(.98);transition:opacity .2s ease,transform .2s var(--out)}
+.news-result.shown{opacity:1;transform:none;transition-duration:.42s}
+.news-side,.news-lines{display:flex;flex-direction:column;gap:9px}
+.news-side i{height:20px;border-radius:8px;background:var(--surface2)}.news-side i.on{background:var(--accent-soft)}
+.news-lines i{height:28px;border-radius:9px;background:var(--surface2);display:flex;justify-content:flex-end;align-items:center;padding:0 9px}.news-lines b{width:23px;height:12px;border-radius:9px;background:var(--accent);opacity:.75}.news-lines i:nth-child(even) b{opacity:.25}
+/* Profiles */
+.news-people{flex-direction:row;align-items:center;justify-content:center;gap:clamp(12px,3vw,38px);position:relative}
+.news-person{display:flex;flex-direction:column;align-items:center;gap:9px}
+.news-person>span{position:relative;display:grid;place-items:center;width:clamp(62px,7.5vw,88px);aspect-ratio:1;border-radius:50%;background:var(--c);background-clip:content-box;padding:8px;color:#fff;font-size:28px;font-weight:700}
+.news-person svg{position:absolute;inset:0;transform:rotate(-90deg)}.news-person circle{fill:none;stroke:var(--c);stroke-width:3.4;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:0}
+.news-person b{font-size:15px}.news-person small{display:flex;align-items:center;gap:4px;font-size:12px;color:#2c7d57;font-weight:700;visibility:hidden}.news-person.picked small{visibility:visible}
+:root[data-theme=dark] .news-person small{color:#7fd4a9}
+.news-person:not(.picked) circle{opacity:.2}
+.news-pointer{position:absolute;left:50%;top:50%;fill:var(--ink);color:var(--surface);translate:22px 8px}
+.go .picked>span{animation:news-lift .5s 1s var(--out) backwards}
+.go .picked circle{animation:news-ring 1s 1s var(--through) backwards}
+.go .picked small{animation:news-rise .32s 1.9s var(--out) backwards}
+.go .news-pointer{animation:news-reach 1s var(--through) backwards}
+/* The way of an update */
+.news-steps ol{list-style:none;margin:0;padding:0;display:grid;gap:26px}
+.news-steps li{display:flex;align-items:center;gap:17px;font-size:17px;font-weight:700;position:relative}
+.news-steps li span{display:grid;place-items:center;width:58px;height:58px;flex-shrink:0;border-radius:19px;background:var(--surface);color:var(--accent);box-shadow:0 7px 22px #1d295517}
+.news-steps li:not(:last-child):after{content:"";position:absolute;inset-inline-start:28px;top:61px;height:20px;width:2px;border-radius:2px;background:var(--accent);opacity:.45;transform-origin:top}
+.news-steps li:last-child span{background:var(--accent);color:var(--background)}
+.go li{animation:news-rise .52s calc(var(--i)*340ms) var(--out) backwards}
+.go li:not(:last-child):after{animation:news-grow .34s calc(var(--i)*340ms + 260ms) var(--out) backwards}
+.news-more{padding:clamp(28px,4vw,54px);border-radius:26px;background:var(--surface2);margin:30px 0}
+.news-more ul{list-style:none;padding:0;margin:24px 0 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:20px 34px}
+.news-more li{display:flex;gap:11px;line-height:1.6;color:var(--muted)}.news-more li svg{color:var(--accent);margin-top:4px}
+.news-older{padding:26px 0}.news-older p{color:var(--muted);margin-top:14px}.news-older bdi{font-weight:700;color:var(--ink);margin-inline-end:8px}
+.news-end{display:flex;flex-direction:column;align-items:center;text-align:center;gap:14px;padding:clamp(46px,6vw,82px) 0 12px}.news-end>svg{color:var(--accent)}.news-end p{color:var(--muted);max-width:52ch;margin-bottom:8px}
+/* The download page */
+.download-main{display:flex;flex-direction:column;align-items:flex-start;gap:14px;padding:22px 0 8px}
+.download-main .product-download-button{min-height:58px;padding-inline:30px;font-size:17px;display:inline-flex;align-items:center;gap:12px}
+.download-main small{color:var(--muted);font-size:13px}
+.download-steps{list-style:none;padding:20px;margin:16px 0;border-radius:18px;background:var(--surface2);display:grid;gap:14px}
+.download-steps li{display:flex;gap:12px;align-items:flex-start;font-size:15px;line-height:1.6}.download-steps b{display:grid;place-items:center;flex-shrink:0;width:27px;height:27px;border-radius:50%;background:var(--accent);color:var(--background);font-size:13px}
+@media(max-width:860px){.news{padding-inline:18px}.news-part{grid-template-columns:minmax(0,1fr)}.news-part.swap .news-words{order:0}.news-scene{min-height:290px}.news-page{height:200px}}
+@keyframes news-appear{from{opacity:0;transform:scale(1.05)}}
+@keyframes news-blink{from{opacity:1}to{opacity:0}}
+@keyframes news-lift{from{transform:scale(.93)}}
+@keyframes news-ring{from{stroke-dashoffset:1}}
+@keyframes news-rise{from{opacity:0;transform:translateY(16px)}}
+@keyframes news-grow{from{transform:scaleY(0)}}
+@keyframes news-reach{from{opacity:0;transform:translate(130px,110px)}}
+@keyframes news-fade{from{opacity:0}}
+@media(prefers-reduced-motion:reduce){
+ .news-backdrop,.go li,.go .picked small,.go .picked circle{animation-name:news-fade}
+ .go .picked>span,.go .news-pointer,.go li:after,.news-typed>i{animation:none!important}
+ .news-result{transform:none}.news-window *{transition:none}
+}

@@ -1,0 +1,53 @@
+// The pictures that a link to the website shows in chats and social networks (public/share), and the icons.
+// Run it after changing a title in src/lib/seo.ts:  node --import tsx scripts/share-pictures.mjs
+import {spawn} from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import {pathToFileURL} from "node:url";
+import sharp from "sharp";
+import {sharePictures} from "../src/lib/seo.ts";
+const pub=path.resolve(import.meta.dirname,"../public"),out=path.join(pub,"share"),file=p=>pathToFileURL(path.join(pub,p)).href;
+const edge=["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe","C:/Program Files/Microsoft/Edge/Application/msedge.exe"].find(p=>fs.existsSync(p));
+if(!edge)throw Error("Microsoft Edge is needed to draw the pictures.");
+const colors={dust:["#dfe5fa","#f1dff2"],"dust-dark":["#2a3046","#3a2c40"],aurora:["#c4e9e1","#d5ddf5"],dunes:["#f3ddd0","#f4e7cd"],ocean:["#c9def4","#c6e8ec"],rose:["#f5d5df","#f3dfcf"],forest:["#cfe0d7","#e2e8cf"],settings:["#dfe5fa","#f1dff2"]};
+const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"})[c]);
+const page=({title,shot,lang})=>{const [one,two]=colors[shot],rtl=lang==="ar",dark=shot==="dust-dark";return `<!doctype html><html lang="${lang}" dir="${rtl?"rtl":"ltr"}"><meta charset="utf-8"><style>
+@font-face{font-family:M;src:url(${file("fonts/manrope-bold.ttf")})}@font-face{font-family:A;src:url(${file("fonts/arabic-bold.ttf")})}
+*{box-sizing:border-box;margin:0}body{width:1200px;height:630px;overflow:hidden;position:relative;background:linear-gradient(105deg,${one},${two});font-family:${rtl?"A,M":"M,A"};color:${dark?"#fff":"#171a21"}}
+.words{position:absolute;inset-inline-start:64px;top:0;bottom:0;width:520px;display:flex;flex-direction:column;justify-content:center;gap:34px}
+.brand{display:flex;align-items:center;gap:16px;font:700 32px M}.brand img{width:56px}
+h1{font-size:${title.length>52?46:title.length>34?54:64}px;line-height:${rtl?1.45:1.14};letter-spacing:${rtl?0:"-.035em"};text-wrap:balance}
+.shot{position:absolute;inset-inline-start:624px;top:92px;width:900px;border-radius:18px;box-shadow:0 0 0 1px #10172614,0 36px 90px -20px #10172666}</style>
+<div class="words"><div class="brand" dir="ltr" style="align-self:flex-start"><img src="${file("icon.svg")}">Dust</div><h1>${esc(title)}</h1></div><img class="shot" src="${file("shots/"+shot+".webp")}"></html>`};
+
+const dir=fs.mkdtempSync(path.join(os.tmpdir(),"dust-share-")),port=13900+Math.floor(Math.random()*400);
+const child=spawn(edge,["--headless=new","--user-data-dir="+dir,"--remote-debugging-port="+port,"--no-first-run","--allow-file-access-from-files","about:blank"],{stdio:"ignore"});
+const wait=ms=>new Promise(r=>setTimeout(r,ms));
+try{
+ let target;for(let i=0;i<60&&!target;i++){await wait(200);try{target=(await(await fetch(`http://127.0.0.1:${port}/json`)).json()).find(x=>x.type==="page")}catch{}}
+ const socket=new WebSocket(target.webSocketDebuggerUrl);await new Promise(r=>socket.onopen=r);
+ let id=0;const waiting=new Map;socket.onmessage=m=>{const d=JSON.parse(m.data);waiting.get(d.id)?.(d.result)};
+ const ask=(method,params={})=>new Promise(r=>{waiting.set(++id,r);socket.send(JSON.stringify({id,method,params}))});
+ await ask("Emulation.setDeviceMetricsOverride",{width:1200,height:630,deviceScaleFactor:1,mobile:false});
+ fs.mkdirSync(out,{recursive:true});const html=path.join(dir,"page.html");let bytes=0;
+ for(const picture of sharePictures()){
+  fs.writeFileSync(html,page(picture));
+  await ask("Page.navigate",{url:pathToFileURL(html).href});
+  await wait(60);await ask("Runtime.evaluate",{awaitPromise:true,expression:"new Promise(r=>document.readyState==='complete'?r():addEventListener('load',r)).then(()=>document.fonts.ready).then(()=>Promise.all([...document.images].map(i=>i.decode())))"});
+  const {data}=await ask("Page.captureScreenshot",{format:"png"});
+  const jpg=await sharp(Buffer.from(data,"base64")).jpeg({quality:84,mozjpeg:true}).toBuffer();bytes+=jpg.length;
+  fs.writeFileSync(path.join(out,picture.name+".jpg"),jpg);
+ }
+ console.log("pictures:",sharePictures().length,"average KB:",Math.round(bytes/sharePictures().length/1024));
+ await ask("Browser.close");
+}finally{await wait(500);child.kill();try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200})}catch{}}
+
+const svg=fs.readFileSync(path.join(pub,"icon.svg"),"utf8"),icon=(size,text=svg)=>sharp(Buffer.from(text),{density:72*size/96*2}).resize(size,size).png({compressionLevel:9}).toBuffer();
+for(const size of [192,512])fs.writeFileSync(path.join(pub,`icon-${size}.png`),await icon(size));
+// iPhones round the corners themselves.
+fs.writeFileSync(path.join(pub,"apple-touch-icon.png"),await icon(180,svg.replace(/ rx="\d+"/,"")));
+const small=await Promise.all([16,32,48].map(s=>icon(s))),head=Buffer.alloc(6+16*small.length);head.writeUInt16LE(1,2);head.writeUInt16LE(small.length,4);
+let at=head.length;small.forEach((png,i)=>{const o=6+16*i,s=[16,32,48][i];head[o]=s;head[o+1]=s;head.writeUInt16LE(1,o+4);head.writeUInt16LE(32,o+6);head.writeUInt32LE(png.length,o+8);head.writeUInt32LE(at,o+12);at+=png.length});
+fs.writeFileSync(path.join(pub,"favicon.ico"),Buffer.concat([head,...small]));
+console.log("icons done");

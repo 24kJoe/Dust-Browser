@@ -1,0 +1,12 @@
+{
+ "version": "0.11.3",
+ "notes": "- Sleeping tabs give their memory back, also when you can go back in them, and return where you were\n- Menus appear complete at once\n- Much lighter on laptops: Dust measures how smoothly the computer draws, and moves more, less or not at all\n- Cardboard: a mode for the oldest computers, in Settings under Tabs and memory\n- The moving background needs less than half of what it did\n- Dust no longer stands still for five seconds on some starts\n- Tracking prevention now works with Dust's own lists, also where advertisements may show\n- Right-clicking a misspelled word always offers the right one",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 6693041,
+   "sha256": "bfa7520fc03bba08f3eda629deb863120516e75dfeb2baec134793d4600ae6f4"
+  }
+ ]
+}

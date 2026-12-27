@@ -1,0 +1,45 @@
+[
+ {
+  "version": "0.12.0",
+  "channel": "stable",
+  "publishedAt": "2026-12-27T21:40:16.334Z",
+  "notes": "- Bring bookmarks, history and open tabs in from Chrome, Brave, Firefox and other browsers, every profile at once\n- Open tabs come as saved groups and load only when you open them\n- Leave out websites, import again without doubles, and take an import out again\n- Bookmarks keep their folders",
+  "files": [
+   {
+    "name": "DustSetup-x64.exe",
+    "platform": "windows",
+    "arch": "x64",
+    "size": 6847308,
+    "sha256": "0fc33f7f5796c6a08cabcf3127c6c85a7ddb3f008cc8fe4533a9c03cea38ca84"
+   }
+  ]
+ },
+ {
+  "version": "0.11.3",
+  "channel": "stable",
+  "publishedAt": "2026-12-27T19:17:14.852Z",
+  "notes": "- Sleeping tabs give their memory back, also when you can go back in them, and return where you were\n- Menus appear complete at once\n- Much lighter on laptops: Dust measures how smoothly the computer draws, and moves more, less or not at all\n- Cardboard: a mode for the oldest computers, in Settings under Tabs and memory\n- The moving background needs less than half of what it did\n- Dust no longer stands still for five seconds on some starts\n- Tracking prevention now works with Dust's own lists, also where advertisements may show\n- Right-clicking a misspelled word always offers the right one",
+  "files": []
+ },
+ {
+  "version": "0.11.2",
+  "channel": "stable",
+  "publishedAt": "2026-12-27T14:22:32.456Z",
+  "notes": "- Opening Dust again after closing it takes less than half the time, because the next window is already made\n- Menus, themes, Customize and new profiles open much faster\n- Tabs can stand at the side, one below the other\n- The list of tabs groups tabs of the same site and closes duplicates\n- The background of the homepage can move, if you like\n- Menus close when you click anywhere else\n- YouTube uses the video format that your graphics card plays by itself\n- A silent call no longer stops when its tab is in the background\n- A profile in a window of its own shows only itself, and can be pulled back onto another window\n- Dust asks less of weak computers and of the battery\n- New versions are noticed within five hours\n- The line about a new version no longer goes missing when Dust has just opened",
+  "files": []
+ },
+ {
+  "version": "0.11.1",
+  "channel": "stable",
+  "publishedAt": "2026-12-26T14:13:17.466Z",
+  "notes": "- A new look: a soft frame, a floating page, new letters and calmer pages\n- Twelve themes, and your choice of window and tab shapes\n- Every page of Dust has an address, such as dust://settings/privacy\n- Settings, screen time and passwords use the whole width\n- Profiles get ready before you click, and can have their own shortcut on the desktop\n- Updates now come from Dust's website, and What's new opens once after them\n- Lists to choose from have the same look as the buttons\n- The first press plays the video on many players that used to take several for ads\n- Fewer sites notice that ads are blocked, and ads stay blocked after a refused window\n- A profile goes back into the main window when you drop its circle there\n- Problem reports without anything about what you were doing, which you can turn off",
+  "files": []
+ },
+ {
+  "version": "0.11.0",
+  "channel": "stable",
+  "publishedAt": "2026-12-26T10:28:52.511Z",
+  "notes": "- A new look: a soft frame, a floating page, new letters and calmer pages\n- Twelve themes, and your choice of window and tab shapes\n- Every page of Dust has an address, such as dust://settings/privacy\n- Settings, screen time and passwords use the whole width\n- Profiles get ready before you click, and can have their own shortcut on the desktop\n- Updates now come from Dust's website, and What's new opens once after them",
+  "files": []
+ }
+]

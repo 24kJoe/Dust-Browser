@@ -1,0 +1,12 @@
+{
+ "version": "0.11.2",
+ "notes": "- Opening Dust again after closing it takes less than half the time, because the next window is already made\n- Menus, themes, Customize and new profiles open much faster\n- Tabs can stand at the side, one below the other\n- The list of tabs groups tabs of the same site and closes duplicates\n- The background of the homepage can move, if you like\n- Menus close when you click anywhere else\n- YouTube uses the video format that your graphics card plays by itself\n- A silent call no longer stops when its tab is in the background\n- A profile in a window of its own shows only itself, and can be pulled back onto another window\n- Dust asks less of weak computers and of the battery\n- New versions are noticed within five hours\n- The line about a new version no longer goes missing when Dust has just opened",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 6649882,
+   "sha256": "8bef434fb1f3c37150839b7a710d4171305527ada808d26ea03d8c5678e3cac8"
+  }
+ ]
+}

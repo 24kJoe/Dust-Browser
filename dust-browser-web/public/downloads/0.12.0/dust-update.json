@@ -1,0 +1,12 @@
+{
+ "version": "0.12.0",
+ "notes": "- Bring bookmarks, history and open tabs in from Chrome, Brave, Firefox and other browsers, every profile at once\n- Open tabs come as saved groups and load only when you open them\n- Leave out websites, import again without doubles, and take an import out again\n- Bookmarks keep their folders",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 6847308,
+   "sha256": "0fc33f7f5796c6a08cabcf3127c6c85a7ddb3f008cc8fe4533a9c03cea38ca84"
+  }
+ ]
+}

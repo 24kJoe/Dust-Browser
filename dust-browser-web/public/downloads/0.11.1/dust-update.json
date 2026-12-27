@@ -1,0 +1,12 @@
+{
+ "version": "0.11.1",
+ "notes": "- A new look: a soft frame, a floating page, new letters and calmer pages\n- Twelve themes, and your choice of window and tab shapes\n- Every page of Dust has an address, such as dust://settings/privacy\n- Settings, screen time and passwords use the whole width\n- Profiles get ready before you click, and can have their own shortcut on the desktop\n- Updates now come from Dust's website, and What's new opens once after them\n- Lists to choose from have the same look as the buttons\n- The first press plays the video on many players that used to take several for ads\n- Fewer sites notice that ads are blocked, and ads stay blocked after a refused window\n- A profile goes back into the main window when you drop its circle there\n- Problem reports without anything about what you were doing, which you can turn off",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 6375382,
+   "sha256": "9e4d26a8b94ef36708151aebda81b4516e8a8a47c2fcedf8fdf9332ce71a5194"
+  }
+ ]
+}

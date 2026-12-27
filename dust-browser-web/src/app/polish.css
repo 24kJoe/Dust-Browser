@@ -1,0 +1,33 @@
+/* The first page arrives with the first paint, not after the scripts. The big picture only moves, so it is visible at once. */
+@media(prefers-reduced-motion:no-preference) {
+ html:not([data-been]) [data-arrive] { animation:arrive .5s var(--motion-ease) backwards; }
+ html:not([data-been]) :is(.hero p,[data-arrive]+[data-arrive]) { animation-delay:50ms; }
+ html:not([data-been]) .hero-actions[data-arrive] { animation-delay:100ms; }
+ html:not([data-been]) .hero small[data-arrive] { animation-delay:150ms; }
+ html:not([data-been]) .hero-window[data-arrive] { animation:arrive-solid .6s var(--motion-ease) backwards; }
+}
+@keyframes arrive { from { opacity:0; transform:translateY(12px); } }
+@keyframes arrive-solid { from { transform:translateY(18px); } }
+@keyframes header-float { from { transform:translateY(-10px); } }
+@media(min-width:1000px) {
+ html[data-scrolled=true] .header { width:calc(100% - 2 * var(--gutter)); margin-inline:auto; top:12px; border:1px solid var(--line); border-radius:24px; box-shadow:0 12px 36px #00000012; animation:header-float .24s var(--motion-ease); }
+ html[data-scrolled=true] .header .nav-shell { padding-inline:24px; gap:24px; }
+ html[data-scrolled=true] .header .nav-links { gap:20px; }
+}
+.page-heading { padding:clamp(36px,5vw,76px); margin-block:20px 40px; border-radius:32px; background:var(--surface2); }
+.page-heading h1 { max-width:20ch; letter-spacing:-.045em; line-height:1.15; }
+.page-heading p { max-width:65ch; line-height:1.75; }
+.help-hero,.topic-hero { border-radius:32px; margin-inline:0; overflow:clip; }
+.help-topic,.topic-link { border:1px solid var(--line); border-radius:24px; padding:28px; background:var(--surface2); min-width:0; height:100%; }
+.help-topic:hover,.topic-link:hover { border-radius:24px; background:var(--surface); }
+.help-topics,.help-topic-grid,.topic-links { gap:18px; align-items:stretch; }
+.help-topic h3,.topic-link h3 { overflow-wrap:anywhere; line-height:1.45; }
+.help-topic p,.topic-link p { line-height:1.7; max-width:60ch; }
+.page-panel,.help-resources { border-radius:24px; overflow-wrap:anywhere; }
+.skeleton-block { display:block; width:100%; height:18px; border-radius:10px; background:var(--line); animation:skeleton-pulse 1.5s ease-in-out infinite alternate; }
+.skeleton-layout { display:grid; gap:18px; width:100%; padding:24px; }
+.skeleton-layout .skeleton-block:first-child { width:45%; height:28px; }
+.skeleton-layout .skeleton-block:last-child { height:110px; }
+@keyframes skeleton-pulse { to { opacity:.4; } }
+@media(max-width:640px) { .page-heading { padding:28px 22px; border-radius:24px; } .help-hero,.topic-hero { border-radius:24px; } }
+@media(prefers-reduced-motion:reduce) { html[data-scrolled=true] .header,.skeleton-block { animation:none; } }

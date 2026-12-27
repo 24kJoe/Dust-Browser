@@ -1,0 +1,23 @@
+"use client";
+import {useSyncExternalStore} from "react";
+import {ShieldCheck,CheckCircle2,Info} from "lucide-react";
+import {useSite} from "./site";
+let memoryOptOut=false;
+function subscribe(notify:()=>void){window.addEventListener("storage",notify);window.addEventListener("dust-metrics-preference",notify);return()=>{window.removeEventListener("storage",notify);window.removeEventListener("dust-metrics-preference",notify)}}
+function readPreference(){try{return memoryOptOut||localStorage.getItem("dust-metrics-optout")==="1"}catch{return memoryOptOut}}
+export function downloadMeasurementAllowed(){
+ if(typeof window==="undefined")return true;
+ return !readPreference()&&navigator.doNotTrack!=="1"&&(navigator as Navigator&{globalPrivacyControl?:boolean}).globalPrivacyControl!==true;
+}
+function privacySignalEnabled(){return typeof window!=="undefined"&&(navigator.doNotTrack==="1"||(navigator as Navigator&{globalPrivacyControl?:boolean}).globalPrivacyControl===true)}
+export function PrivacyMetrics(){
+ const {t}=useSite();const disabled=useSyncExternalStore(subscribe,readPreference,()=>false);
+ const gpc=useSyncExternalStore(subscribe,privacySignalEnabled,()=>false);
+ const enabled=!disabled&&!gpc;
+ function toggle(){const next=!disabled;memoryOptOut=next;try{localStorage.setItem("dust-metrics-optout",next?"1":"0")}catch{}window.dispatchEvent(new Event("dust-metrics-preference"))}
+ return <section className="privacy-metric-panel"><div className="privacy-metric-head"><div className="privacy-metric-icon"><ShieldCheck size={27}/></div><div><h2>{t("Anonymous download measurement","قياس التحميلات بشكل مجهول","Medición anónima de descargas")}</h2><p>{t("Choose whether the website increments an aggregate download request count when you follow an installer link.","اختر إذا كنت تسمح للموقع بزيادة عداد طلبات التحميل المجمّع عند فتح رابط المثبت.","Elige si el sitio incrementa un contador agregado al abrir un enlace de instalación.")}</p></div></div>
+ <div className="privacy-metric-toggle"><div><strong>{t("Anonymous download requests","طلبات التحميل المجهولة","Solicitudes de descarga anónimas")}</strong><p>{enabled?t("Enabled on this browser","مفعّل في هذا المتصفح","Activado en este navegador"):t("Disabled on this browser","متوقف في هذا المتصفح","Desactivado en este navegador")}</p></div><button type="button" role="switch" aria-label={t("Anonymous download measurement","قياس التحميلات المجهولة","Medición anónima de descargas")} aria-checked={enabled} disabled={gpc} onClick={toggle} className="privacy-switch"><span/></button></div>
+ {gpc&&<p className="privacy-signal"><Info size={18}/>{t("Your browser's privacy signal is respected. Measurement remains off.","يحترم الموقع إشارة الخصوصية في متصفحك. القياس متوقف.","Se respeta la señal de privacidad de tu navegador. La medición está desactivada.")}</p>}
+ <div className="privacy-metric-points">{[t("No analytics cookies, unique user IDs, IP addresses or device fingerprints in the analytics table.","لا كوكيز تحليلية ولا معرّفات مستخدمين ولا عناوين IP ولا بصمات أجهزة في جدول الإحصائيات.","Sin cookies analíticas, identificadores de usuario, IP ni huellas digitales en la tabla de métricas."),t("Only daily totals by event, platform and release channel, retained up to 90 days on active service traffic.","إجماليات يومية فقط حسب نوع الحدث والنظام والقناة، تُحذف بعد ٩٠ يومًا مع نشاط الخدمة.","Solo totales diarios por evento, plataforma y canal, con retención de 90 días durante el uso del servicio."),t("The desktop app must explicitly opt in to send completion reports; no browsing URLs or history are accepted.","يجب أن يختار المستخدم صراحةً إرسال تقارير الإكمال من التطبيق؛ لا تُقبل الروابط أو سجل التصفح.","La aplicación debe optar explícitamente por enviar informes de finalización; no se aceptan URLs ni historial."),t("Download providers and hosting may have separate connection logs. Support contact data and administrator sign-in are separate from metrics.","قد تسجل خدمات الاستضافة والتحميل سجلات اتصال منفصلة. بيانات الدعم وتسجيل دخول الإدارة منفصلة عن الإحصائيات.","El alojamiento y los proveedores de descarga pueden tener registros de conexión separados. Los datos de soporte y acceso administrativo son independientes.")].map(p=><div key={p}><CheckCircle2 size={19}/><span>{p}</span></div>)}</div>
+ <p className="admin-muted">{t("These metrics count events, not individuals. This preference is kept locally, not sent as a tracking ID.","هذه الإحصائيات تعدّ الأحداث وليس الأشخاص. يُحفظ هذا التفضيل محليًا ولا يُرسل كمعرّف تتبع.","Las métricas cuentan eventos, no personas. Esta preferencia se guarda localmente, no se envía como identificador.")}</p></section>;
+}

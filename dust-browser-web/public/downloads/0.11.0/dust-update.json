@@ -1,0 +1,12 @@
+{
+ "version": "0.11.0",
+ "notes": "- A new look: a soft frame, a floating page, new letters and calmer pages\n- Twelve themes, and your choice of window and tab shapes\n- Every page of Dust has an address, such as dust://settings/privacy\n- Settings, screen time and passwords use the whole width\n- Profiles get ready before you click, and can have their own shortcut on the desktop\n- Updates now come from Dust's website, and What's new opens once after them",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 6193836,
+   "sha256": "7f068df29452e29dda7606a40a37157cd24bbb4e40b3181a59a83d1ed4596a44"
+  }
+ ]
+}

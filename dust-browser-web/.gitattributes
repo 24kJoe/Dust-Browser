@@ -1,0 +1,2 @@
+# The signature covers every byte, so git must not change line ends here.
+public/downloads/** -text

@@ -1,0 +1,15 @@
+import {z} from "zod";
+import semver from "semver";
+import {validArticleSlug} from "./article-url";
+export const localized=z.tuple([z.string().trim().min(1).max(240),z.string().trim().min(1).max(240),z.string().trim().min(1).max(240)]);
+const longLocalized=z.tuple([z.string().trim().min(1).max(24000),z.string().trim().min(1).max(24000),z.string().trim().min(1).max(24000)]);
+export const statusSchema=z.enum(["draft","published","archived"]);
+export const postSchema=z.object({slug:z.string().refine(validArticleSlug,"Use a valid, non-reserved article slug"),category:z.enum(["guides","privacy","product"]),image:z.enum(["silk","dunes","aurora"]),title:localized,description:longLocalized,paragraphs:z.array(z.object({title:localized,body:longLocalized})).min(1).max(24),status:statusSchema}).strict();
+export const releaseSchema=z.object({version:z.string().max(60).refine(v=>semver.valid(v)===v,"Use a semantic version"),channel:z.enum(["stable","beta","nightly"]),title:localized,notes:longLocalized,status:statusSchema}).strict().refine(r=>r.channel!=="stable"||!semver.prerelease(r.version),"Stable releases cannot be prereleases");
+export type PostInput=z.infer<typeof postSchema>;
+export type ReleaseInput=z.infer<typeof releaseSchema>;
+export type ContentRecord<T> = T & {id:string;revision:number;publishedAt:string|null;updatedAt:string};
+export type CmsPost=ContentRecord<PostInput>;
+export type CmsRelease=ContentRecord<ReleaseInput>;
+export const ticketSchema=z.object({kind:z.enum(["bug","feature","accessibility"]),title:z.string().trim().min(3).max(150),description:z.string().trim().min(10).max(10000),email:z.union([z.email().max(254),z.literal("")]).optional(),os:z.string().trim().max(80).optional(),version:z.string().trim().max(60).optional(),consent:z.literal(true)}).strict();
+export type Ticket={id:string;kind:string;title:string;description:string;email:string|null;os:string|null;version:string|null;status:"open"|"reviewing"|"resolved";createdAt:string;updatedAt:string};

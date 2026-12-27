@@ -1,0 +1,213 @@
+/* Responsive product layout: the canvas fills the window; only long-form reading has a line-length cap. */
+:root{--gutter:clamp(22px,4.2vw,88px);--section-space:clamp(48px,5.5vw,108px);--body-size:clamp(16px,1vw,18px)}
+html{scroll-padding-top:100px}
+body{font-size:var(--body-size)}
+.header{height:76px}
+.nav-shell{width:100%;max-width:none;padding-inline:var(--gutter);gap:clamp(18px,3vw,50px)}
+.nav-links{margin:0;gap:clamp(20px,2.4vw,46px);flex:1;justify-content:flex-start}
+.nav-actions{margin-inline-start:auto;gap:10px;flex:none}
+.nav-links a,.nav-group-trigger{font-size:15px;white-space:nowrap}
+.nav-links>a{padding:10px 0}
+.nav-group-popover{width:max-content;min-width:260px;max-width:min(360px,calc(100vw - 36px));top:calc(100% + 14px)}
+.nav-group-popover a{white-space:normal}
+.nav-download{min-height:46px}
+.ui-select.compact .ui-select-trigger{font-size:14px;gap:7px}
+.modern-home,.page,.journal-page,.help-shell,.footer-inner,.footer-bottom{width:100%;max-width:none;margin-inline:0;padding-inline:var(--gutter)}
+.page,.journal-page{padding-block-start:clamp(42px,5vw,94px)}
+.page-heading{max-width:none;padding-bottom:clamp(28px,4vw,58px)}
+.page-heading h1,.journal-heading h1,.help-report h1,.help-results h1{font-size:clamp(36px,4.6vw,76px);line-height:1.12;text-wrap:balance}
+.page-heading p,.journal-heading p{font-size:var(--body-size);line-height:1.75;max-width:68ch}
+.page-heading.center p{margin-inline:auto}
+.modern-hero{padding-top:clamp(42px,5.8vw,110px)}
+.modern-hero-copy{max-width:none;padding-inline:0;margin-bottom:clamp(32px,5vw,74px)}
+.modern-hero h1{font-size:clamp(58px,7.7vw,124px);line-height:1.05;max-width:14ch;text-wrap:balance}
+.modern-hero p{max-width:58ch;font-size:clamp(17px,1.35vw,22px)}
+.modern-hero-meta{font-size:13px}
+.modern-preview{max-width:none;padding:clamp(15px,2.5vw,42px) clamp(15px,2.5vw,42px) 10px;border-radius:clamp(18px,2.3vw,38px)}
+.modern-preview .native-view{height:clamp(350px,35vw,630px)}
+.native-demo-bottom{gap:15px;flex-wrap:wrap}
+.native-demo-nav{flex-wrap:wrap;gap:7px}
+.native-demo-nav button{white-space:normal;font-size:13px}
+.modern-feature,.modern-feature.feature-focus{max-width:none;grid-template-columns:minmax(0,.82fr) minmax(0,1.18fr);gap:clamp(42px,6vw,120px);padding-top:var(--section-space)}
+.modern-feature.feature-focus{grid-template-columns:minmax(0,1.18fr) minmax(0,.82fr)}
+.modern-feature h2{font-size:clamp(33px,4.2vw,66px);max-width:16ch;text-wrap:balance}
+.modern-feature p{font-size:var(--body-size);max-width:52ch;line-height:1.75}
+.feature-art{height:clamp(340px,30vw,580px);border-radius:clamp(19px,2.1vw,34px)}
+.modern-more,.modern-resources,.modern-end{max-width:none;margin-top:var(--section-space)}
+.modern-more-grid{gap:clamp(16px,2vw,32px)}
+.modern-more-item{background:transparent;border:0;border-block-start:1px solid var(--line);border-radius:0;padding:28px 12px 20px;gap:12px}
+.modern-more-item:hover{background:var(--surface2);border-radius:14px}
+.modern-end{border-radius:0;margin-inline:calc(-1 * var(--gutter));padding:clamp(44px,6vw,100px) var(--gutter)}
+.footer{margin-top:var(--section-space)}.modern-home+.footer{margin-top:0}
+.footer-inner{grid-template-columns:minmax(180px,1.2fr) repeat(3,minmax(0,1fr));gap:clamp(20px,4vw,90px);padding-block:50px}
+.footer-bottom{padding-block:22px;margin:0;gap:18px;flex-wrap:wrap}
+.footer-group{gap:13px;min-width:0}
+.footer-group strong{font-size:15px}.footer-group a{font-size:14px;line-height:1.55}
+.footer-brand p{max-width:28ch}
+.help-shell{padding-block-start:24px}
+.help-hero{min-height:0;padding:0 var(--gutter);background:var(--surface2)}
+.help-hero-content{margin-inline:auto;max-width:860px;padding:clamp(56px,5vw,90px) 0}
+.help-hero-content h1{font-size:clamp(38px,5vw,74px);text-wrap:balance}
+.help-section{margin:clamp(32px,4vw,64px) 0}
+.help-topic-grid{grid-template-columns:repeat(4,minmax(0,1fr));gap:22px}
+.help-topic{min-height:0;background:transparent;border:0;border-block-start:1px solid var(--line);border-radius:0;padding:24px 12px 20px;box-shadow:none}
+.help-topic:hover{border-radius:12px;box-shadow:none}
+.help-topic p{font-size:15px;line-height:1.65}
+.help-topic h3{font-size:19px}
+.help-layout{grid-template-columns:minmax(215px,22%) minmax(0,1fr);gap:clamp(32px,4vw,80px)}
+.help-reading-layout{grid-template-columns:minmax(215px,20%) minmax(0,1fr) minmax(135px,15%);gap:clamp(26px,3.1vw,70px)}
+.help-reading{width:100%;max-width:82ch;min-width:0;margin-inline:auto}
+.help-reading h1,.help-category-main h1{font-size:clamp(30px,3.3vw,56px);line-height:1.2;text-wrap:balance}
+.help-side-nav,.help-toc{max-height:calc(100dvh - 110px);overflow:auto;overscroll-behavior:contain}
+.help-side-category,.help-side-articles a{line-height:1.6}
+.help-side-articles a{padding-block:9px}
+.help-toc{font-size:14px;line-height:1.6}
+.help-inner-search{max-width:860px}
+.help-article-row{padding:18px 10px}
+.help-article-row div{min-width:0}
+.help-resources{display:flex;justify-content:space-between;align-items:center;gap:24px;background:var(--surface2);padding:24px 32px}
+.help-resources>div{background:transparent;border:0;padding:0;min-width:0}
+.help-resources>div+div{border:none}
+.help-resources h2{font-size:23px;line-height:1.4;margin-bottom:8px}
+.help-resources p{max-width:65ch;margin:0}
+.help-resources .button{flex-shrink:0}
+.help-report-grid{grid-template-columns:minmax(0,1fr) minmax(260px,30%);gap:clamp(30px,5vw,100px)}
+.help-report-form{max-width:850px;gap:24px}
+.help-report-form label{font-size:15px}
+.help-report-form input,.help-report-form textarea{font-size:16px}
+.help-form-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+.docs-layout{grid-template-columns:minmax(220px,20%) minmax(0,1fr);gap:clamp(30px,6vw,105px)}
+.doc-article{max-width:88ch}
+.doc-section p,.prose p,.prose li,.help-reading p,.help-steps li{line-height:1.85;font-size:17px}
+.prose{max-width:83ch}
+.journal-heading{max-width:none;margin-inline:0;text-align:start}
+.journal-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:clamp(18px,2vw,34px)}
+.journal-featured{grid-column:1/-1}
+.journal-card{min-width:0;overflow:hidden}
+.journal-card-copy{min-width:0}
+.journal-article-header{max-width:80ch}
+.journal-prose{max-width:78ch}
+.topic-hero{margin:0 0 42px;min-height:300px;padding:clamp(40px,5vw,94px) var(--gutter);border-radius:0;text-align:start;align-items:flex-start;margin-inline:calc(-1*var(--gutter))}
+.topic-hero h1{max-width:19ch;font-size:clamp(42px,5vw,85px);text-wrap:balance}
+.topic-hero p{max-width:60ch}
+.topic-features{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 clamp(30px,4vw,72px)}
+.topic-feature{padding:32px 0;gap:20px;min-width:0}
+.topic-feature div{min-width:0}
+.topic-feature p{max-width:55ch;line-height:1.78}
+.topic-guides{max-width:100%;margin-top:48px}
+.topic-links{gap:15px 30px}
+.topic-link{border:0;border-block-start:1px solid var(--line);border-radius:0;padding:24px 6px}
+.topic-link:hover{border-radius:12px}
+.requirements-matrix{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 32px}
+.requirement-entry{min-width:0}.requirement-entry>div{min-width:0}
+.requirement-entry p{max-width:62ch}
+.download-grid{grid-template-columns:minmax(0,1.7fr) minmax(280px,.9fr);gap:clamp(28px,4vw,72px);align-items:start}
+.download-grid>.page-panel{padding:0;border:0}
+.download-grid>aside.page-panel{border-inline-start:1px solid var(--line);border-radius:0;padding-inline-start:clamp(24px,3vw,48px)}
+.download-intro{font-size:18px;max-width:66ch;line-height:1.7;color:var(--muted)}
+.download-device{display:flex;align-items:center;gap:14px;margin:24px 0;padding:20px 0;border-block:1px solid var(--line)}
+.download-device>svg{color:var(--accent);flex:none}.download-device>div{min-width:0;flex:1}
+.download-device p{margin:3px 0;font-size:14px;color:var(--muted)}
+.download-device strong{font-size:17px}
+.download-options{padding:20px 0;border-bottom:1px solid var(--line)}
+.download-options .control-row{margin:12px 0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px}
+.download-grid .empty-state{padding:38px 20px;text-align:start;align-items:flex-start;background:var(--surface2);border:0;margin-top:22px;border-radius:16px}
+.download-grid .empty-state p{max-width:62ch}
+.download-guides{display:grid;gap:0;margin-top:30px}.download-guides a{padding:15px 0;border-bottom:1px solid var(--line);color:var(--accent);font-weight:700;font-size:15px}
+.field{min-width:0;font-size:14px}
+.channel-grid{border-bottom:1px solid var(--line);gap:clamp(14px,3vw,38px);margin:0 0 26px}
+.channel-grid>.page-panel{border:0;border-radius:0;padding:0 0 22px}
+.manual-update{border:0;padding:0;max-width:100%}
+.manual-update .control-row{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:18px}
+.update-result{padding:19px;line-height:1.7}
+.diagnostics-trigger{display:flex;justify-content:space-between;align-items:center;gap:16px;border-block:1px solid var(--line);padding:17px 0;width:100%;text-align:start}
+.diagnostics-trigger span{color:var(--ink)}
+.diagnostics-summary{font-size:14px;color:var(--muted);margin:0}
+.diagnostics-trigger svg{transition:transform 180ms var(--motion-ease)}
+.report-preview{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--surface2);border-radius:12px;padding:16px;font:inherit;line-height:1.7;max-height:260px;overflow:auto}
+.report-info{display:flex;gap:10px;color:var(--muted);font-size:14px;line-height:1.6}
+.report-info svg{flex:none;color:var(--accent)}
+/* Arabic gets its own typography and density, with logical layout and isolated mixed-script identifiers. */
+html[lang=ar] body{line-height:1.72;font-size:clamp(16px,1.04vw,18px)}
+html[lang=ar] :is(h1,h2,h3,h4,.brand){letter-spacing:0!important}
+html[lang=ar] .brand{letter-spacing:-.06em!important}
+html[lang=ar] .modern-hero h1{font-size:clamp(44px,6.7vw,101px);line-height:1.36;max-width:19ch}
+html[lang=ar] :is(.page-heading h1,.topic-hero h1,.journal-heading h1,.help-hero h1){font-size:clamp(35px,4.2vw,66px);line-height:1.4;text-wrap:balance}
+html[lang=ar] :is(.modern-feature h2,.modern-end h2,.modern-more-heading h2){line-height:1.4;font-size:clamp(30px,3.6vw,57px);max-width:none}
+html[lang=ar] :is(.help-reading h1,.help-category-main h1,.help-report h1,.help-results h1){font-size:clamp(30px,3.1vw,52px);line-height:1.45}
+html[lang=ar] :is(.modern-feature p,.page-heading p,.topic-hero p,.prose p,.help-reading p,.help-steps li,.journal-card p,.topic-feature p,.help-topic p){line-height:1.9}
+html[lang=ar] :is(.help-topic h3,.topic-feature h2,.footer-group strong){line-height:1.5}
+html[lang=ar] .nav-links{gap:clamp(16px,2vw,34px)}
+html[lang=ar] :is(.nav-links a,.nav-group-trigger){font-weight:700;font-size:15px}
+html[lang=ar] :is(.button,.ui-select-trigger,.help-search-submit){line-height:1.5}
+html[lang=ar] .native-window{line-height:1.4}
+html[lang=ar] .help-search-input{padding-inline:16px 7px}
+html[lang=ar] .help-hero .help-search-input{padding-inline:16px 7px}
+html[dir=rtl] .native-row-label{direction:rtl}
+html[dir=rtl] .code-box,html[dir=rtl] .code-box pre{direction:ltr;text-align:left}
+html[dir=rtl] .download-device bdi,.ui-checksum{unicode-bidi:isolate}
+@media(max-width:1150px){
+ .help-reading-layout{grid-template-columns:minmax(190px,24%) minmax(0,1fr);gap:30px}.help-toc{display:none}
+ .help-topic-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .journal-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .nav-shell{gap:20px}.nav-links{gap:18px}.nav-actions{gap:4px}
+ .nav-download{display:none}
+ .download-grid{grid-template-columns:minmax(0,1.45fr) minmax(240px,.9fr)}
+}
+@media(max-width:880px){
+ :root{--gutter:clamp(18px,4vw,32px)}
+ .header{height:68px}.nav-shell{gap:12px}.nav-links{display:none;position:absolute;inset-inline:0;top:68px;margin:0;padding:12px var(--gutter) 24px;box-shadow:var(--shadow);background:var(--background);border-bottom:1px solid var(--line);flex-direction:column;gap:0!important;align-items:stretch;max-height:calc(100dvh - 75px);overflow:auto}
+ .nav-links.opened{display:flex}.menu-btn{display:flex}.nav-links>a,.nav-group-trigger{padding:15px 8px;font-size:16px!important}
+ .nav-group-popover{position:static;width:auto;max-width:none;margin:0 0 5px;padding:5px 8px}
+ .nav-group-popover a{font-size:14px!important}.nav-download{display:none}
+ .modern-hero h1{font-size:clamp(49px,9vw,76px)}.modern-hero-copy{margin-bottom:30px}
+ .modern-feature,.modern-feature.feature-focus{display:flex;flex-direction:column;align-items:stretch;gap:24px;padding-top:clamp(48px,8vw,80px)}
+ .feature-focus .modern-feature-text{order:-1}
+ .modern-feature-text{padding:0}.modern-feature h2{max-width:24ch;font-size:clamp(32px,5vw,46px)}
+ .feature-art{height:clamp(300px,47vw,460px)}.modern-preview .native-view{height:clamp(270px,42vw,390px)}
+ .modern-more-grid{grid-template-columns:1fr}
+ .footer-inner{grid-template-columns:repeat(2,minmax(0,1fr));gap:30px}
+ .help-reading-layout,.help-layout,.docs-layout{grid-template-columns:1fr}.help-side-nav{display:none}.docs-nav{position:static;max-height:260px;overflow:auto}
+ .help-report-grid,.download-grid{grid-template-columns:1fr}
+ .download-grid>aside.page-panel{padding:26px 0 0;border-inline-start:0;border-block-start:1px solid var(--line)}
+ .topic-features,.requirements-matrix{grid-template-columns:1fr}
+ .manual-update .control-row{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:560px){
+ :root{--gutter:18px}
+ .nav-shell{padding-inline:var(--gutter)}.nav-actions{gap:2px}
+ .modern-hero-copy{padding:0}.modern-hero h1{font-size:clamp(45px,12vw,66px)}
+ html[lang=ar] .modern-hero h1{font-size:clamp(38px,9vw,52px);line-height:1.4}
+ .modern-hero p{font-size:16px}.modern-hero-meta{font-size:12px}
+ .modern-preview{padding:7px 7px 3px}.modern-preview .native-view{height:260px}.native-demo-nav{gap:4px}.native-demo-nav button{font-size:11px;padding:7px 8px}
+ .feature-art{height:285px}.modern-end{padding:42px var(--gutter)}.modern-more-grid{gap:0}.modern-resources{display:block}
+ .footer-inner{padding-block:30px;gap:24px 18px}.footer-brand{grid-column:1/-1}.footer-group a{font-size:14px}
+ .help-topic-grid,.journal-grid,.channel-grid,.topic-links{grid-template-columns:1fr}
+ .help-topic-grid{gap:0}.help-topic{padding:20px 0}.help-topic h3{font-size:18px}.help-topic p{font-size:15px}
+ .help-hero-content{padding:35px 0}.help-hero .help-search-input{min-height:52px;gap:7px}.help-search-input kbd{display:none}
+ .help-resources{padding:22px;flex-direction:column;align-items:flex-start}.help-resources .button{align-self:stretch}
+ .help-report-form{gap:18px}.help-form-row{grid-template-columns:1fr}.help-report-tip{padding:20px}
+ .download-device{flex-wrap:wrap}.download-device>.button{margin-inline-start:38px}
+ .download-options .control-row,.manual-update .control-row{grid-template-columns:1fr}
+ .channel-grid>.page-panel{padding:17px 0;border-bottom:1px solid var(--line)}.channel-grid{gap:0;border:0}
+ .topic-feature h2{font-size:26px}.topic-hero{padding-block:42px}.page-heading h1{font-size:38px}
+ .help-article-row{padding-inline:0}.help-article-row>svg:last-child{flex-shrink:0}
+ .help-breadcrumb{flex-wrap:wrap;font-size:12px}
+ html[lang=ar] :is(.button,.field,.ui-select-trigger){font-size:14px}
+}
+/* Final visual QA fixes: no unpadded dark cards, less empty space, clear form hierarchy. */
+.download-grid>.page-panel,.manual-update,.channel-grid>.page-panel{background:transparent;border-radius:0}
+.download-grid h2{font-size:clamp(23px,2vw,32px);line-height:1.35;margin:0 0 24px}
+.download-grid .download-device{margin-block:0 20px}
+.download-grid .empty-state{display:flex;flex-direction:column;gap:14px}
+.download-grid .empty-state h3{font-size:21px;margin:0}
+.download-grid .empty-state p{margin:0;line-height:1.75}
+.download-grid .empty-state .button{margin-top:4px}
+.download-intro{font-size:14px;margin-top:20px}
+.help-report-form>.button{align-self:flex-start;min-width:160px}
+.help-report-tip h2{font-size:22px;line-height:1.4}
+.help-report-tip p{font-size:16px;line-height:1.8}
+html[lang=ar] .modern-hero{padding-top:clamp(45px,4.7vw,85px)}
+html[lang=ar] .modern-hero h1{font-size:clamp(44px,5.8vw,89px);line-height:1.38}
+html[lang=ar] .modern-hero-copy{margin-bottom:clamp(30px,3.7vw,55px)}
+@media(max-width:560px){html[lang=ar] .modern-hero h1{font-size:clamp(38px,9vw,52px)}.help-report-form>.button{align-self:stretch}.download-grid h2{font-size:24px}}
