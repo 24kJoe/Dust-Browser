@@ -1,5 +1,5 @@
-use crate::{app::Typed, engine::{flag, text}, events::*, guard, tools::Tools};
-use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, media::Media, reader::Article, words::tr};
+use crate::{app::Typed, engine::{self, flag, text}, events::*, guard, tools::Tools};
+use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, media::Media, reader::Article, trail::Trail, words::tr};
 use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc, time::Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
@@ -20,6 +20,7 @@ pub enum View {
     Settings,
     Shortcuts,
     Reader,
+    Source,
     Extensions,
     Profiles,
     Passwords,
@@ -27,6 +28,12 @@ pub enum View {
     Time,
     /// The site has had its time for today.
     Enough,
+}
+
+impl View {
+    pub fn is_own(&self) -> bool {
+        matches!(self, Self::History | Self::Favorites | Self::Downloads | Self::Settings | Self::Shortcuts | Self::Extensions | Self::Profiles | Self::Passwords | Self::Time | Self::Source)
+    }
 }
 
 /// An https attempt that can fall back to asking about http.
@@ -48,6 +55,8 @@ pub enum Prompt {
 }
 
 pub struct Tab {
+    pub source: Option<(String, String)>,
+    pub login_name: Option<(String, String, Instant)>,
     pub id: TabId,
     pub view: View,
     pub controller: Option<ICoreWebView2Controller>,
@@ -58,6 +67,8 @@ pub struct Tab {
     pub from_page: bool,
     /// The tab whose page opened this one.
     pub opened_by: Option<TabId>,
+    /// The tab in front when this one was opened for a page of Dust's own. Leaving that page goes back there.
+    pub came_from: Option<TabId>,
     /// What was typed to sign in here.
     pub typed: Option<Typed>,
     /// The page asked to close while a download still needs an answer here.
@@ -96,9 +107,13 @@ pub struct Tab {
     pub hidden: Option<Instant>,
     pub asleep: bool,
     /// Set while it sleeps, if the page could be closed and loaded again without losing anything: where it was scrolled to.
-    pub can_go: Option<(i32, i32)>,
+    pub can_go: Option<Place>,
     /// The page was closed to save memory. It is loaded again, to this place, when the tab is opened.
-    pub put_away: Option<(i32, i32)>,
+    pub put_away: Option<Place>,
+    /// How much memory that freed, in bytes, as far as it is known.
+    pub freed: u64,
+    /// The steps back and forward that the engine forgot when the page was closed.
+    pub trail: Trail,
     pub upgrade: Option<Upgrade>,
     pub policy: Rc<RefCell<HttpsPolicy>>,
     /// Questions waiting for an answer, each with its own number.
@@ -116,11 +131,26 @@ pub struct Tab {
 }
 
 impl Tab {
+    /// Restores internal pages without starting a website controller for them.
+    pub fn restore(id: TabId, url: Url, policy: HttpsPolicy) -> Self {
+        let own = (url.as_str() == browser_core::stores::HOME).then_some("home")
+            .or_else(|| browser_core::address::own_page(url.as_str()).map(|(p,_)| p));
+        let Some(page) = own else { return Self::new(id, Some(url), policy) };
+        let mut tab = Self::new(id, None, policy);
+        tab.view = match page {
+            "settings" => View::Settings, "history" => View::History, "bookmarks" => View::Favorites,
+            "downloads" => View::Downloads, "extensions" => View::Extensions, "profiles" => View::Profiles,
+            "passwords" => View::Passwords, "time" => View::Time, "shortcuts" => View::Shortcuts, _ => View::Start,
+        };
+        tab
+    }
     pub fn new(id: TabId, url: Option<Url>, policy: HttpsPolicy) -> Self {
         Self {
+            source: None,
+            login_name: None,
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
-            opener: None, from_page: false, opened_by: None, typed: None, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
-            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, hushed: false, cookies: None, stale: false, loading: false, readable: false, article: None, looked_at: 0, hidden: None, asleep: false, can_go: None, put_away: None, upgrade: None,
+            opener: None, from_page: false, opened_by: None, came_from: None, typed: None, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
+            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, hushed: false, cookies: None, stale: false, loading: false, readable: false, article: None, looked_at: 0, hidden: None, asleep: false, can_go: None, freed: 0, trail: Trail::default(), put_away: None, upgrade: None,
             prompts: VecDeque::new(), error_name: String::new(), dialogs: 0, quiet: false, decisions: HashMap::new(), find: None, tools: None, page_width: None,
         }
     }
@@ -135,10 +165,18 @@ impl Tab {
         self.pending = Some(url);
     }
 
+    /// Whether the page sleeps and could be loaded again as it is: nothing typed, and no other page that talks to it. Its way back is kept.
+    pub fn loses_nothing(&self) -> bool {
+        self.asleep && self.can_go.is_some() && self.is_web() && !self.heard && !self.muted && !self.from_page && !self.error_page && self.tools.is_none() && self.prompts.is_empty()
+            && self.committed.as_ref().is_some_and(|u| matches!(u.scheme(), "http" | "https"))
+    }
+
     /// Closes the page and keeps the tab. What the page used is free again.
-    pub fn put_away(&mut self) {
+    pub fn put_away(&mut self, weights: &Weights) {
         let Some(place) = self.can_go.take() else { return };
         let Some(controller) = self.controller.take() else { return };
+        self.freed = self.core.as_ref().and_then(engine::frame_of).and_then(|f| weights.pages.get(&f)).copied().unwrap_or(0);
+        self.trail.join(place.trail.clone());
         unsafe {
             let _ = controller.Close();
         }
@@ -179,6 +217,9 @@ impl Tab {
             self.connection = None;
         }
         self.committed = now;
+        if self.steps(true) {
+            self.trail.went_on();
+        }
         if self.committed.is_some() {
             self.pending = None;
         }
@@ -223,6 +264,11 @@ impl Tab {
         matches!(self.view, View::Web | View::Failed { .. })
     }
 
+    /// One of the pages that are Dust's own and have an address of their own.
+    pub fn is_own(&self) -> bool {
+        self.view.is_own()
+    }
+
     pub fn is_web(&self) -> bool {
         self.view == View::Web
     }
@@ -230,6 +276,7 @@ impl Tab {
     /// The address to show for this tab.
     pub fn url(&self) -> Option<&Url> {
         match &self.view {
+            View::Source => self.pending.as_ref(),
             View::Insecure { url, .. } => Some(url),
             View::Failed { why: "", .. } => self.asked_for().or(self.committed.as_ref()),
             View::Web | View::Crashed | View::Reader | View::Enough | View::Failed { .. } => self.committed.as_ref().or(self.asked_for()),
@@ -248,6 +295,7 @@ impl Tab {
 
     pub fn label(&self) -> String {
         match &self.view {
+            View::Source => tr("Page source"),
             View::Start => tr("New tab"),
             View::History => tr("History"),
             View::Favorites => tr("Bookmarks"),
@@ -267,6 +315,7 @@ impl Tab {
 
     pub fn view_name(&self) -> &'static str {
         match self.view {
+            View::Source => "source",
             View::Web => "web",
             View::Start => "start",
             View::Insecure { .. } => "insecure",
@@ -286,12 +335,28 @@ impl Tab {
         }
     }
 
+    /// Whether the engine itself knows a step in this direction.
+    fn steps(&self, back: bool) -> bool {
+        self.core.as_ref().is_some_and(|c| flag(|v| unsafe { if back { c.CanGoBack(v) } else { c.CanGoForward(v) } }))
+    }
+
     pub fn can_back(&self) -> bool {
-        self.core.as_ref().is_some_and(|c| flag(|v| unsafe { c.CanGoBack(v) }))
+        self.steps(true) || self.trail.has(true)
     }
 
     pub fn can_forward(&self) -> bool {
-        self.core.as_ref().is_some_and(|c| flag(|v| unsafe { c.CanGoForward(v) }))
+        self.steps(false) || self.trail.has(false)
+    }
+
+    /// One step back or forward, also over a time when the page was closed to save memory.
+    pub fn step(&mut self, back: bool) {
+        let Some(core) = self.core.clone() else { return };
+        if self.steps(back) {
+            let _ = unsafe { if back { core.GoBack() } else { core.GoForward() } };
+        } else if let Some(here) = self.committed.clone() && let Some(to) = self.trail.step(back, here.as_str()) && let Ok(to) = Url::parse(&to) {
+            guard::asked(self.id, &to);
+            engine::open_instead(&core, &to);
+        }
     }
 
     pub fn wants_fullscreen(&self) -> bool {

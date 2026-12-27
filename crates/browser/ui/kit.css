@@ -1,14 +1,18 @@
 /* The parts everything in Dust is made of: buttons, boxes to write in, lists, ticks, switches, sliders and rows of choices.
    The window, its menus and its notices all load this file first. What a page adds is only where they stand. */
 
+/* Manrope, under the SIL Open Font License, see manrope-license.txt. Arabic letters come from Windows. */
+@font-face { font-family: Manrope; src: url("manrope-regular.ttf"); font-weight: 400 500; font-display: block; }
+@font-face { font-family: Manrope; src: url("manrope-bold.ttf"); font-weight: 600 800; font-display: block; }
 :root {
   /* One height for everything that stands in a line, and one step for every distance: 4, 8, 12, 16, 24, 32. */
-  --h: 34px; --h-small: 28px;
-  --r: 9px; --small: calc(var(--r) * .66); --large: calc(var(--r) * 1.35); --pill: min(17px, calc(var(--r) * 1.9));
+  --h: 36px; --h-small: 30px;
+  --r: 12px; --small: calc(var(--r) * .66); --large: calc(var(--r) * 1.35); --pill: min(17px, calc(var(--r) * 1.9));
   --ease-out: cubic-bezier(.23, 1, .32, 1);
   --quick: .12s; --move: .2s;
   --icons: "Dust Icons", "Segoe Fluent Icons", "Segoe MDL2 Assets";
-  --lift: 0 1px 2px rgb(0 0 0 / .12), 0 8px 24px rgb(0 0 0 / .18);
+  --lift: 0 1px 2px rgb(10 14 30 / .1), 0 14px 38px rgb(10 14 30 / .2);
+  --rest: 0 1px 2px rgb(10 14 30 / .07), 0 4px 14px rgb(10 14 30 / .06);
 }
 
 /* Buttons */
@@ -20,7 +24,7 @@ button.icon:active:enabled { scale: .95; }
 button:disabled { opacity: .35; }
 button.icon { flex: none; width: 32px; height: 32px; padding: 0; }
 :is(.actions, .bar, .acts, .head, .row, .setting, .option, .limit-new, .secret-line, .add-site, .keep, .vault-tools, .works-on) > button:not(.icon, .open, .words, .quiet), button.wide, .option > span > button {
-  flex: none; height: var(--h); padding: 0 14px; background: var(--field); color: var(--field-text); font-weight: 500; white-space: nowrap;
+  flex: none; height: var(--h); padding: 0 16px; border-radius: var(--pill); background: var(--field); color: var(--field-text); font-weight: 600; white-space: nowrap;
 }
 :is(.actions, .bar, .acts, .head, .row, .setting, .option, .limit-new, .secret-line, .add-site, .keep, .vault-tools, .works-on) > button:not(.icon, .open, .words, .quiet, .primary):hover:enabled, button.wide:hover:enabled { background: color-mix(in srgb, var(--field-text) 10%, var(--field)); }
 button.primary.primary.primary { background: var(--accent); color: var(--on-accent); }
@@ -28,32 +32,49 @@ button.primary:hover:enabled { filter: brightness(1.08); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Boxes to write in, and lists to choose from. The list is the engine's own, so keys and screen readers work; only its looks are ours. */
-input.box, textarea.box, select.box {
-  height: var(--h); padding: 0 12px; border: 1px solid var(--line); border-radius: var(--small); background: var(--field); color: var(--field-text);
+input.box, textarea.box {
+  height: var(--h); padding: 0 15px; border: 1px solid var(--line); border-radius: var(--pill); background: var(--field); color: var(--field-text);
   transition: border-color var(--quick) ease, box-shadow var(--quick) ease, background-color var(--quick) ease;
 }
 input.box, textarea.box { user-select: text; }
-:is(input, textarea, select).box:hover:enabled { border-color: color-mix(in srgb, var(--field-text) 32%, var(--line)); }
+textarea.box { border-radius: var(--r); }
+:is(input, textarea).box:hover:enabled { border-color: color-mix(in srgb, var(--field-text) 32%, var(--line)); }
 :is(input, textarea).box:focus { outline: 0; border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 ::placeholder { color: var(--field-muted); opacity: 1; }
 select.box, select.box::picker(select) { appearance: base-select; }
-select.box { display: inline-flex; flex: none; align-items: center; justify-content: space-between; gap: 10px; max-width: 260px; padding-inline: 12px 10px; font-weight: 500; white-space: nowrap; }
+/* Closed it is a button like the others, with its arrow in a circle. */
+select.box {
+  display: inline-flex; flex: none; align-items: center; justify-content: space-between; gap: 10px; max-width: 280px; height: var(--h); padding: 0; padding-inline: 16px 6px;
+  border: 0; border-radius: var(--pill); background: var(--field); color: var(--field-text); font-weight: 600; white-space: nowrap;
+  transition: background-color var(--quick) ease, scale .16s var(--ease-out);
+}
+select.box:hover:enabled { background: color-mix(in srgb, var(--field-text) 10%, var(--field)); }
+select.box:active:enabled { scale: .97; }
 select.box:disabled { opacity: .45; }
-select.box::picker-icon { content: "\E70D"; font: 10px var(--icons); color: var(--field-muted); transition: rotate var(--move) var(--ease-out); }
-select.box:open::picker-icon { rotate: 180deg; }
+select.box:open { background: color-mix(in srgb, var(--accent) 18%, var(--field)); }
+select.box::picker-icon {
+  content: "\E70D"; display: grid; place-content: center; width: 24px; height: 24px; border-radius: 50%; font: 10px/1 var(--icons);
+  background: color-mix(in srgb, var(--field-text) 9%, transparent); color: var(--field-text); transition: rotate var(--move) var(--ease-out), background-color var(--quick) ease, color var(--quick) ease;
+}
+select.box:open::picker-icon { rotate: 180deg; background: var(--accent); color: var(--on-accent); }
 select.box::picker(select) {
   --text: var(--bar-text); --muted: var(--bar-muted); --ink: var(--bar-ink);
-  min-width: anchor-size(width); max-height: min(312px, 60vh); margin-block: 4px; padding: 4px; overflow: auto; scrollbar-width: none; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
-  border: 1px solid var(--line); border-radius: calc(var(--small) + 4px); background: var(--bar); color: var(--bar-text); box-shadow: var(--lift);
-  opacity: 0; transform: translateY(-4px) scale(.98); transform-origin: top;
-  transition: opacity .15s var(--ease-out), transform .15s var(--ease-out), overlay .15s allow-discrete, display .15s allow-discrete;
+  min-width: max(anchor-size(width), 190px); max-height: min(340px, 60vh); margin-block: 8px; padding: 6px; overflow: auto; scrollbar-width: none; position-area: block-end span-inline-start; position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  border: 1px solid color-mix(in srgb, var(--line) 60%, transparent); border-radius: calc(var(--r) + 6px); background: var(--bar); color: var(--bar-text); box-shadow: var(--lift);
+  opacity: 0; transform: translateY(-6px) scale(.97); transform-origin: top;
+  transition: opacity .14s var(--ease-out), transform .14s var(--ease-out), overlay .14s allow-discrete, display .14s allow-discrete;
 }
-select.box:open::picker(select) { opacity: 1; transform: none; }
-@starting-style { select.box:open::picker(select) { opacity: 0; transform: translateY(-4px) scale(.98); } }
-.box option { display: flex; align-items: center; gap: 12px; min-height: 32px; padding: 0 10px; border-radius: var(--small); font-weight: 400; white-space: nowrap; }
-.box option:hover, .box option:focus-visible { outline: 0; background: var(--hover); }
-.box option::checkmark { content: "\E73E"; order: 1; margin-inline-start: auto; font: 13px var(--icons); color: var(--ink); }
-.box option:checked { font-weight: 600; }
+select.box:open::picker(select) { opacity: 1; transform: none; transition-duration: .2s; }
+/* In the dark a shadow is not enough to lift it off the page. */
+.dark select.box::picker(select) { border-color: var(--line); background: color-mix(in srgb, var(--bar-text) 6%, var(--bar)); }
+@starting-style { select.box:open::picker(select) { opacity: 0; transform: translateY(-6px) scale(.97); } }
+.box option { display: flex; align-items: center; gap: 18px; min-height: 38px; padding: 0; padding-inline: 13px 8px; border-radius: var(--r); font-weight: 500; white-space: nowrap; transition: background-color var(--quick) ease; }
+.box option + option { margin-top: 2px; }
+.box option:hover, .box option:focus-visible { outline: 0; background: color-mix(in srgb, var(--bar-text) 7%, transparent); }
+/* Every line keeps the room of the mark, so nothing moves when another one is chosen. */
+.box option::checkmark { content: "\E73E"; order: 1; margin-inline-start: auto; display: grid; place-content: center; width: 22px; height: 22px; border-radius: 50%; font: 11px/1 var(--icons); background: var(--accent); color: var(--on-accent); }
+.box option:checked { background: color-mix(in srgb, var(--accent) 14%, transparent); font-weight: 700; }
+.box option:checked:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--accent) 22%, transparent); }
 
 /* A tick */
 input[type=checkbox]:not(.switch) {
@@ -67,21 +88,21 @@ input[type=checkbox]:not(.switch):checked::before { opacity: 1; transform: none;
 .choice { display: flex; align-items: center; gap: 10px; min-height: 32px; }
 
 /* A switch: a box with a tick on pages, a button in menus, where the arrow keys go from one button to the next */
-.switch, .flip { appearance: none; flex: none; position: relative; width: 38px; height: 22px; margin: 0; padding: 0; border-radius: 11px; background: color-mix(in srgb, var(--text) 28%, transparent); transition: background-color var(--quick) ease; }
+.switch, .flip { appearance: none; flex: none; position: relative; width: 42px; height: 24px; margin: 0; padding: 0; border-radius: 12px; background: color-mix(in srgb, var(--text) 28%, transparent); transition: background-color var(--quick) ease; }
 .flip:hover:enabled, .switch:hover:enabled { background: color-mix(in srgb, var(--text) 38%, transparent); }
-.switch::after, .flip::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform var(--move) var(--ease-out); }
+.switch::after, .flip::after { content: ""; position: absolute; top: 3px; inset-inline-start: 3px; width: 18px; height: 18px; border-radius: 50%; background: #fff; box-shadow: 0 1px 2px rgb(0 0 0 / .25); transition: transform var(--move) var(--ease-out); }
 .switch:checked, .switch:checked:hover:enabled, .flip.flip[aria-checked=true], .flip.flip[aria-checked=true]:hover:enabled { background: var(--accent); }
-.switch:checked::after, .flip[aria-checked=true]::after { background: var(--on-accent); transform: translateX(calc(16px * var(--way, 1))); }
+.switch:checked::after, .flip[aria-checked=true]::after { background: var(--on-accent); transform: translateX(calc(18px * var(--way, 1))); }
 .switch:active:enabled::after, .flip:active:enabled::after { scale: .9; }
 
 /* A row of choices of which one holds. One piece of colour slides from the old choice to the new one. */
-.segments { position: relative; isolation: isolate; anchor-scope: --chosen; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: var(--h); padding: 3px; border-radius: var(--r); background: var(--field); }
-.segments > button { height: 100%; min-width: 0; padding: 0 12px; border-radius: calc(var(--r) - 3px); background: transparent; color: var(--field-text); white-space: nowrap; }
+.segments { position: relative; isolation: isolate; anchor-scope: --chosen; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 2px; height: var(--h); padding: 3px; border-radius: var(--pill); background: var(--field); }
+.segments > button { height: 100%; min-width: 0; padding: 0 14px; border-radius: calc(var(--pill) - 3px); background: transparent; color: var(--field-text); white-space: nowrap; }
 .segments > button[aria-pressed=true] { color: var(--on-accent); font-weight: 600; anchor-name: --chosen; }
 .segments > button[aria-pressed=true]:hover:enabled { background: transparent; }
 .segments::before, .marks::before {
   content: ""; position: absolute; z-index: -1; position-anchor: --chosen; top: anchor(top); right: anchor(right); bottom: anchor(bottom); left: anchor(left);
-  border-radius: calc(var(--r) - 3px); background: var(--accent); transition: top var(--move) var(--ease-out), right var(--move) var(--ease-out), bottom var(--move) var(--ease-out), left var(--move) var(--ease-out);
+  border-radius: calc(var(--pill) - 3px); background: var(--accent); transition: top var(--move) var(--ease-out), right var(--move) var(--ease-out), bottom var(--move) var(--ease-out), left var(--move) var(--ease-out);
 }
 .segments:not(:has(> [aria-pressed=true]))::before, .marks:not(:has([aria-current=page], [aria-selected=true]))::before { display: none; }
 /* The same for a list of pages, and for tabs inside a panel. */
@@ -128,3 +149,26 @@ details[open] > summary::before, [dir=rtl] details[open] > summary::before { rot
 }
 /* With Windows' contrast themes the engine draws them, in the person's own colours. */
 @media (forced-colors: active) { input[type=checkbox]:not(.switch), input[type=range], progress { appearance: auto; } .switch, .flip, .segments, button { border: 1px solid ButtonBorder; } .switch::after, .flip::after { background: ButtonText; } [aria-pressed=true], .switch:checked, .flip[aria-checked=true] { forced-color-adjust: none; } }
+
+/* What a list says while it is empty */
+.nothing { display: grid; justify-items: center; gap: 12px; padding: 28px 24px 30px; text-align: center; }
+.nothing .icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; background: color-mix(in srgb, var(--text) 7%, transparent); color: var(--muted); font-size: 18px; }
+.nothing p, #panel .nothing p { max-width: 34ch; margin: 0; color: var(--muted); font-size: 13px; line-height: 1.55; text-wrap: balance; }
+
+/* Laptops, computers without a graphics card, and those that should have little to do: things change and fade, but nothing moves,
+   and nothing goes on by itself. What says "wait" stays, as a shape that stands still. */
+.light-work { --quick: .08s; --move: .08s; }
+.light-work, .light-work *, .light-work *::before, .light-work *::after, .light-work *::backdrop { transition-property: opacity, background-color, color, border-color, overlay, display !important; transition-duration: .08s !important; }
+.light-work :is(.skeleton, .tab.loading .site, #focus-chip.resting .icon, [aria-busy=true] .person, .lost .grain, progress:indeterminate), .light-work .dial.resting::after { animation: none !important; }
+.light-work .download .line.unsure::after { width: 100%; animation: none; opacity: .5; }
+.light-work .spinner { animation: turn 1s steps(8) infinite; }
+.light-work :is(dialog, button:active, .tile .open:hover .face, .theme:hover .mini) { transform: none; scale: 1; }
+.light-work .notice { animation: none; }
+.light-work .notice .left { animation-timing-function: steps(28); }
+
+/* The oldest computers: everything changes at once, on plain surfaces that cost nothing to draw. */
+html.bare-work { --lift: 0 0 #0000; --rest: 0 0 #0000; --frame: var(--strip); }
+/* The line under a notice is its clock, so that one goes on, but only once in a second. */
+.bare-work, .bare-work :not(.notice .left), .bare-work *::before, .bare-work *::after, .bare-work *::backdrop { transition: none !important; animation: none !important; filter: none !important; backdrop-filter: none !important; text-shadow: none !important; }
+.bare-work .notice .left { animation-timing-function: steps(7); }
+html.bare-work :is(.air.plain, .empty .icon) { background: none; }

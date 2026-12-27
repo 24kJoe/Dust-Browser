@@ -31,7 +31,8 @@ pub enum Kind {
     Code(String),
     /// What was typed, and what is offered below it.
     Suggestions(String, Vec<Offer>),
-    Tabs,
+    /// The open tabs, and these pages that were closed.
+    Tabs(Vec<String>),
     Question,
     /// The name, colour and tabs of a group.
     Group(usize),
@@ -59,6 +60,8 @@ pub enum Kind {
     Focus,
     /// The accounts for the box that was clicked in this tab. The number says which part of the page asked.
     Accounts { tab: TabId, context: i64, site: String },
+    FormFill { tab: TabId, context: i64, site: String, key: String },
+    SavePassword { tab: TabId, prompt: usize, typed: crate::app::Typed },
     /// The list of extensions, each with a pin.
     Extensions(Vec<String>),
     /// One button of the toolbar.
@@ -96,6 +99,8 @@ pub struct Open {
     pub kind: Kind,
     owner: HWND,
     shown: bool,
+    /// Since when it stands in its place unseen, until its page has drawn it.
+    placed: Option<Instant>,
     /// Whether it has the keyboard, or gets it. Some leave it where the person is typing.
     keyed: bool,
     watch: Watch,
@@ -105,6 +110,7 @@ pub struct Popup {
     hwnd: HWND,
     view: Option<(ICoreWebView2Controller, ICoreWebView2)>,
     ready: bool,
+    creating: bool,
     open: Option<Open>,
     /// Goes up with every change, so an answer to something older is never taken for an answer to this.
     turn: usize,
@@ -130,13 +136,21 @@ pub fn deliver(command: PopupCommand) {
 }
 
 impl Popup {
-    pub fn new(environment: &ICoreWebView2Environment) -> Result<Self> {
+    /// Without its page, which `prepare` makes once the first window has its own. Until then it would only be in the way.
+    pub fn new() -> Result<Self> {
         let hwnd = window::create_popup()?;
-        engine::create_view(environment, hwnd, Profile::Interface, |result| post(Event::PopupReady(result)))?;
-        Ok(Self { hwnd, view: None, ready: false, open: None, turn: 0, shape: Vec::new(), left: None, gave_back: None, started: Instant::now() })
+        Ok(Self { hwnd, view: None, ready: false, creating: false, open: None, turn: 0, shape: Vec::new(), left: None, gave_back: None, started: Instant::now() })
+    }
+
+    /// Initialize a controller also for --ready, which has no visible interface yet.
+    pub fn prepare(&mut self, environment: &ICoreWebView2Environment) {
+        if self.creating || self.view.is_some() { return }
+        self.creating = true;
+        if engine::create_view(environment, self.hwnd, Profile::Interface, |result| post(Event::PopupReady(result))).is_err() { self.creating = false; }
     }
 
     pub fn view_ready(&mut self, environment: &ICoreWebView2Environment, result: Result<ICoreWebView2Controller>) {
+        self.creating = false;
         self.view = result.and_then(|controller| {
             let core = engine::setup_interface(environment, &controller, OwnPage::Popup)?;
             unsafe {
@@ -148,9 +162,23 @@ impl Popup {
         }).ok();
     }
 
+    /// Lets the hidden page of the menus sleep, or wakes it.
+    pub fn rest(&self, on: bool) {
+        if on && !self.ready { return }
+        let Some((controller, core)) = &self.view else { return };
+        unsafe {
+            let _ = controller.SetIsVisible(!on);
+        }
+        if on {
+            let _ = engine::rest(core);
+        }
+    }
+
     pub fn loaded(&mut self) {
         self.ready = true;
     }
+
+    pub fn is_ready(&self) -> bool { self.ready }
 
     pub fn start_again(&mut self) {
         self.close();
@@ -198,6 +226,7 @@ impl Popup {
         }
         self.turn += 1;
         if let Some((controller, core)) = &self.view {
+            window::set_look(self.hwnd, content["dark"] == true, content["colors"]["bar"].as_str().unwrap_or_default());
             engine::set_background(controller, core, content["dark"] == true, content["colors"]["bar"].as_str().unwrap_or_default());
         }
         let (width, height) = window::popup_space(owner);
@@ -206,9 +235,9 @@ impl Popup {
         self.send(&content);
         let before = self.open.take().filter(|_| same);
         let shown = before.as_ref().is_some_and(|o| o.shown);
-        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Kept(_) | Kind::Groups(_) | Kind::Bookmark(_) | Kind::Tabs | Kind::Site(..) | Kind::Focus | Kind::Files { .. })), |o| o.watch);
-        let keyed = !matches!(kind, Kind::Suggestions(..) | Kind::Accounts { .. } | Kind::Peek(_) | Kind::Files { asked: false });
-        self.open = Some(Open { window, anchor, kind, owner, shown, keyed, watch });
+        let watch = before.map_or_else(|| Watch::new(!matches!(kind, Kind::Group(_) | Kind::Kept(_) | Kind::Groups(_) | Kind::Bookmark(_) | Kind::Tabs(_) | Kind::Site(..) | Kind::Focus | Kind::Files { .. })), |o| o.watch);
+        let keyed = !matches!(kind, Kind::Suggestions(..) | Kind::Accounts { .. } | Kind::FormFill { .. } | Kind::Peek(_) | Kind::Files { asked: false });
+        self.open = Some(Open { window, anchor, kind, owner, shown, placed: None, keyed, watch });
         true
     }
 
@@ -222,7 +251,6 @@ impl Popup {
 
     pub fn measured(&mut self, turn: usize, width: i32, height: i32, shape: Vec<[i32; 4]>) {
         let Some(open) = self.open.as_mut().filter(|_| turn == self.turn) else { return };
-        let takes_keyboard = open.keyed;
         let left = match open.anchor.side {
             Side::Left => open.anchor.x,
             Side::Start | Side::End if (open.anchor.side == Side::Start) != from_right() => open.anchor.x,
@@ -233,14 +261,29 @@ impl Popup {
             window::shape(self.hwnd, &shape);
             self.shape = shape;
         }
-        window::place_popup(self.hwnd, open.owner, (left, open.anchor.y), (width, height), takes_keyboard && !open.shown);
-        if takes_keyboard && !open.shown && !window::in_background() && let Some((controller, _)) = &self.view {
+        // First it stands there unseen. A window that shows before its page is drawn is an empty plate for a moment.
+        if !open.shown {
+            window::cloak(self.hwnd, true);
+            open.placed.get_or_insert_with(Instant::now);
+        }
+        window::place_popup(self.hwnd, open.owner, (left, open.anchor.y), (width, height));
+        watch_menu(true);
+    }
+
+    /// The page has drawn what is open, or takes too long for it.
+    pub fn drawn(&mut self, turn: usize) {
+        let Some(open) = self.open.as_mut().filter(|o| turn == self.turn && !o.shown && o.placed.is_some()) else { return };
+        open.shown = true;
+        let takes_keyboard = open.keyed;
+        window::cloak(self.hwnd, false);
+        if takes_keyboard && !window::in_background() {
+            window::take_keyboard(self.hwnd);
+        }
+        if takes_keyboard && !window::in_background() && let Some((controller, _)) = &self.view {
             unsafe {
                 let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
         }
-        open.shown = true;
-        watch_menu(true);
     }
 
     /// Gives the keyboard to what is open without it.
@@ -274,12 +317,26 @@ impl Popup {
 
     /// Looks where the mouse is, many times a second. Windows only tells a menu about leaving if it ever had the keyboard.
     pub fn look(&mut self) {
+        if self.open.as_ref().is_some_and(|o| !o.shown && o.placed.is_some_and(|at| at.elapsed() > Duration::from_millis(200))) {
+            self.drawn(self.turn);
+        }
         if !self.takes_keyboard() && !self.peeks() && !self.shows_files() {
             return;
         }
         let Some(open) = self.open.as_mut().filter(|o| o.shown) else { return };
         let Some((distance, pressed, ours)) = window::mouse_around(self.hwnd, &self.shape) else { return };
         if open.watch.step(self.started.elapsed().as_millis() as u64, distance * 1000 / window::scaled(self.hwnd, 1000).max(1), pressed, ours) {
+            self.left = Some(Instant::now());
+            self.close();
+        }
+    }
+
+    /// A press anywhere but on the menu closes it, and its lists with it.
+    pub fn pressed(&mut self) {
+        if !self.takes_keyboard() && !self.peeks() && !self.shows_files() || !self.open.as_ref().is_some_and(|o| o.shown) {
+            return;
+        }
+        if window::mouse_around(self.hwnd, &self.shape).is_some_and(|(distance, ..)| distance > 0) {
             self.left = Some(Instant::now());
             self.close();
         }
@@ -332,6 +389,7 @@ impl Popup {
         unsafe {
             let _ = EnableWindow(owner, false);
         }
+        crate::problems::asked();
         let mut answer = None;
         let mut message = MSG::default();
         while answer.is_none() {
@@ -346,6 +404,7 @@ impl Popup {
             while let Some(command) = ANSWERS.with(|a| a.borrow_mut().as_mut().and_then(VecDeque::pop_front)) {
                 match command {
                     PopupCommand::Size { turn, width, height, shape } => self.measured(turn, width, height, shape),
+                    PopupCommand::Drawn { turn } => self.drawn(turn),
                     PopupCommand::Choose { turn, id } if turn == self.turn => answer = Some(id == 1),
                     PopupCommand::Close | PopupCommand::Crashed => answer = Some(false),
                     _ => {}

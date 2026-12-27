@@ -13,14 +13,14 @@ views.passwords = () => {
     return b;
   })));
   setTimeout(drawVault);
-  return el("section", { className: "settings vault" }, nav, el("div", { id: "vault" }));
+  return wholePage("vault", tr("Passwords"), nav, el("div", { id: "vault" }));
 };
 function openVault(name) {
   vaultAt = name;
   vaultEdit = null;
   drawVault();
-  $("view").scrollTop = 0;
-  if (byMouse()) play($("vault"), [{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], 150);
+  toTop();
+  if (byMouse() && $("vault")) play($("vault"), [{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], 150);
 }
 function drawVault() {
   if (!$("vault")) return;
@@ -91,7 +91,7 @@ function vaultList() {
   const rows = el("div", { id: "logins" });
   const fill = () => {
     const words = vaultWords.toLowerCase().trim(), found = logins.filter(l => `${l.host} ${l.user}`.toLowerCase().includes(words));
-    rows.replaceChildren(...found.map(l => loginRow(l)), ...(found.length ? [] : [el("p", { textContent: words ? tr("Nothing found.") : tr("No passwords yet. Sign in to a site, and Dust offers to remember it.") })]));
+    rows.replaceChildren(...found.map(l => loginRow(l)), ...(found.length ? [] : [nothing(words ? "\uE721" : "\uE72E", words ? tr("Nothing found.") : tr("No passwords yet. Sign in to a site, and Dust offers to remember it."))]));
   };
   find.oninput = () => { vaultWords = find.value; fill(); };
   fill();
@@ -124,7 +124,7 @@ function vaultSettings() {
   const parts = [el("div", { className: "card options" },
     on(tr("Offer to save passwords"), tr("Dust asks after you have signed in. Click the box on a site to choose a saved account."), s => s.passwords, "set_passwords"),
     on(tr("Ask Windows before filling in"), tr("With your face, finger or PIN. It asks again after three minutes."), s => s.fill_asks, "set_fill_asks"),
-    option(tr("Bring in passwords"), tr("A CSV file from Chrome, Edge or Firefox, or a locked file from Dust."), button(tr("Choose file"), () => send("passwords_import"))),
+    option(tr("Bring in passwords"), tr("A CSV file from another browser, or a locked file from Dust."), button(tr("Choose file"), () => send("passwords_import"))),
     option(tr("Export to a locked file"), tr("Encrypted with the password you give it, at least 8 characters. Dust never writes passwords to a file that anyone can read."), [lock, out]),
     option(tr("Delete all saved passwords"), "", button(tr("Delete all"), () => send("forget_passwords"))))];
   if (unlocking) {

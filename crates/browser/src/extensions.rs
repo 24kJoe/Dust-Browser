@@ -29,6 +29,7 @@ pub struct Extension {
 }
 
 /// Unpacked and read, but not running yet.
+#[derive(Debug)]
 pub struct Candidate {
     pub manifest: Manifest,
     pub root: PathBuf,

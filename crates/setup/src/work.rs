@@ -355,6 +355,8 @@ fn offer_no_more(place: &Place) {
     forget(&format!(r"{}\Clients\StartMenuInternet\Dust", place.software));
     unsafe {
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{}\RegisteredApplications", place.software)), w!("Dust"));
+        // It may have been told to start with Windows.
+        let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{}\Microsoft\Windows\CurrentVersion\Run", place.software)), w!("Dust"));
     }
 }
 

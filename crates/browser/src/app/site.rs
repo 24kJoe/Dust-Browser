@@ -15,6 +15,7 @@ pub(super) fn now() -> u64 {
 
 /// How the connection of this tab's page is shown.
 pub(super) fn security(w: &Window, t: &Tab) -> &'static str {
+    if t.view==View::Source { return "local" }
     let loaded = t.committed.is_some() && !t.error_page;
     match t.url() {
         None => "none",
@@ -73,7 +74,7 @@ impl App {
             "type": "site", "host": page.map(display_host), "security": security(w, t), "rights": rights, "is_private": w.private, "stale": t.stale,
             "https": page.is_some_and(|u| u.scheme() == "https"), "bad_certificate": page.and_then(Url::host_str).is_some_and(|h| w.bad_hosts.contains(h)),
             "certificate": t.connection.as_ref().and_then(|c| c.certificate.as_ref()), "cookies": t.cookies, "tracking": self.settings.tracking(),
-            "ads": self.settings.block_ads().then(|| json!({ "on": page.is_some_and(crate::guard::works_on), "stopped": crate::guard::stopped(tab) })),
+            "ads": self.settings.watches().then(|| json!({ "on": page.is_some_and(crate::guard::works_on), "stopped": crate::guard::stopped(tab) })),
         });
         self.open_popup(window, anchor, Kind::Site(tab, site), content);
     }

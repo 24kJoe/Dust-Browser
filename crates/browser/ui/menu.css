@@ -1,6 +1,17 @@
 /* The popup: its window is exactly as large as #root, and Windows rounds its corners. */
 html, body { height: auto; }
 body { display: block; background: var(--bar); }
+.form-fill { padding:6px;max-width:calc(100vw - 16px); }
+.form-fill>small { display:block;padding:8px 10px;color:var(--muted);overflow-wrap:anywhere; }
+.form-fill-row { display:flex;align-items:center;gap:4px;border-radius:var(--small); }
+.form-fill-row:focus-within,.form-fill-row:hover { background:var(--hover); }
+.form-fill-row .item { flex:1;min-width:0;height:42px;grid-template-columns:18px minmax(0,1fr); }
+.password-save { display:grid;gap:12px;width:360px;max-width:calc(100vw - 40px);padding:18px; }
+.password-save .head { display:flex;gap:12px;align-items:center;overflow-wrap:anywhere; }
+.password-save .head .icon { color:var(--ink); }
+.password-save p { margin:0;line-height:1.6; }
+.password-save .actions { display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap; }
+.password-save .secret-placeholder { color:var(--muted);letter-spacing:4px; }
 .head { display: flex; align-items: center; gap: 12px; margin: 0; padding: 10px 10px 12px; font-size: 14px; font-weight: 600; }
 .head .person { width: 32px; height: 32px; font-size: 14px; }
 .item .person { width: 20px; height: 20px; margin-inline-start: -1px; font-size: 10px; }
@@ -42,8 +53,13 @@ body { display: block; background: var(--bar); }
 .row .chip { padding: 3px 9px; border-radius: 10px; background: var(--field); color: var(--field-ink); font-size: 11px; font-weight: 600; }
 
 .tabs { width: 440px; }
-.tabs input { width: 100%; margin-bottom: 6px; }
-.tabs p { margin: 10px 12px; }
+.tabs input { width: 100%; margin-block: 6px; }
+.tabs .fold { display: flex; align-items: center; justify-content: space-between; width: 100%; height: 30px; padding: 0 12px; border: 0; border-radius: var(--small); background: none; color: var(--muted); font-size: 12px; font-weight: 600; }
+.tabs .fold:hover { background: var(--hover); }
+.tabs .fold .icon { font-size: 10px; }
+.held { display: flex; align-items: center; }
+.held .row { flex: 1; min-width: 0; }
+.held .shut { flex: none; width: 28px; height: 28px; border-radius: 14px; font-size: 10px; color: var(--muted); }
 .peek { width: 320px; }
 .kept { display: flex; align-items: center; gap: 9px; }
 .kept span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -66,7 +82,6 @@ body { display: block; background: var(--bar); }
 .extensions .head { padding-block: 2px 10px; padding-inline: 8px 2px; }
 .extensions h2 { flex: 1; margin: 0; font-size: 16px; }
 .extensions .head .icon { width: 32px; height: 32px; font-size: 13px; color: var(--muted); }
-.extensions p { margin: 4px 8px 14px; color: var(--muted); }
 .allow { display: flex; align-items: center; justify-content: space-between; padding-block: 0 14px; padding-inline: 8px 50px; font-size: 13px; }
 .sheet { max-height: 380px; margin-bottom: 8px; padding: 6px; overflow: auto; border-radius: var(--r); background: var(--field); color: var(--field-text); --muted: var(--field-muted); --ink: var(--field-ink); }
 .extension { display: flex; align-items: center; gap: 4px; }
@@ -165,7 +180,7 @@ body { display: block; background: var(--bar); }
 .more button:hover:enabled { background: color-mix(in srgb, var(--field-text) 10%, var(--field)); }
 .times .own { width: 100%; min-width: 0; height: 100%; border-color: transparent; background: color-mix(in srgb, var(--field-text) 8%, transparent); }
 .own::-webkit-inner-spin-button { display: none; }
-.left { margin: 0 8px 14px; font: 300 34px/1.2 "Segoe UI Variable Display", "Segoe UI", sans-serif; font-variant-numeric: tabular-nums; }
+.left { margin: 0 8px 14px; font: 700 32px/1.2 var(--font); font-variant-numeric: tabular-nums; }
 .waits { display: flex; align-items: center; gap: 10px; padding: 0 2px; }
 .waits span:not(.icon) { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .waits .icon { color: var(--muted); }
@@ -200,7 +215,6 @@ body { display: block; background: var(--bar); }
 #root .files button.icon:hover { background: var(--hover); }
 .files .icon { width: 34px; height: 34px; font-size: 16px; color: var(--muted); }
 .files button.icon:hover { color: var(--text); }
-.files .list > p { margin: 8px 12px 14px; color: var(--muted); }
 .download { position: relative; display: flex; align-items: center; gap: 2px; min-height: 62px; padding-inline-end: 6px; border-radius: var(--r); }
 .download:hover { background: var(--hover); }
 #root .download .file-open { background: transparent; opacity: 1; }

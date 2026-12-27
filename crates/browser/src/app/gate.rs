@@ -35,8 +35,8 @@ impl App {
     // Advertisements and windows
 
     pub(super) fn set_guard(&self) {
-        guard::set_light(self.settings.light_films());
-        guard::set(self.settings.block_ads(), self.settings.ads_level(), self.settings.skip_between(), self.settings.ads_on().iter().cloned());
+        guard::set_unheard(self.settings.films_left_out());
+        guard::set(self.settings.block_ads(), self.settings.ads_level(), self.settings.tracking(), self.settings.skip_between(), self.settings.ads_on().iter().cloned());
     }
 
     fn own_rules(&self) -> PathBuf {
@@ -99,7 +99,7 @@ impl App {
     }
 
     pub(super) fn prepare_shield(&mut self, anew: bool) {
-        if self.settings.block_ads() {
+        if self.settings.watches() {
             (self.shield_busy, self.shield_tried) = (true, site::now());
             lists::prepare(&self.root, dispatcher().0 as isize, anew);
         }
@@ -107,7 +107,7 @@ impl App {
 
     pub(super) fn guard_changed(&mut self) {
         self.set_guard();
-        let on = self.settings.block_ads();
+        let on = self.settings.watches();
         self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.core.as_ref()).for_each(|core| guard::watch_requests(core, on));
         self.films_changed();
         if on && self.shield_at.is_none() && !self.shield_busy {
@@ -158,6 +158,14 @@ impl App {
         self.set_guard();
     }
 
+    /// Once a window has been refused, the engine no longer tells about what its tab loads, until it is asked anew.
+    pub(super) fn ask_on(&mut self, tab: TabId) {
+        let on = self.settings.watches();
+        if let Some(core) = self.find_tab(tab).and_then(|t| t.core.as_ref()) {
+            guard::watch_requests(core, on);
+        }
+    }
+
     pub(super) fn window_wanted(&mut self, tab: TabId, opener: Opener, behind: bool) {
         let id = self.id();
         let allowed = self.popup_right(tab) == Some(true);
@@ -169,8 +177,16 @@ impl App {
         if let (Some(page), Some(target), false) = (&page, &target, allowed) {
             match guard::window(tab, target, page, frame.as_ref()) {
                 Verdict::Open => {}
-                Verdict::Drop => return,
-                Verdict::Ask => return self.offer_window(tab, target.clone(), false),
+                Verdict::Drop => {
+                    drop(opener);
+                    return self.ask_on(tab);
+                }
+                Verdict::Ask => {
+                    let target = target.clone();
+                    drop(opener);
+                    self.ask_on(tab);
+                    return self.offer_window(tab, target, false);
+                }
             }
         }
         let press = guard::press(tab);

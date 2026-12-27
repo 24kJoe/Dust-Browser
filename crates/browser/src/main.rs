@@ -4,6 +4,7 @@
 #![recursion_limit = "512"]
 
 mod app;
+mod bring;
 mod downloads;
 mod engine;
 mod events;
@@ -13,6 +14,7 @@ mod guesses;
 mod jump;
 mod lists;
 mod popup;
+mod problems;
 mod seal;
 mod shortcuts;
 mod store;
@@ -45,6 +47,11 @@ use windows::core::{HSTRING, Result, w};
 const ARRIVAL: usize = 0x4475_7374;
 /// Every other timer has the number of a tab.
 const NAP_TIMER: usize = usize::MAX;
+const WARM_TIMER: usize = usize::MAX - 4;
+
+pub(crate) fn warm_profiles_soon() {
+    unsafe { SetTimer(Some(dispatcher()), WARM_TIMER, 1500, None); }
+}
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -58,6 +65,7 @@ fn main() {
 }
 
 fn run() -> std::result::Result<(), String> {
+    let began = problems::now();
     unsafe {
         let _ = SetDefaultDllDirectories(LOAD_LIBRARY_SEARCH_SYSTEM32);
         let _ = SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -67,6 +75,7 @@ fn run() -> std::result::Result<(), String> {
     let (mut data_dir, mut person) = (None, None);
     let mut beside: Option<(i32, i32)> = None;
     let (mut restarted, mut launch) = (false, Launch::Show);
+    let mut begin = Begin::Shown;
     let (mut from, mut url) = (None, None);
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
@@ -82,12 +91,18 @@ fn run() -> std::result::Result<(), String> {
             beside = args.next().and_then(|a| { let (x, y) = a.to_str()?.split_once(',')?; Some((x.parse().ok()?, y.parse().ok()?)) });
         } else if arg == "--open" {
             url = args.next().and_then(|a| a.into_string().ok());
+        } else if arg == "--version" {
+            return say_version();
         } else if arg == "--self-check" {
             return self_check();
         } else if arg == "--tell-when-started" {
             args.next().map(PathBuf::from).into_iter().for_each(update::tell_when_started);
         } else if arg == "--tabs-back" {
             update::bring_tabs_back();
+        } else if arg == "--ready" {
+            begin = Begin::Ready;
+        } else if arg == "--behind" {
+            begin = Begin::Behind;
         } else if arg == "--private" {
             launch = Launch::Private;
         } else if arg == "--new-window" {
@@ -113,6 +128,8 @@ fn run() -> std::result::Result<(), String> {
     let data_dir = std::fs::canonicalize(&data_dir).unwrap_or(data_dir);
     // The engine does not accept the \\?\ form.
     let root = PathBuf::from(data_dir.to_string_lossy().trim_start_matches(r"\\?\").to_owned());
+    problems::watch(&root);
+    window::look_at_graphics();
     let profiles = Profiles::load(&root).map_err(|e| failed("The list of profiles couldn't be read. Try again in a moment.", &e))?;
     // A profile that was deleted meanwhile gives way to the usual one.
     let guest = person.as_deref() == Some(profiles::GUEST);
@@ -123,8 +140,12 @@ fn run() -> std::result::Result<(), String> {
     let name = instance_name(&data_dir);
     let Some(_only_copy) = claim(&name, if restarted { 100 } else { 1 }) else {
         match from {
+            // It runs already, and everyone who wants to see it asks for that.
+            _ if begin != Begin::Shown => {}
             Some(from) => {
-                call(&data_dir, &Arrival { from, url, beside });
+                // The other one may just be starting.
+                let arrival = Arrival { from, url, beside };
+                (0..100).any(|_| { let heard = call(&data_dir, &arrival); if !heard { sleep(Duration::from_millis(50)) } heard });
             }
             None if url.is_some() => {
                 call(&data_dir, &Arrival { from: 0, url, beside: None });
@@ -145,8 +166,9 @@ fn run() -> std::result::Result<(), String> {
     let place = root.clone();
     let data = Data::open(&data_dir, root.clone(), person)
         .map_err(|e| failed("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.", &e))?;
-    let ended = start(&name, data, launch == Launch::Private, (from.is_some() || url.is_some()).then(|| Arrival { from: from.unwrap_or(0), url, beside })).map_err(|e| {
-        failed("Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11.", &e)
+    let ended = start(&name, data, begin, launch == Launch::Private, (from.is_some() || url.is_some()).then(|| Arrival { from: from.unwrap_or(0), url, beside }), began).map_err(|e| {
+        problems::note_start(&e);
+        failed("Dust couldn't start. The part of Windows 11 that shows pages (WebView2) is missing.", &e)
     });
     if guest {
         loader::let_go();
@@ -156,6 +178,26 @@ fn run() -> std::result::Result<(), String> {
         update::at_the_end(&place);
     }
     ended
+}
+
+/// How much of Dust is seen when it starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Begin {
+    Shown,
+    /// A profile that is about to be wanted: its window is made, but waits behind the one that shows.
+    Behind,
+    /// Without a window, so that the first one opens at once.
+    Ready,
+}
+
+/// Answers whoever asks from a command line, without opening anything.
+fn say_version() -> std::result::Result<(), String> {
+    use std::io::Write;
+    unsafe {
+        let _ = windows::Win32::System::Console::AttachConsole(windows::Win32::System::Console::ATTACH_PARENT_PROCESS);
+    }
+    let _ = writeln!(std::io::stdout(), "Dust {}", env!("CARGO_PKG_VERSION"));
+    Ok(())
 }
 
 /// A new version proves that it can run on this computer, before it takes the place of the one that is there.
@@ -253,18 +295,38 @@ fn wake_existing(name: &HSTRING, launch: Launch) {
     }
 }
 
-fn start(name: &HSTRING, data: Data, private: bool, arriving: Option<Arrival>) -> webview2_com::Result<()> {
+fn start(name: &HSTRING, data: Data, begin: Begin, private: bool, arriving: Option<Arrival>, began: u64) -> webview2_com::Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let instance = window::register_classes()?;
         tools::register_class(instance);
         let dispatcher = create_dispatcher(instance, name)?;
         set_dispatcher(dispatcher);
+        if !window::in_background() {
+            window::hear_of_low_memory();
+        }
         SetTimer(Some(dispatcher), NAP_TIMER, if window::test_setting("BROWSER_TEST_SLEEP_MS").is_some() { 300 } else { 60_000 }, None);
-        let mut app = App::new(data, arriving)?;
-        app.open_window(private)?;
+        // Paint the native skeleton before starting WebView2. A cold/crash-recovery
+        // engine can take seconds, and must not leave an empty unresponsive window.
+        let opening = if begin == Begin::Shown && arriving.is_none() {
+            Some(data.opening(private)?)
+        } else { None };
+        let mut app = match App::new(data, arriving, opening) {
+            Ok(app) => app,
+            Err(e) => { if let Some(hwnd)=opening { window::destroy(hwnd); } return Err(e) },
+        };
+        match begin {
+            Begin::Shown => {
+                app.began = Some(began);
+                app.open_window(private)?;
+            }
+            Begin::Behind => app.open_behind()?,
+            Begin::Ready => app.begin_waiting(),
+        }
         app.fill_taskbar();
         APP.set(Some(app));
+        // What an earlier Dust could not tell any more.
+        problems::send(Duration::from_secs(if window::in_background() { 1 } else { 20 }));
         drain();
         let mut message = MSG::default();
         while GetMessageW(&mut message, None, 0, 0).0 > 0 {
@@ -302,7 +364,13 @@ fn drain() {
             && let Some(app) = app.as_mut()
         {
             while let Some(event) = next() {
-                app.handle(event);
+                let mut name = String::new();
+                match &event {
+                    Event::Ui(_, command) => name = format!("Ui:{}", problems::name_of(command)),
+                    Event::Popup(command) => name = format!("Popup:{}", problems::name_of(command)),
+                    event => name += &problems::name_of(event),
+                }
+                problems::timed(|| name, || app.handle(event));
             }
         }
     });
@@ -323,6 +391,17 @@ unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPAR
             return LRESULT(1);
         }
         WM_TIMER if wparam.0 == NAP_TIMER => post(Event::Nap),
+        WM_TIMER if wparam.0 == WARM_TIMER => {
+            unsafe { let _ = KillTimer(Some(hwnd), WARM_TIMER); }
+            post(Event::WarmProfiles);
+        }
+        WM_INPUT => {
+            if window::is_press(lparam) {
+                post(Event::Pressed);
+            }
+            // Windows wants to clean up after it.
+            return unsafe { DefWindowProcW(hwnd, message, wparam, lparam) };
+        }
         WM_TIMER if wparam.0 == MENU_TIMER => post(Event::MenuTick),
         WM_TIMER if wparam.0 == LOOK_TIMER => post(Event::Look),
         WM_TIMER if wparam.0 == FOCUS_TIMER => {

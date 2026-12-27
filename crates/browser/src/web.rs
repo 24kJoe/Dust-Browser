@@ -59,13 +59,22 @@ impl Web {
 
     /// The same with more lines about the question.
     pub fn get_with(&self, place: &Place, path: &str, largest: usize, headers: &str) -> std::result::Result<Vec<u8>, Problem> {
+        self.ask(place, path, largest, headers, None)
+    }
+
+    /// Sends a few words, as in a form.
+    pub fn post(&self, place: &Place, path: &str, headers: &str, body: &[u8]) -> std::result::Result<Vec<u8>, Problem> {
+        self.ask(place, path, 100_000, headers, Some(body))
+    }
+
+    fn ask(&self, place: &Place, path: &str, largest: usize, headers: &str, body: Option<&[u8]>) -> std::result::Result<Vec<u8>, Problem> {
         unsafe {
             let connection = Handle::new(WinHttpConnect(self.0.0, &HSTRING::from(place.host), place.port, 0))?;
             let flags = if place.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-            let request = Handle::new(WinHttpOpenRequest(connection.0, w!("GET"), &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
+            let request = Handle::new(WinHttpOpenRequest(connection.0, if body.is_some() { w!("POST") } else { w!("GET") }, &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
             WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&WINHTTP_DISABLE_COOKIES.to_ne_bytes()))?;
             let headers: Vec<u16> = headers.encode_utf16().collect();
-            WinHttpSendRequest(request.0, Some(&headers).filter(|h| !h.is_empty()).map(Vec::as_slice), None, 0, 0, 0)?;
+            WinHttpSendRequest(request.0, Some(&headers).filter(|h| !h.is_empty()).map(Vec::as_slice), body.map(|b| b.as_ptr().cast()), body.map_or(0, |b| b.len() as u32), body.map_or(0, |b| b.len() as u32), 0)?;
             WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
             let (mut status, mut size) = (0u32, 4u32);
             WinHttpQueryHeaders(request.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some((&raw mut status).cast()), &mut size, std::ptr::null_mut())?;

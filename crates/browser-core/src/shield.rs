@@ -1,6 +1,6 @@
 //! Decides what a page may load, which windows it may open and where it may send someone. The lists come from the web, see `Lists`.
 
-use crate::{Url, film::Film};
+use crate::{Url, film::{Film, is_film_site}, stand::{Instead, resources}, stores::Tracking};
 use adblock::{Engine, lists::{FilterSet, ParseOptions}, request::Request};
 use std::collections::HashSet;
 
@@ -46,7 +46,7 @@ impl Own {
     pub fn read(text: &str) -> Self {
         let (mut rules, mut bad, mut good) = (FilterSet::new(true), Vec::new(), 0);
         for (at, line) in text.lines().map(str::trim).enumerate().filter(|(_, l)| !l.is_empty() && !l.starts_with('!')) {
-            if is_useful(line) && rules.add_filter(line, ParseOptions::default()).is_ok() { good += 1 } else { bad.push(at + 1) }
+            if is_useful(line) && !line.contains("+js(") && rules.add_filter(line, ParseOptions::default()).is_ok() { good += 1 } else { bad.push(at + 1) }
         }
         Self { engine: Engine::from_filter_set(rules, true), bad, good }
     }
@@ -63,14 +63,14 @@ impl Own {
     }
 
     pub fn hiding_for(&self, hiding: &Hiding, classes: &[String], ids: &[String]) -> String {
-        if hiding.more { hide(self.engine.hidden_class_id_selectors(classes, ids, &hiding.except)) } else { String::new() }
+        if hiding.more { hide_names(self.engine.hidden_class_id_selectors(classes, ids, &hiding.except)) } else { String::new() }
     }
 }
 
 impl Hiding {
     /// Shows again what a rule of the person's own says must stay.
     pub fn spare(&self, css: String) -> String {
-        self.except.iter().fold(css, |css, s| css.replace(&hide([s.clone()]), ""))
+        self.except.iter().fold(css, |css, s| css.replace(&hide([s.clone()]), "").replace(&hide_names([s.clone()]), ""))
     }
 }
 
@@ -103,6 +103,12 @@ pub enum Verdict {
     /// Not opened, but the person can still say that they want it.
     Ask,
     Drop,
+}
+
+impl std::fmt::Debug for Shield {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Shield")
+    }
 }
 
 impl Shield {
@@ -139,7 +145,7 @@ impl Shield {
         for host in betting.lines().filter_map(|l| l.strip_prefix("0.0.0.0 ")).map(str::trim).filter(|h| h.contains('.') && *h != "0.0.0.0") {
             let _ = leads.add_filter(&format!("||{host}^$document"), ParseOptions::default());
         }
-        Self { loads: Engine::from_filter_set(loads, true), trackers: Engine::from_filter_set(trackers, true), leads: Engine::from_filter_set(leads, true), film: Film::read(lists) }
+        Self { loads: ready(Engine::from_filter_set(loads, true)), trackers: ready(Engine::from_filter_set(trackers, true)), leads: Engine::from_filter_set(leads, true), film: Film::read(lists) }
     }
 
     /// Ready to use again without reading the lists, which takes much longer.
@@ -163,7 +169,7 @@ impl Shield {
             engine.deserialize(bytes).ok()?;
             Some(engine)
         };
-        Some(Self { loads: read(&first)?, trackers: read(&follow)?, leads: read(second)?, film: serde_json::from_slice(&film).ok()? })
+        Some(Self { loads: ready(read(&first)?), trackers: ready(read(&follow)?), leads: read(second)?, film: serde_json::from_slice(&film).ok()? })
     }
 
     pub fn film(&self) -> &Film {
@@ -175,13 +181,23 @@ impl Shield {
         Request::new(url, page, kind).is_ok_and(|r| self.loads.check_network_request(&r).matched)
     }
 
-    /// What this part of a page is, if it should not load.
-    pub fn stops(&self, url: &str, page: &str, kind: &str, trackers: bool) -> Option<What> {
+    /// What this part of a page is, if it should not load, and what the page gets in its place. Without anything it is refused.
+    pub fn stops(&self, url: &str, page: &str, kind: &str, ads: bool, trackers: Tracking) -> Option<(What, Option<Instead>)> {
         let request = Request::new(url, page, kind).ok()?;
-        if self.loads.check_network_request(&request).matched {
-            return Some(What::Ad);
+        let ad = self.loads.check_network_request(&request);
+        let asked = match trackers {
+            Tracking::Off => false,
+            Tracking::Basic => request.is_third_party,
+            Tracking::Balanced | Tracking::Strict => true,
+        };
+        // The lists let some trackers through where a site needs them. Only the strictest level doesn't.
+        let follows = asked.then(|| self.trackers.check_network_request(&request)).filter(|f| f.matched || trackers == Tracking::Strict && f.filter.is_some());
+        let named = |found: Option<String>| found.and_then(|data| Instead::read(&data));
+        if ads && ad.matched {
+            return Some((What::Ad, named(ad.redirect).or_else(|| named(follows.and_then(|f| f.redirect))).or_else(|| Instead::usual(url, kind))));
         }
-        (trackers && self.trackers.check_network_request(&request).matched).then_some(What::Tracker)
+        // Pages get along without these. Something empty in their place would only confuse the ones that use them.
+        follows.map(|f| (What::Tracker, named(f.redirect)))
     }
 
     /// Whether this is a page that nobody goes to on purpose from there: an advertiser or a betting site.
@@ -193,6 +209,16 @@ impl Shield {
         listed || is_betting(url) || self.blocks(url.as_str(), from.as_str(), "subdocument")
     }
 
+    /// What the lists' rules for this very site do inside its pages, as calls of `act`. The film sites have a script of their own.
+    pub fn page_rules(&self, page: &Url, ads: bool, trackers: bool) -> String {
+        if page.host_str().is_none_or(is_film_site) {
+            return String::new();
+        }
+        let of = |engine: &Engine| engine.url_cosmetic_resources(page.as_str()).injected_script;
+        let (ads, follow) = (if ads { of(&self.loads) } else { String::new() }, if trackers { of(&self.trackers) } else { String::new() });
+        [ads, follow].iter().filter(|s| !s.is_empty()).map(|s| format!("(() => {{\n{s}}})();\n")).collect()
+    }
+
     pub fn hiding(&self, page: &str) -> Hiding {
         let found = self.loads.url_cosmetic_resources(page);
         Hiding { css: hide(found.hide_selectors), more: !found.generichide, except: found.exceptions }
@@ -200,7 +226,7 @@ impl Shield {
 
     /// Rules for names that this page really uses. There are far too many for a page to get them all.
     pub fn hiding_for(&self, hiding: &Hiding, classes: &[String], ids: &[String]) -> String {
-        if hiding.more { hide(self.loads.hidden_class_id_selectors(classes, ids, &hiding.except)) } else { String::new() }
+        if hiding.more { hide_names(self.loads.hidden_class_id_selectors(classes, ids, &hiding.except)) } else { String::new() }
     }
 }
 
@@ -209,9 +235,23 @@ fn hide(selectors: impl IntoIterator<Item = String>) -> String {
     selectors.into_iter().filter(|s| !s.contains(['{', '}'])).map(|s| format!("{s}{{display:none!important}}")).collect()
 }
 
-/// Leaves out what only works with scripts inside the page, which Dust does not add.
+/// Names that nearly nobody but a page on the lookout for blockers gives to anything.
+const BAIT: [&str; 14] = [".adsbox", ".pub_300x250", ".pub_300x250m", ".pub_728x90", ".text-ad", ".textAd", ".text_ad", ".text_ads", ".text-ads", ".text-ad-links", ".ad-text", ".adSense", ".adBlock", ".ad-placement"];
+
+/// The same for names that a page uses anywhere. Pages put something with such a name where nobody sees it, and look whether it goes away. That stays.
+fn hide_names(selectors: impl IntoIterator<Item = String>) -> String {
+    let plain = |s: &str| s.starts_with(['.', '#']) && s[1..].chars().all(|c| c.is_alphanumeric() || matches!(c, '-' | '_'));
+    hide(selectors.into_iter().filter(|s| !BAIT.contains(&s.as_str())).map(|s| if plain(&s) { s + r#":not([style*="left:-"],[style*="left: -"],[style*="top:-"],[style*="top: -"],[style*="height:1px"],[style*="height: 1px"])"# } else { s }))
+}
+
+fn ready(mut engine: Engine) -> Engine {
+    engine.use_resources(resources());
+    engine
+}
+
+/// Leaves out what Dust has nothing for.
 fn is_useful(line: &str) -> bool {
-    !line.is_empty() && !line.starts_with(['!', '[']) && !["+js(", ":has-text(", ":matches-", ":upward(", ":remove(", ":style(", ":xpath(", ":-abp-", ":others(", ":watch-attr("].iter().any(|word| line.contains(word))
+    !line.is_empty() && !line.starts_with(['!', '[']) && ![":has-text(", ":matches-", ":upward(", ":remove(", ":style(", ":xpath(", ":-abp-", ":others(", ":watch-attr("].iter().any(|word| line.contains(word))
 }
 
 /// Rules about windows, which the filter engine does not know, as rules about pages. The second is what remains for other things.
@@ -321,9 +361,24 @@ mod tests {
     fn trackers_are_told_apart_and_can_be_let_through() {
         let s = Shield::build_with(&["||ads.example^\n@@||good.example^".into()], &["||follow.example^\n||good.example^".into()], "");
         for s in [&s, &Shield::from_bytes(&s.to_bytes()).unwrap()] {
-            let stops = |host: &str, on| s.stops(&format!("https://{host}/a.js"), "https://news.example/", "script", on);
+            let stops = |host: &str, on| s.stops(&format!("https://{host}/a.js"), "https://news.example/", "script", true, if on { Tracking::Balanced } else { Tracking::Off }).map(|(what, _)| what);
             assert_eq!([stops("ads.example", false), stops("follow.example", true), stops("follow.example", false), stops("good.example", true)], [Some(What::Ad), Some(What::Tracker), None, None]);
+            // Whoever looks whether an advertisement arrives gets something, and what only follows people is refused.
+            assert_eq!(s.stops("https://ads.example/a.js", "https://news.example/", "script", true, Tracking::Balanced).unwrap().1.unwrap().kind, "application/javascript");
+            assert_eq!(s.stops("https://follow.example/a.js", "https://news.example/", "script", true, Tracking::Balanced).unwrap().1, None);
         }
+    }
+
+    #[test]
+    fn every_level_against_trackers_holds_back_more_than_the_one_before() {
+        let s = Shield::build_with(&["||ads.example^".into()], &["||follow.example^\n||needed.example^\n@@||needed.example^$domain=news.example".into()], "");
+        let held = |level, ads| ["https://follow.example/a.js", "https://follow.example/own.js", "https://needed.example/a.js", "https://ads.example/a.js", "https://plain.example/a.js"].iter().enumerate()
+            .map(|(i, url)| s.stops(url, if i == 1 { "https://follow.example/" } else { "https://news.example/" }, "script", ads, level).is_some()).collect::<Vec<_>>();
+        assert_eq!(held(Tracking::Off, true), [false, false, false, true, false]);
+        assert_eq!(held(Tracking::Basic, true), [true, false, false, true, false]);
+        assert_eq!(held(Tracking::Balanced, true), [true, true, false, true, false]);
+        assert_eq!(held(Tracking::Strict, true), [true, true, true, true, false]);
+        assert_eq!(held(Tracking::Balanced, false), [true, true, false, false, false], "without the ad blocker");
     }
 
     #[test]
@@ -336,6 +391,27 @@ mod tests {
         assert!(mine.css.contains(".box"));
         let names = lists.hiding_for(&lists.hiding("https://news.example/"), &["banner".into()], &[]);
         assert_eq!((names.contains(".banner"), mine.spare(names).contains(".banner")), (true, false));
+    }
+
+    #[test]
+    fn rules_for_one_site_call_only_what_dust_knows() {
+        let s = Shield::build(&["news.example,films.*##+js(set, ads.on, false)\nnews.example##+js(nostif, \"adblock\", 500)\nnews.example##+js(trusted-anything, x)\nfilms.*#@#+js(set, ads.on, false)\nwww.youtube.com##+js(set, a, 1)\n||ima.example^$script,redirect=google-ima.js\n||probe.example^$redirect-rule=noopjs".into()], "");
+        for s in [&s, &Shield::from_bytes(&s.to_bytes()).unwrap()] {
+            let rules = |page: &str| s.page_rules(&url(page), true, true);
+            let news = rules("https://www.news.example/a");
+            assert!(news.contains(r#"dust_set("ads.on", "false")"#) && news.contains("dust_nostif(") && !news.contains("trusted"), "{news}");
+            assert_eq!([rules("https://films.example/"), rules("https://other.example/"), rules("https://www.youtube.com/")], ["", "", ""]);
+            let got = |url: &str| s.stops(url, "https://news.example/", "script", true, Tracking::Balanced).map(|(_, instead)| String::from_utf8(instead.unwrap().bytes).unwrap());
+            assert!(got("https://ima.example/sdk.js").unwrap().contains("AdsLoader"));
+            // Only says what to give if another rule stops it.
+            assert_eq!(got("https://probe.example/a.js"), None);
+        }
+    }
+
+    #[test]
+    fn something_put_out_of_sight_to_find_blockers_stays() {
+        let css = hide_names([".adsbox".into(), ".banner".into(), "#top > .ad".into()]);
+        assert!(!css.contains(".adsbox") && css.contains(".banner:not(") && css.contains("#top > .ad{"), "{css}");
     }
 
     #[test]

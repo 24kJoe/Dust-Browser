@@ -19,7 +19,7 @@ const LARGEST: usize = 12_000_000;
 /// YouTube changes often, and the lists follow within a day.
 const FRESH: Duration = Duration::from_secs(24 * 3600);
 /// Goes up when Dust reads the lists in another way, so that an older file is made anew.
-const FORM: &str = "shield-3.bin";
+const FORM: &str = "shield-4.bin";
 
 fn age(file: &Path) -> Option<Duration> {
     fs::metadata(file).ok()?.modified().ok()?.elapsed().ok()
@@ -62,7 +62,9 @@ pub fn prepare(root: &Path, window: isize, anew: bool) {
         // Another profile may be writing it too, so each has its own name until it is whole.
         let part = folder.join(format!("{own}.tmp"));
         // Only the newest form is of use.
-        let _ = fs::remove_file(folder.join("shield-2.bin"));
+        for old in ["shield-2.bin", "shield-3.bin"] {
+            let _ = fs::remove_file(folder.join(old));
+        }
         let _ = fs::create_dir_all(&folder).and_then(|()| fs::write(&part, shield.to_bytes())).and_then(|()| fs::rename(&part, &file));
         tell_from_afar(window, Distant::Shield { shield: Some(Arc::new(shield)), at: made(&file) });
     });

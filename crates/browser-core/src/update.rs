@@ -87,6 +87,14 @@ pub struct Updates {
     pub refused: Vec<String>,
     /// The version whose installer was checked and waits in the folder.
     pub ready: Option<String>,
+    /// The version whose page of news was opened last, or that was the first one here.
+    pub seen: Option<String>,
+    /// Whether a finished update is counted on the website. Only that, without who or where.
+    pub count: bool,
+    /// Whether nothing is told about problems in Dust itself.
+    pub quiet: bool,
+    /// Whether the person was told that a report had been sent.
+    pub told: bool,
 }
 
 /// One file of a release.

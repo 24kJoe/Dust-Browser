@@ -11,10 +11,17 @@ const calm = matchMedia("(prefers-reduced-motion: reduce)");
 /** Runs an animation of transform and opacity only, which never makes the page measure itself again.
     People who asked Windows for less movement get the fades without the movement. */
 const play = (node, frames, duration) => {
-  if (calm.matches) frames = frames.map(({ transform, ...rest }) => rest);
+  // The same on a computer that draws slowly, and in half the time.
+  const { classList } = document.documentElement, light = classList.contains("light-work");
+  if (light) duration = classList.contains("bare-work") ? 0 : Math.min(duration, 90);
+  if (calm.matches || light) frames = frames.map(({ transform, translate, scale, ...rest }) => rest);
   if (!frames.some(f => Object.keys(f).length)) return null;
+  globalThis.watchPace?.();
   return node.animate(frames, { duration, easing: "cubic-bezier(.23, 1, .32, 1)" });
 };
+
+/** What a list says while there is nothing in it: always with the same air around it. */
+const nothing = (glyph, text, more) => el("div", { className: "nothing" }, el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), el("p", { textContent: text }), ...(more ? [el("small", { textContent: more })] : []));
 
 /** A switch on a page. */
 const toggle = (label, on, onchange) => el("input", { type: "checkbox", className: "switch", role: "switch", ariaLabel: label, checked: on, onchange });

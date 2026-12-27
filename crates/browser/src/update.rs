@@ -11,6 +11,8 @@ use windows::core::Owned;
 
 /// Whose releases on GitHub these are. Another one can be given while building.
 const SOURCE: &str = match option_env!("DUST_RELEASES") { Some(source) => source, None => "24kJoe/Dust-Browser" };
+/// Dust's own website. It carries the newest installer, and the page that tells what is new.
+pub const SITE: &str = match option_env!("DUST_SITE") { Some(site) => site, None => "https://dust-browser.vercel.app" };
 /// Made by `node shipping/new-key.mjs`. Empty until then, and Dust says so instead of trusting anything.
 const KEY: &str = include_str!("../update-key.txt");
 const LARGEST: usize = 300_000_000;
@@ -19,6 +21,7 @@ pub const NOW: &str = env!("CARGO_PKG_VERSION");
 pub const ARCH: &str = if cfg!(target_arch = "aarch64") { "arm64" } else if cfg!(target_arch = "x86") { "x86" } else { "x64" };
 
 /// What looking for a release led to.
+#[derive(Debug)]
 pub enum News {
     /// None is newer. The second says whether there are any releases at all.
     Newest(bool),
@@ -98,10 +101,42 @@ pub fn look(root: &Path, window: isize, channel: Channel, refused: Vec<String>, 
     });
 }
 
+/// A page of the website, in the language Dust speaks.
+pub fn on_the_site(path: &str) -> Option<Url> {
+    let base = test_store().map_or_else(|| SITE.to_owned(), |t| t.as_str().trim_end_matches('/').to_owned());
+    let mut url = Url::parse(&format!("{base}{path}")).ok()?;
+    url.query_pairs_mut().append_pair("lang", crate::words::now().code());
+    Some(url)
+}
+
+/// Adds one to the number of finished updates on the website. Nothing but these words is sent.
+pub fn count_one(channel: Channel) {
+    std::thread::spawn(move || {
+        let (Ok(web), Some(url)) = (Web::new(15_000), Url::parse(SITE).ok()) else { return };
+        let (host, secure, port) = match test_store() { Some(t) => ("127.0.0.1".to_owned(), false, t.port().unwrap_or(80)), None => (url.host_str().unwrap_or_default().to_owned(), true, 443) };
+        let body = serde_json::json!({ "event": "update_completed", "platform": "windows", "channel": channel }).to_string();
+        let _ = web.post(&Place { host: &host, port, secure }, "/api/v1/metrics/report", "Content-Type: application/json\r\nX-Dust-Metrics: 1", body.as_bytes());
+    });
+}
+
+/// Asks the website first and then GitHub. Neither is trusted: only what carries the maker's signature counts.
 fn find(folder: &Path, channel: Channel, refused: &[String], whole: bool) -> Result<News, Problem> {
+    let mut said = News::Unreachable;
+    for list in [format!("{SITE}/api/v1/updates/feed"), format!("https://api.github.com/repos/{SOURCE}/releases?per_page=30")] {
+        match (find_in(&list, folder, channel, refused, whole), &said) {
+            (Ok(news @ (News::There { .. } | News::Ready { .. })), _) => return Ok(news),
+            (Ok(News::Wrong), _) => said = News::Wrong,
+            (Ok(News::Newest(any)), News::Unreachable | News::Newest(false)) => said = News::Newest(any),
+            _ => {}
+        }
+    }
+    Ok(said)
+}
+
+fn find_in(list: &str, folder: &Path, channel: Channel, refused: &[String], whole: bool) -> Result<News, Problem> {
     let (Some(key), Some(now)) = (key(), Version::read(NOW)) else { return Ok(News::Wrong) };
     let web = Web::new(30_000)?;
-    let list = match get(&web, &format!("https://api.github.com/repos/{SOURCE}/releases?per_page=30"), 8_000_000) {
+    let list = match get(&web, list, 8_000_000) {
         // GitHub says so when the project is private or not there, so there is nothing to fetch.
         Err(Problem::Refused) => return Ok(News::Unreachable),
         list => list?,

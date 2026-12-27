@@ -44,7 +44,7 @@ impl SavedGroups {
             // The file may have been changed by hand.
             let clean = Group::new(&g.name, &g.color);
             (g.name, g.color) = (clean.name, clean.color);
-            g.tabs.retain(|t| crate::Url::parse(&t.url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")));
+            g.tabs.retain(|t| crate::Url::parse(&t.url).is_ok_and(|u| matches!(u.scheme(), "http" | "https") || u.as_str() == crate::stores::HOME || u.scheme() == "dust" && crate::address::own_page(u.as_str()).is_some()));
         }
         let next = file.list.iter().map(|g| g.id + 1).max().unwrap_or(1).max(file.next).max(1);
         Ok(Self { path, list: file.list, next })

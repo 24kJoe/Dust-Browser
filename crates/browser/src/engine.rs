@@ -2,7 +2,7 @@
 
 use crate::{events::*, guard};
 use crate::shortcuts::{Shortcut, shortcut};
-use browser_core::{Url, media::Media, download_risk::is_risky, shield::Verdict, focus, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}, reader::Article, stores::Tracking, words};
+use browser_core::{Url, media::Media, download_risk::is_risky, shield::Verdict, focus, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}, reader::Article, trail::{Step, Trail}, words};
 use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path, rc::Rc, sync::mpsc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
@@ -13,7 +13,7 @@ use windows::core::{BOOL, HSTRING, Interface, PWSTR, Result, w};
 
 /// ".invalid" is reserved and never exists on the internet; we answer every request to it ourselves.
 const UI_ORIGIN: &str = "https://browser-ui.invalid/";
-const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; img-src data:; style-src 'self'; script-src 'self'; font-src 'self'; \
+const UI_HEADERS: &str = "Content-Security-Policy: default-src 'none'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; \
     form-action 'none'; base-uri 'none'; frame-ancestors 'none'\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-store";
 
 /// Which of our own pages a view shows.
@@ -50,13 +50,40 @@ fn get<T: Default>(read: impl FnOnce(*mut T) -> Result<()>) -> T {
 }
 
 /// The developer tools come without Copilot, a welcome page and themes of another editor.
-const PLAIN_TOOLS: &str = "--disable-features=msEdgeCSSCopilot,msEdgeAIExplainConsoleError,msEdgeDynamicWelcome,msEdgeVSCodeThemes";
+/// The newer way of drawing builds every shape's program when it is first needed, which held the window up for half a second
+/// when a panel opened. The one before it needs a tenth.
+const PLAIN_TOOLS: &str = "--disable-features=SkiaGraphite,msEdgeCSSCopilot,msEdgeAIExplainConsoleError,msEdgeDynamicWelcome,msEdgeVSCodeThemes";
 
-pub fn create_environment(data_dir: &Path) -> webview2_com::Result<ICoreWebView2Environment> {
+/// For the oldest computers: sites hear that little movement is wanted, and pages scroll in one step.
+/// Fewer processes and the engine's own mode for small devices were measured too, and saved nothing.
+const BARE_ENGINE: &str = " --force-prefers-reduced-motion --disable-smooth-scrolling";
+
+/// Which of the two engines may start. One that is still leaving can't be joined with other options, so it is waited for, but not for long.
+fn may_be_bare(data_dir: &Path, wanted: bool) -> bool {
+    let (note, lock) = (data_dir.join("bare-engine"), data_dir.join("Engine/EBWebView/lockfile"));
+    let last = note.exists();
+    if wanted == last {
+        return last;
+    }
+    let since = std::time::Instant::now();
+    // While an engine runs, it holds this file for itself alone.
+    while std::fs::File::open(&lock).is_err_and(|e| e.kind() != std::io::ErrorKind::NotFound) {
+        if since.elapsed().as_secs() >= 3 {
+            return last;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+    let noted = if wanted { std::fs::write(&note, "") } else { std::fs::remove_file(&note) };
+    if noted.is_ok() { wanted } else { last }
+}
+
+pub fn create_environment(data_dir: &Path, bare: bool) -> webview2_com::Result<ICoreWebView2Environment> {
+    let bare = if may_be_bare(data_dir, bare) { BARE_ENGINE } else { "" };
     let options = CoreWebView2EnvironmentOptions::default();
     unsafe {
         options.set_allow_single_sign_on_using_os_primary_account(false);
-        options.set_enable_tracking_prevention(true);
+        // Dust holds trackers back itself. The engine's own layer locked up in one of eight starts and held the window up for five seconds.
+        options.set_enable_tracking_prevention(false);
         options.set_are_browser_extensions_enabled(true);
         // Crash reports stay on this computer.
         options.set_is_custom_crash_reporting_enabled(true);
@@ -65,7 +92,7 @@ pub fn create_environment(data_dir: &Path) -> webview2_com::Result<ICoreWebView2
         let more = std::env::var("BROWSER_TEST_ARGUMENTS").unwrap_or_default();
         #[cfg(not(debug_assertions))]
         let more = "";
-        options.set_additional_browser_arguments(format!("{PLAIN_TOOLS} {more}").trim().to_owned());
+        options.set_additional_browser_arguments(format!("{PLAIN_TOOLS}{bare} {more}").trim().to_owned());
     }
     let options: ICoreWebView2EnvironmentOptions = options.into();
     let (own, folder) = (data_dir.to_path_buf(), data_dir.join("Engine"));
@@ -163,6 +190,29 @@ fn block_all_permissions(core: &ICoreWebView2) -> Result<()> {
     }
 }
 
+/// The backgrounds that come with Dust, and a small picture of each.
+fn scene(name: &str) -> Option<&'static [u8]> {
+    Some(match name {
+        "silk.webp" => include_bytes!("../ui/scenes/silk.webp"),
+        "silk-small.webp" => include_bytes!("../ui/scenes/silk-small.webp"),
+        "ember.webp" => include_bytes!("../ui/scenes/ember.webp"),
+        "ember-small.webp" => include_bytes!("../ui/scenes/ember-small.webp"),
+        "velvet.webp" => include_bytes!("../ui/scenes/velvet.webp"),
+        "velvet-small.webp" => include_bytes!("../ui/scenes/velvet-small.webp"),
+        "dunes.webp" => include_bytes!("../ui/scenes/dunes.webp"),
+        "dunes-small.webp" => include_bytes!("../ui/scenes/dunes-small.webp"),
+        "mist.webp" => include_bytes!("../ui/scenes/mist.webp"),
+        "mist-small.webp" => include_bytes!("../ui/scenes/mist-small.webp"),
+        "aurora.webp" => include_bytes!("../ui/scenes/aurora.webp"),
+        "aurora-small.webp" => include_bytes!("../ui/scenes/aurora-small.webp"),
+        "nebula.webp" => include_bytes!("../ui/scenes/nebula.webp"),
+        "nebula-small.webp" => include_bytes!("../ui/scenes/nebula-small.webp"),
+        "marble.webp" => include_bytes!("../ui/scenes/marble.webp"),
+        "marble-small.webp" => include_bytes!("../ui/scenes/marble-small.webp"),
+        _ => return None,
+    })
+}
+
 /// Our own interface: built-in files only, and the only view allowed to talk to the program.
 pub fn setup_interface(
     environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, interface: OwnPage,
@@ -222,7 +272,13 @@ pub fn setup_interface(
                     Some("ui.js") => Some((include_str!("../ui/ui.js"), "text/javascript")),
                     _ => None,
                 };
-                let (body, kind) = file.map(|(text, kind)| (text.as_bytes(), kind)).or_else(|| uri.ends_with("/icons.ttf").then_some((&include_bytes!("../ui/icons.ttf")[..], "font/ttf"))).unwrap_or_default();
+                let (body, kind) = file.map(|(text, kind)| (text.as_bytes(), kind)).or_else(|| match uri.rsplit('/').next() {
+                    Some("icons.ttf") => Some((&include_bytes!("../ui/icons.ttf")[..], "font/ttf")),
+                    Some("manrope-regular.ttf") => Some((&include_bytes!("../ui/manrope-regular.ttf")[..], "font/ttf")),
+                    Some("manrope-bold.ttf") => Some((&include_bytes!("../ui/manrope-bold.ttf")[..], "font/ttf")),
+                    Some(name) => scene(name).map(|picture| (picture, "image/webp")),
+                    None => None,
+                }).unwrap_or_default();
                 let (status, reason) = if !body.is_empty() { (200, w!("OK")) } else { (404, w!("Not Found")) };
                 let headers = HSTRING::from(format!("Content-Type: {kind}; charset=utf-8\r\n{UI_HEADERS}"));
                 let stream = SHCreateMemStream(Some(body));
@@ -292,7 +348,7 @@ pub fn setup_interface(
 }
 
 /// What a site wants to tell, and the way to tell the site what became of it.
-#[derive(Default)]
+#[derive(Debug, Default)]
 pub struct NoticeText {
     pub origin: String,
     pub title: String,
@@ -391,15 +447,9 @@ pub fn ask_where(on: bool) {
 }
 
 /// What holds for a whole profile, and so for every page that is open in it.
-pub fn set_profile(core: &ICoreWebView2, tracking: Tracking, downloads: Option<&Path>) -> Result<()> {
+pub fn set_profile(core: &ICoreWebView2, downloads: Option<&Path>) -> Result<()> {
     unsafe {
         let profile: ICoreWebView2Profile6 = core.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
-        profile.SetPreferredTrackingPreventionLevel(match tracking {
-            Tracking::Off => COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_NONE,
-            Tracking::Basic => COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BASIC,
-            Tracking::Balanced => COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_BALANCED,
-            Tracking::Strict => COREWEBVIEW2_TRACKING_PREVENTION_LEVEL_STRICT,
-        })?;
         // A folder that has gone, such as one on a drive that was taken out, must not stop the page.
         if let Some(folder) = downloads.filter(|f| f.is_dir()) {
             let _ = profile.SetDefaultDownloadFolderPath(&HSTRING::from(folder.as_os_str()));
@@ -410,24 +460,22 @@ pub fn set_profile(core: &ICoreWebView2, tracking: Tracking, downloads: Option<&
 
 /// Whether the engine offers again what was typed into forms. Passwords are Dust's own matter, so the engine never asks about them.
 #[derive(Clone, Copy)]
-pub struct Keeps {
-    pub autofill: bool,
-}
+pub struct Keeps;
 
-pub fn set_keeps(core: &ICoreWebView2, keeps: Keeps) -> Result<()> {
+pub fn set_keeps(core: &ICoreWebView2, _keeps: Keeps) -> Result<()> {
     unsafe {
         let settings: ICoreWebView2Settings4 = core.Settings()?.cast()?;
         settings.SetIsPasswordAutosaveEnabled(false)?;
-        settings.SetIsGeneralAutofillEnabled(keeps.autofill)?;
+        settings.SetIsGeneralAutofillEnabled(false)?;
         let profile: ICoreWebView2Profile6 = core.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
         profile.SetIsPasswordAutosaveEnabled(false)?;
-        profile.SetIsGeneralAutofillEnabled(keeps.autofill)
+        profile.SetIsGeneralAutofillEnabled(false)
     }
 }
 
 /// A view for websites: every protection on, and no way to reach the program.
 pub fn setup_site(
-    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>, keeps: Keeps, blocks_ads: bool, opened: bool,
+    environment: &ICoreWebView2Environment, controller: &ICoreWebView2Controller, tab: TabId, policy: Rc<RefCell<HttpsPolicy>>, keeps: Keeps, watches: bool, opened: bool,
 ) -> Result<ICoreWebView2> {
     unsafe {
         let core = controller.CoreWebView2()?;
@@ -447,19 +495,26 @@ pub fn setup_site(
                 let Some(args) = args else { return Ok(()) };
                 let request = args.Request()?;
                 let (uri, kind) = (text(|v| request.Uri(v)), get(|v| args.ResourceContext(v)));
-                let stopped = core.is_some_and(|core| guard::stops(tab, &core, &uri, kind));
+                let page = core.as_ref().map(|core| text(|v| core.Source(v)));
+                let stopped = core.and_then(|core| guard::stops(tab, &core, &uri, kind));
                 let open = kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && uri.starts_with("http:");
-                if !stopped && (!open || Url::parse(&uri).is_ok_and(|url| requests.borrow().may_send(&url))) {
+                if stopped.is_none() && (!open || Url::parse(&uri).is_ok_and(|url| requests.borrow().may_send(&url))) {
                     return Ok(());
+                }
+                if let Some(Some(instead)) = stopped {
+                    let origin = Some(text(|v| request.Headers()?.GetHeader(w!("Origin"), v))).filter(|o| !o.is_empty() && o != "null").or_else(|| guard::origin(&page.unwrap_or_default()));
+                    let headers: String = guard::answer_headers(&instead, origin.as_deref()).into_iter().map(|(name, value)| format!("{name}: {value}\r\n")).collect();
+                    let stream = SHCreateMemStream(Some(&instead.bytes));
+                    return args.SetResponse(&environment.CreateWebResourceResponse(stream.as_ref(), 200, w!("OK"), &HSTRING::from(headers.trim_end()))?);
                 }
                 args.SetResponse(&environment.CreateWebResourceResponse(None, 403, w!("Blocked"), w!("Cache-Control: no-store"))?)
             })),
             &mut 0,
         )?;
         // In a window that a page opens, asking for more than this before the first visit makes the engine forget to ask at all.
-        let watching = Rc::new(Cell::new(!opened || !blocks_ads));
+        let watching = Rc::new(Cell::new(!opened || !watches));
         if !opened {
-            guard::watch_requests(&core, blocks_ads);
+            guard::watch_requests(&core, watches);
         }
         let strayed = Rc::new(RefCell::new(None));
         let gone = strayed.clone();
@@ -512,6 +567,9 @@ pub fn setup_site(
                 let fresh = flag(|v| args.IsUserInitiated(v)) && !flag(|v| args.IsRedirected(v));
                 match policy.borrow_mut().decide(&url, fresh) {
                     HttpsAction::Allow => {
+                        if let Some(core) = &core {
+                            guard::dress(core, tab, &url, false);
+                        }
                         if let Some(core) = core.filter(|_| url.scheme() != "about" && !watching.replace(true)) {
                             guard::watch_requests(&core, true);
                         }
@@ -525,6 +583,15 @@ pub fn setup_site(
                         args.SetCancel(true)?;
                         post(Event::Insecure { tab, url });
                     }
+                }
+                Ok(())
+            })),
+            &mut 0,
+        )?;
+        core.add_FrameNavigationStarting(
+            &NavigationStartingEventHandler::create(Box::new(move |core, args| {
+                if let (Some(core), Some(args)) = (core, args) && let Ok(url) = Url::parse(&text(|v| args.Uri(v))) {
+                    guard::dress(&core, tab, &url, true);
                 }
                 Ok(())
             })),
@@ -570,13 +637,18 @@ pub fn setup_site(
             &mut 0,
         )?;
         core.cast::<ICoreWebView2_11>()?.add_ContextMenuRequested(
-            &ContextMenuRequestedEventHandler::create(Box::new(move |_, args| {
+            &ContextMenuRequestedEventHandler::create(Box::new(move |core, args| {
                 let Some(args) = args else { return Ok(()) };
                 let (items, under) = (menu_items(&args.MenuItems()?)?, under(&args.ContextMenuTarget()?));
                 let at = get(|v| args.Location(v));
                 args.SetHandled(true)?;
                 let request = MenuRequest { deferral: args.GetDeferral()?, args };
-                post(Event::PageMenu { tab, request, items, under, x: at.x, y: at.y });
+                let unsure = under.editable && under.selection.is_none();
+                let menu = Event::PageMenu { tab, request, items, under, x: at.x, y: at.y };
+                match core.filter(|_| unsure) {
+                    Some(core) => ask_word(&core, menu),
+                    None => post(menu),
+                }
                 Ok(())
             })),
             &mut 0,
@@ -759,6 +831,7 @@ fn under(target: &ICoreWebView2ContextMenuTarget) -> Under {
             source: some(text(|v| target.SourceUri(v))),
             selection: some(text(|v| target.SelectionText(v))),
             editable: flag(|v| target.IsEditable(v)),
+            word: None,
         }
     }
 }
@@ -798,6 +871,33 @@ pub fn read_article(core: &ICoreWebView2, tab: TabId, show: bool) -> Result<()> 
     unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/reader.js")), &done) }
 }
 
+/// The original document from the engine's resource cache. Never refetch it:
+/// doing so could change the page or repeat a form submission.
+pub fn read_source(core: &ICoreWebView2, window: WindowId, url: String) -> Result<()> {
+    let page=core.clone();let requested=url.clone();
+    let done=CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |error,answer| {
+        let tree:serde_json::Value=serde_json::from_str(&answer).unwrap_or_default();
+        let Some(frame)=tree["frameTree"]["frame"]["id"].as_str().filter(|_|error.is_ok()) else {
+            post(Event::SourceReady{window,url:requested.clone(),text:None});return Ok(())
+        };
+        let url=requested.clone();
+        let content=CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |error,answer| {
+            use base64::{Engine,engine::general_purpose::STANDARD};
+            let value:serde_json::Value=serde_json::from_str(&answer).unwrap_or_default();
+            let text=value["content"].as_str().filter(|s|error.is_ok()&&s.len()<=8*1024*1024).and_then(|s| {
+                if value["base64Encoded"]==true {String::from_utf8(STANDARD.decode(s).ok()?).ok()} else {Some(s.to_owned())}
+            });
+            post(Event::SourceReady{window,url:url.clone(),text});Ok(())
+        }));
+        let params=serde_json::json!({"frameId":frame,"url":requested});
+        if unsafe {page.CallDevToolsProtocolMethod(w!("Page.getResourceContent"),&HSTRING::from(params.to_string()),&content)}.is_err() {
+            post(Event::SourceReady{window,url:requested.clone(),text:None});
+        }
+        Ok(())
+    }));
+    unsafe {core.CallDevToolsProtocolMethod(w!("Page.getFrameTree"),w!("{}"),&done)}
+}
+
 /// Reads the name of the error on the engine's own page about it. Its events tell many of them only as "unknown".
 pub fn error_name(core: &ICoreWebView2, tab: TabId) -> Result<()> {
     let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
@@ -822,16 +922,152 @@ pub fn help_store(core: &ICoreWebView2) -> Result<()> {
 pub fn sleep(core: &ICoreWebView2, tab: TabId) -> Result<()> {
     let page = core.clone();
     let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
-        post(Event::CanGo { tab, place: serde_json::from_str(&answer).unwrap_or_default() });
-        suspend(&page, tab)
+        let page = page.clone();
+        // A call goes on while nobody speaks. The engine itself would cut it off.
+        in_call(&page.clone(), move |calls| if !calls {
+            let (next, place) = (page.clone(), serde_json::from_str::<Option<Place>>(&answer).unwrap_or_default());
+            let told = move |list: serde_json::Value| {
+                let steps: Vec<_> = list["entries"].as_array().into_iter().flatten()
+                    .map(|e| Step { url: e["url"].as_str().unwrap_or_default().to_owned(), form: e["transitionType"] == "form_submit" }).collect();
+                let trail = Trail::read(&steps, list["currentIndex"].as_u64().unwrap_or(u64::MAX) as usize);
+                let place = place.clone().zip(trail).map(|(place, trail)| Place { trail, ..place });
+                post(Event::CanGo { tab, place });
+                let _ = suspend(&next, tab);
+            };
+            if ask(&page, "Page.getNavigationHistory", serde_json::json!({}), told).is_err() {
+                let _ = suspend(&page, tab);
+            }
+        })
     }));
     unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/rest.js")), &done) }
+}
+
+/// One question to the engine about a page, and its answer.
+fn ask(core: &ICoreWebView2, method: &str, with: serde_json::Value, then: impl Fn(serde_json::Value) + 'static) -> Result<()> {
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, answer| {
+        then(serde_json::from_str(&answer).unwrap_or_default());
+        Ok(())
+    }));
+    unsafe { core.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(with.to_string()), &done) }
+}
+
+/// Whether the page is connected to someone directly, as in a call. It is asked from outside, so that the page notices nothing.
+fn in_call(core: &ICoreWebView2, then: impl Fn(bool) + 'static) -> Result<()> {
+    use serde_json::json;
+    thread_local!(static COUNT: Cell<u32> = const { Cell::new(0) });
+    COUNT.set(COUNT.get().wrapping_add(1));
+    // Two questions at once must not throw away what the other one holds.
+    let (page, then, group) = (core.clone(), Rc::new(then), format!("dust-call-{}", COUNT.get()));
+    // A call in a frame of another site cannot be seen from here, only that the frame may use the microphone or the camera.
+    let first = "document.querySelector('iframe[allow*=microphone], iframe[allow*=camera], iframe[allow*=display-capture]') ? true : self.RTCPeerConnection?.prototype";
+    ask(core, "Runtime.evaluate", json!({ "expression": first, "objectGroup": group, "silent": true }), move |found| {
+        if found["result"]["value"] == true {
+            return then(true);
+        }
+        let Some(kind) = found["result"]["objectId"].as_str() else { return then(false) };
+        let (next, answer, otherwise, held) = (page.clone(), then.clone(), then.clone(), group.clone());
+        let asked = ask(&page, "Runtime.queryObjects", json!({ "prototypeObjectId": kind, "objectGroup": group }), move |all| {
+            let Some(all) = all["objects"]["objectId"].as_str() else { return answer(false) };
+            let (page, last, otherwise, held) = (next.clone(), answer.clone(), answer.clone(), held.clone());
+            let asked = ask(&next, "Runtime.callFunctionOn", json!({ "objectId": all, "returnByValue": true, "silent": true,
+                "functionDeclaration": "function () { for (const c of this) if (c.connectionState === 'connected') return true; return false; }" }), move |calls| {
+                let _ = ask(&page, "Runtime.releaseObjectGroup", json!({ "objectGroup": held }), |_| {});
+                last(calls["result"]["value"] == true);
+            });
+            if asked.is_err() { otherwise(false) }
+        });
+        if asked.is_err() { otherwise(false) }
+    })
 }
 
 /// Goes to where the page was before it was put away.
 pub fn scroll_to(core: &ICoreWebView2, (x, y): (i32, i32)) -> Result<()> {
     let done = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
     unsafe { core.ExecuteScript(&HSTRING::from(format!("scrollTo({{ left: {x}, top: {y}, behavior: 'instant' }})")), &done) }
+}
+
+/// Opens an address in the place of the one that shows, so that the engine's own list gets no step of its own.
+pub fn open_instead(core: &ICoreWebView2, url: &Url) {
+    let done = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
+    let _ = unsafe { core.ExecuteScript(&HSTRING::from(format!("location.replace({})", serde_json::json!(url.as_str()))), &done) };
+}
+
+/// Runs this before the scripts of the next page, and only of that one.
+pub fn before_next(core: &ICoreWebView2, script: &str) -> Result<()> {
+    let number = Rc::new(RefCell::new(HSTRING::new()));
+    let kept = number.clone();
+    let added = AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, id| {
+        *kept.borrow_mut() = HSTRING::from(id);
+        Ok(())
+    }));
+    let mut token = 0;
+    unsafe {
+        core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(script), &added)?;
+        core.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(&DOMContentLoadedEventHandler::create(Box::new(move |core, _| {
+            let id = number.take();
+            if let Some(core) = core.filter(|_| !id.is_empty()) {
+                let _ = core.RemoveScriptToExecuteOnDocumentCreated(&id);
+            }
+            Ok(())
+        })), &mut token)
+    }
+}
+
+/// The number of the page's main frame, by which the engine tells which process it is in.
+pub fn frame_of(core: &ICoreWebView2) -> Option<u32> {
+    let mut frame = 0;
+    unsafe { core.cast::<ICoreWebView2_20>().ok()?.FrameId(&mut frame).ok()? };
+    Some(frame)
+}
+
+/// Asks how much memory everything takes. Fails with engines that can't tell.
+pub fn weigh(environment: &ICoreWebView2Environment, then: impl Fn(Weights) + 'static) -> Result<()> {
+    let done = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |_, list| {
+        let mut weights = Weights { all: crate::window::memory_of(std::process::id()), ..Default::default() };
+        let Some(list) = list else { then(weights); return Ok(()) };
+        for i in 0..get(|v| unsafe { list.Count(v) }) {
+            let Ok(process) = (unsafe { list.GetValueAtIndex(i) }) else { continue };
+            let Ok(info) = (unsafe { process.ProcessInfo() }) else { continue };
+            let bytes = crate::window::memory_of(get(|v| unsafe { info.ProcessId(v) }) as u32);
+            weights.all += bytes;
+            let mut pages = std::collections::HashSet::new();
+            // The engine's iterator doesn't keep its list alive, and reading on without it ends the program.
+            let all = unsafe { process.AssociatedFrameInfos() };
+            if let Some(frames) = all.as_ref().ok().and_then(|f| unsafe { f.GetIterator().ok() }) {
+                while flag(|v| unsafe { frames.HasCurrent(v) }) {
+                    let Ok(mut frame) = (unsafe { frames.GetCurrent() }) else { break };
+                    while let Some(above) = frame.cast::<ICoreWebView2FrameInfo2>().ok().and_then(|f| unsafe { f.ParentFrameInfo().ok() }) {
+                        frame = above;
+                    }
+                    if let Ok(frame) = frame.cast::<ICoreWebView2FrameInfo2>() {
+                        pages.insert(get(|v| unsafe { frame.FrameId(v) }));
+                    }
+                    if !flag(|v| unsafe { frames.MoveNext(v) }) { break }
+                }
+            }
+            // A process with two pages stays when one of them is closed.
+            if pages.len() == 1 {
+                for page in pages { *weights.pages.entry(page).or_default() += bytes; }
+            }
+        }
+        then(weights);
+        Ok(())
+    }));
+    unsafe { environment.cast::<ICoreWebView2Environment13>()?.GetProcessExtendedInfos(&done) }
+}
+
+/// Lets one of Dust's own pages sleep until it is shown again.
+/// Asks the engine to keep less of a page in memory while nobody looks at it.
+pub fn keep_less(core: &ICoreWebView2, less: bool) {
+    unsafe {
+        if let Ok(core) = core.cast::<ICoreWebView2_19>() {
+            let _ = core.SetMemoryUsageTargetLevel(if less { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+        }
+    }
+}
+
+pub fn rest(core: &ICoreWebView2) -> Result<()> {
+    unsafe { core.cast::<ICoreWebView2_3>()?.TrySuspend(&TrySuspendCompletedHandler::create(Box::new(|_, _| Ok(())))) }
 }
 
 fn suspend(core: &ICoreWebView2, tab: TabId) -> Result<()> {
@@ -955,6 +1191,49 @@ pub fn edit(core: &ICoreWebView2, what: Edit) -> Result<()> {
 pub fn type_over(core: &ICoreWebView2, text: &str) -> Result<()> {
     let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
     unsafe { core.CallDevToolsProtocolMethod(w!("Input.insertText"), &HSTRING::from(serde_json::json!({ "text": text }).to_string()), &done) }
+}
+
+thread_local! {
+    /// Menus that wait to hear which word is under the mouse.
+    static WAITING: RefCell<(u64, HashMap<u64, Event>)> = RefCell::default();
+}
+
+fn word_script(pick: bool) -> HSTRING {
+    HSTRING::from(format!("{}({pick})", include_str!("../ui/word.js").trim_end()))
+}
+
+/// The engine's own dictionary does not start at all in some runs, so Dust looks at the word itself.
+fn ask_word(core: &ICoreWebView2, menu: Event) {
+    let number = WAITING.with_borrow_mut(|(last, all)| { *last += 1; all.insert(*last, menu); *last });
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+        menu_ready(number, serde_json::from_str(&answer).unwrap_or_default());
+        Ok(())
+    }));
+    if unsafe { core.ExecuteScript(&word_script(false), &done) }.is_err() {
+        return menu_ready(number, None);
+    }
+    let window = dispatcher().0 as isize;
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_millis(250));
+        crate::events::tell_from_afar(window, crate::events::Distant::MenuLate(number));
+    });
+}
+
+/// Opens a menu that waited, once.
+pub fn menu_ready(number: u64, found: Option<String>) {
+    if let Some(mut menu) = WAITING.with_borrow_mut(|(_, all)| all.remove(&number)) {
+        if let Event::PageMenu { under, .. } = &mut menu {
+            under.word = found.filter(|w| w.chars().count() <= 80);
+        }
+        post(menu);
+    }
+}
+
+/// Writes something else in place of the word at the cursor.
+pub fn replace_word(core: &ICoreWebView2, text: &str) -> Result<()> {
+    let (own, text) = (core.clone(), text.to_owned());
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| if answer == "null" { Ok(()) } else { type_over(&own, &text) }));
+    unsafe { core.ExecuteScript(&word_script(true), &done) }
 }
 
 /// Takes a picture of what the page shows.

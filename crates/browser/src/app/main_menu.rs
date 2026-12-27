@@ -112,7 +112,7 @@ impl App {
             vec![line(50, "tasks", "Task manager"), pin(line(21, "code", "Developer tools\tF12"), "devtools")],
         ]));
 
-        let help = more("help", "Help", vec![vec![line(16, "keyboard", "Keyboard shortcuts\tF1"), line(53, "info", "About Dust")]]);
+        let help = more("help", "Help", vec![vec![line(72, "star", "What's new"), line(73, "help", "Help on the web"), line(16, "keyboard", "Keyboard shortcuts\tF1"), line(53, "info", "About Dust")]]);
         let content = json!({
             "type": "main", "top": top,
             "sections": [{ "title": tr("Yours"), "rows": yours }, { "title": tr("This page"), "zoom": format!("{:.0}%", zoom * 100.0), "zooms": web, "rows": tools }],
@@ -126,7 +126,7 @@ impl App {
         let private = self.windows.iter().any(|w| w.id == window && w.private);
         Some(match search::engine_name(self.search_prefix(private))? {
             "Google" => ("Your Google Account", "https://myaccount.google.com/"),
-            "Bing" => ("Your Microsoft account", "https://account.microsoft.com/"),
+            "Bing" => ("Your Bing account", "https://account.microsoft.com/"),
             "Brave Search" => ("Brave Search settings", "https://search.brave.com/settings"),
             "DuckDuckGo" => ("DuckDuckGo settings", "https://duckduckgo.com/settings"),
             _ => return None,
@@ -155,10 +155,7 @@ impl App {
         // A private window shows nothing of what was visited elsewhere.
         if !private {
             if !focused {
-                groups.push(("Recently closed", self.closed.newest().take(CLOSED).map(|url| {
-                    let title = self.history.all().find(|p| p.url == *url).map_or("", |p| p.title.as_str());
-                    self.link(links, "undo", title, Link::Closed(url.clone()))
-                }).collect()));
+                groups.push(("Recently closed", self.closed.newest().take(CLOSED).map(|c| self.link(links, "undo", &c.title, Link::Closed(c.url.clone()))).collect()));
             }
             let mut seen = HashSet::new();
             groups.push(("Recent", self.history.all().filter(|p| seen.insert(p.url.as_str())).take(RECENT).map(|p| self.link(links, "globe", &p.title, Link::Page(p.url.clone()))).collect()));
@@ -214,7 +211,7 @@ impl App {
             own.push(line(63, "account", label));
         }
         if !guest {
-            own.push(line(25, "edit", "Edit this profile"));
+            own.extend([line(25, "edit", "Edit this profile"), line(67, "openLinkInNewWindow", "Put on the desktop")]);
         }
         own.extend([with_pin(line(24, "paint", "Customize Dust"), "customize", &self.look.buttons), line(62, "exit", if guest { "Close guest profile" } else { "Close this profile" })]);
         let mut groups = vec![json!({ "rows": own })];
@@ -254,6 +251,8 @@ impl App {
             8 => self.shortcut(id, Shortcut::ZoomReset),
             9 => self.show(id, View::Settings),
             53 => self.settings_at(id, "about"),
+            72 => self.update_command(id, UpdateCommand::News),
+            73 => self.update_command(id, UpdateCommand::Help),
             54 | 64 => self.show(id, View::Passwords),
             10 => self.shortcut(id, Shortcut::NewTab),
             11 => self.shortcut(id, Shortcut::NewWindow),
@@ -321,6 +320,10 @@ impl App {
                 }
             }
             61 => self.open_profile(id, GUEST),
+            67 => {
+                let person = self.person.clone();
+                self.paint_shortcut(id, &person);
+            }
             66 => if let Some(relative) = window::relative_seen() {
                 self.join_relative(id, relative);
             },

@@ -72,7 +72,7 @@ mod look {
         assert_eq!(look.style.color, None);
         assert_eq!(look.style.light.into_iter().collect::<Vec<_>>(), [("page".to_string(), "#aabbcc".to_string())]);
         assert!(look.style.corners <= 20 && look.dim <= 90);
-        assert_eq!(look.style.font, "system");
+        assert_eq!(look.style.font, "dust");
         assert_eq!(look.density, "normal");
         assert_eq!(look.buttons, ["devtools", "downloads"]);
     }
@@ -322,7 +322,7 @@ mod media {
 fn a_bookmark_can_be_renamed() {
     let dir = tempfile::tempdir().unwrap();
     let mut store = FavoritesStore::open(dir.path()).unwrap();
-    store.toggle(PageEntry { url: "https://a.test/".into(), title: "A".into(), at: 1 }).unwrap();
+    store.toggle(PageEntry { url: "https://a.test/".into(), title: "A".into(), at: 1, ..Default::default() }).unwrap();
     store.rename("https://a.test/", "  Better  ").unwrap();
     store.rename("https://a.test/", "   ").unwrap();
     let kept: Vec<PageEntry> = json_file::load(&dir.path().join("favorites.json")).unwrap();

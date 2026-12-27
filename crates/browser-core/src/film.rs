@@ -63,7 +63,7 @@ impl Film {
     }
 }
 
-fn is_film_site(site: &str) -> bool {
+pub(crate) fn is_film_site(site: &str) -> bool {
     SITES.iter().any(|s| site.strip_suffix(s).is_some_and(|rest| rest.is_empty() || rest.ends_with('.') && !rest.starts_with('~')))
 }
 

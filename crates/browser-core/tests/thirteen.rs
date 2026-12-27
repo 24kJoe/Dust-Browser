@@ -5,6 +5,15 @@ fn tab(url: &str, title: &str) -> SavedTab {
 }
 
 #[test]
+fn new_tabs_in_a_saved_group_survive_reopening() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut groups = SavedGroups::open(dir.path()).unwrap();
+    let tabs = vec![tab("https://a.test/", "A"), tab(browser_core::stores::HOME, ""), tab(browser_core::stores::HOME, "")];
+    let id = groups.keep(None, "Work", "blue", tabs.clone()).unwrap();
+    assert_eq!(SavedGroups::open(dir.path()).unwrap().get(id).unwrap().tabs, tabs);
+}
+
+#[test]
 fn a_group_stays_when_its_tabs_are_gone() {
     let dir = tempfile::tempdir().unwrap();
     let mut groups = SavedGroups::open(dir.path()).unwrap();

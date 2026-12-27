@@ -87,17 +87,29 @@ fn text(read: impl FnOnce(*mut PWSTR) -> Result<()>) -> String {
     if read(&mut found).is_ok() { take_pwstr(found) } else { String::new() }
 }
 
+/// Without it there is nothing to draw this window with, and Dust could not run either. Says whether it is there now.
+fn get_runtime(folder: &std::path::Path) -> bool {
+    let ask = |text: &str| unsafe { MessageBoxW(None, &HSTRING::from(text), w!("Dust"), MB_YESNO | MB_ICONINFORMATION) == IDYES };
+    if !ask(&tr("Dust needs WebView2, a free part of Windows that this computer does not have. Get it from Microsoft now? It shows its own window and takes a few minutes.")) {
+        return false;
+    }
+    let got = crate::runtime::get(folder);
+    if loader::version(folder).is_some() {
+        return true;
+    }
+    let why = got.err().unwrap_or_default();
+    if ask(&format!("{}\n\n{}", tr("WebView2 couldn't be installed. Open its page to get it by hand?"), browser_core::say!("Details: {0}", why))) {
+        unsafe {
+            ShellExecuteW(None, w!("open"), w!("https://developer.microsoft.com/microsoft-edge/webview2/"), None, None, SW_SHOWNORMAL);
+        }
+    }
+    false
+}
+
 pub fn open(wish: Wish, place: Place) -> std::result::Result<(), String> {
     // The engine wants a folder of its own, which goes again afterwards.
     let folder = std::env::temp_dir().join(format!("dust-setup-{}", std::process::id()));
-    if loader::version(&folder).is_none() {
-        // Without it there is nothing to draw this window with, and Dust could not run either.
-        let question = tr("Dust needs the Microsoft Edge WebView2 Runtime, which this computer does not have. Open Microsoft's page to get it?");
-        unsafe {
-            if MessageBoxW(None, &HSTRING::from(question), w!("Dust"), MB_YESNO | MB_ICONINFORMATION) == IDYES {
-                ShellExecuteW(None, w!("open"), w!("https://developer.microsoft.com/microsoft-edge/webview2/"), None, None, SW_SHOWNORMAL);
-            }
-        }
+    if loader::version(&folder).is_none() && !get_runtime(&folder) {
         tidy(&folder);
         return Ok(());
     }

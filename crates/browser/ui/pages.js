@@ -14,6 +14,25 @@ const REASONS = {
   other: h => [tr("{0} didn't open", h), tr("Something went wrong on the way."), [tr("Try again in a moment")]],
 };
 
+views.source = () => {
+  const tools=el("header",{id:"dust-source-tools"},el("b",{textContent:tr("Page source")}),el("span",{id:"source-origin",dir:"ltr"}));
+  const find=el("input",{id:"source-find",className:"box",type:"search",ariaLabel:tr("Find in source"),placeholder:tr("Find in source")});
+  const code=el("textarea",{id:"source-code",readOnly:true,spellcheck:false,wrap:"off",ariaLabel:tr("Page source")});
+  const wrap=button(tr("Wrap lines"),()=>{const on=code.wrap==="off";code.wrap=on?"soft":"off";wrap.ariaPressed=String(on)});wrap.ariaPressed="false";
+  const count=el("small",{id:"source-count",role:"status"});
+  const search=back=>{const needle=find.value.toLowerCase();if(!needle)return;const text=code.value.toLowerCase(),from=back?code.selectionStart-1:code.selectionEnd;
+    let at=back?text.lastIndexOf(needle,from):text.indexOf(needle,from);if(at<0)at=back?text.lastIndexOf(needle):text.indexOf(needle);
+    count.textContent=at<0?tr("Nothing matches"):"";if(at>=0){code.setSelectionRange(at,at+needle.length);code.scrollTop=(code.value.slice(0,at).match(/\n/g)?.length??0)*20;}
+  };
+  find.onkeydown=e=>{if(e.key==="Enter"){e.preventDefault();search(e.shiftKey)}};
+  find.oninput=()=>{code.setSelectionRange(0,0);search(false)};
+  tools.append(find,wrap,count);
+  send("source");return el("section",{className:"source-page"},tools,code);
+};
+function showSource({url,text}) {
+  const code=$("source-code");if(!code)return;code.value=text;$("source-origin").textContent=url;
+}
+
 /** Dunes, and a track that ends before it arrives. */
 function drawing(why) {
   const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -32,7 +51,7 @@ function drawing(why) {
 views.failed = () => {
   const { why, http, name } = state.failed ?? { why: "" };
   // The next attempt has begun, and nothing is known yet.
-  if (!why) return el("section", { className: "sheet start waiting" }, el("span", { className: "spinner", ariaHidden: "true" }), el("p", { role: "status", textContent: tr("Opening {0}…", state.host || state.address) }));
+  if (!why) return el("section", { className: "sheet start waiting", ariaBusy: "true", ariaLabel: tr("Opening {0}…", state.host || state.address) }, ...Array.from({length: 3}, () => el("div", {className: "skeleton", ariaHidden: "true"})));
   const host = state.host || state.address, [title, text, hints] = (REASONS[why] ?? REASONS.other)(host);
   const actions = el("div", { className: "actions" });
   if (why === "certificate") actions.append(button(tr("Go back"), () => send(state.can_back ? "back" : "home"), "primary"), button(tr("Try again"), () => send("reload")),
@@ -55,6 +74,11 @@ function showDialog() {
   if (!p) { shownDialog = null; node.replaceChildren(); return; }
   if (shownDialog === p.id) return;
   shownDialog = p.id;
+  if (p.kind === "password") {
+    node.dataset.kind = "password-review";
+    node.replaceChildren(el("span", {textContent:p.text}), button(tr("Save password"), () => send("password_review"), "primary"));
+    return;
+  }
   const boxes = [];
   const box = (label, given) => { const input = el("input", { className: "box", ariaLabel: label, autocomplete: "off", spellcheck: false, ...given }); boxes.push(input); return input; };
   const reply = (allow, always = false) => { if (performance.now() - promptSince > SETTLE_MS) send("answer", { id: p.id, allow, always, text: boxes[0]?.value ?? "", secret: boxes[1]?.value ?? "" }); };

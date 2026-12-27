@@ -5,7 +5,7 @@ use crate::update::{self, News};
 use browser_core::update::{How, Updates, Version};
 
 /// How long after the last look Dust looks again by itself, in seconds.
-const AGAIN: u64 = 12 * 3600;
+const AGAIN: u64 = 5 * 3600;
 
 #[derive(Default)]
 pub struct Renewal {
@@ -24,6 +24,15 @@ pub struct Renewal {
     closed: bool,
     /// Asked for by hand, so whatever comes is told.
     pressed: bool,
+    /// The version before this one, until the page of what is new was opened. Empty when it is not known.
+    fresh: Option<String>,
+}
+
+impl Renewal {
+    /// Whether a new version waits to be put in place.
+    pub(super) fn is_ready(&self) -> bool {
+        self.there.as_ref().is_some_and(|(_, _, ready)| *ready)
+    }
 }
 
 impl App {
@@ -33,11 +42,36 @@ impl App {
         if let Some(bad) = done.as_ref().filter(|d| d["ok"] == false || d["back"] == true).and_then(|d| d["version"].as_str()).filter(|v| Version::read(v).is_some()) {
             known = update::change(&self.root, |u| if !u.refused.iter().any(|r| r == bad) { u.refused.push(bad.to_owned()) }).unwrap_or(known);
         }
+        // A person who has used Dust before sees once what this version brought, however it got here.
+        let known_here = known.seen.is_some() || self.root.join("settings.json").exists() || self.root.join("session.json").exists();
+        let newer = known.seen.as_deref().and_then(Version::read).is_none_or(|v| Version::read(update::NOW).is_some_and(|now| now > v));
+        let fresh = (newer && known_here && !self.is_guest()).then(|| known.seen.clone().unwrap_or_default());
+        if known.seen.as_deref() != Some(update::NOW) && !self.is_guest() {
+            known = update::change(&self.root, |u| u.seen = Some(update::NOW.into())).unwrap_or(known);
+        }
+        if fresh.is_some() && known.count {
+            update::count_one(known.channel);
+        }
         let there = known.ready.as_ref().and_then(|_| update::ready(&self.root)).filter(|(v, _)| !known.refused.contains(v)).map(|(v, n)| (v, n, true));
         if there.is_none() && known.ready.is_some() {
             known = update::change(&self.root, |u| u.ready = None).unwrap_or(known);
         }
-        self.renewal = Renewal { known, done, there, notes: update::notes_now(&self.root), default: window::is_default_browser(), ..Default::default() };
+        self.renewal = Renewal { known, done, there, notes: update::notes_now(&self.root), fresh, default: window::is_default_browser(), ..Default::default() };
+    }
+
+    /// Opens what is new beside the tabs that were there, once, after an update.
+    pub(super) fn show_news_once(&mut self, window: WindowId) {
+        if self.window(window).is_none_or(|w| w.private || w.aside || !w.ready) || window::in_background() && window::test_setting("BROWSER_TEST_NEWS").is_none() {
+            return;
+        }
+        if let Some(before) = self.renewal.fresh.take() {
+            self.open_news(window, &before);
+        }
+    }
+
+    pub(super) fn open_news(&mut self, window: WindowId, before: &str) {
+        let from = if before.is_empty() { String::new() } else { format!("&from={before}") };
+        self.new_tab(window, update::on_the_site(&format!("/whats-new/?version={}{from}", update::NOW)));
     }
 
     pub(super) fn describe_renewal(&self, w: &Window) -> serde_json::Value {
@@ -49,10 +83,10 @@ impl App {
             else if r.there.as_ref().is_some_and(|(_, _, ready)| *ready || r.known.how == How::Tell) { "update" }
             else if r.default == Some(false) && self.settings.default_after() <= site::now() { "default" } else { "" };
         json!({ "how": r.known.how, "channel": r.known.channel, "checked_at": r.known.checked_at, "busy": r.busy, "said": r.said, "there": r.there.as_ref().map(|(v, n, ready)| json!({ "version": v, "notes": n, "ready": ready })),
-            "done": r.done, "notes": r.notes, "key": update::has_key(), "installed": update::home().is_some(), "before": update::before(), "arch": update::ARCH, "default": r.default, "ask": ask })
+            "done": r.done, "notes": r.notes, "count": r.known.count, "problems": !r.known.quiet, "key": update::has_key(), "installed": update::home().is_some(), "before": update::before(), "arch": update::ARCH, "default": r.default, "ask": ask })
     }
 
-    /// Looks at most twice a day by itself, and only in a copy that can be brought up to date.
+    /// Looks every few hours by itself, and only in a copy that can be brought up to date.
     pub(super) fn renew_sometimes(&mut self) {
         let known = &self.renewal.known;
         if known.how != How::Off && site::now().saturating_sub(known.checked_at) > AGAIN && update::has_key() && update::home().is_some() && !self.is_guest() {
@@ -103,6 +137,16 @@ impl App {
         }
     }
 
+    /// Says so the first time, and where to turn it off.
+    pub(super) fn problem_sent(&mut self) {
+        let known = update::load(&self.root);
+        let Some(id) = self.windows.iter().find(|w| w.ready && !w.aside && !w.private).map(|w| w.id) else { return };
+        if !known.told && let Ok(known) = update::change(&self.root, |u| u.told = true) {
+            self.renewal.known = known;
+            self.notice(id, "Dust had a problem and told its maker, without any site or name. You can turn this off in Settings, under Privacy.");
+        }
+    }
+
     pub(super) fn update_command(&mut self, window: WindowId, command: UpdateCommand) {
         let change = |app: &mut Self, change: &dyn Fn(&mut Updates)| match update::change(&app.root, change) {
             Ok(known) => app.renewal.known = known,
@@ -115,6 +159,14 @@ impl App {
                 change(self, &|u| (u.channel, u.ready) = (channel, None));
                 self.renewal.there = None;
                 self.look_for_update(true);
+            }
+            UpdateCommand::News => self.open_news(window, ""),
+            UpdateCommand::Help => self.new_tab(window, update::on_the_site("/help/")),
+            UpdateCommand::Report => self.new_tab(window, update::on_the_site("/help/report/")),
+            UpdateCommand::Count { on } => change(self, &|u| u.count = on),
+            UpdateCommand::Problems { on } => {
+                change(self, &|u| (u.quiet, u.told) = (!on, true));
+                crate::problems::allow(on);
             }
             UpdateCommand::Load => {
                 if !self.renewal.busy {

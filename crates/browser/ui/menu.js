@@ -22,6 +22,7 @@ const icon = name => el("span", { className: "icon", ariaHidden: "true", textCon
 // Which page of the site's menu is open. It stays while its switches are used.
 let sitePage = "";
 let shownType = "", turn = 0, space = [1600, 900], openedAt = 0;
+const foldedLists = new Set(); // in the list of tabs
 const choose = id => send("choose", { turn, id });
 
 const person = ([name, color]) => { const node = el("span", { className: "person", textContent: [...name][0]?.toUpperCase() ?? "?" }); node.dataset.color = color; return node; };
@@ -116,6 +117,40 @@ const listOf = ({ groups, head, about: text, head_pin }) => {
 const completed = ({ title, typed }) => typed && title.toLowerCase().startsWith(typed.toLowerCase()) ? [title.slice(0, typed.length), el("b", { textContent: title.slice(typed.length) })] : [title];
 
 const shows = {
+  form_fill({rows,width,host}) {
+    root.role="menu";root.ariaLabel=tr("Saved form suggestions");
+    const list=el("div",{className:"form-fill"});list.style.width=`${Math.max(260,Math.min(width/devicePixelRatio,420))}px`;
+    list.append(el("small",{textContent:host}));
+    const action=(node,doIt)=>{
+      let used=false;const activate=()=>{if(!used){used=true;doIt()}};
+      node.onclick=activate;
+      node.onpointerdown=e=>{if(e.button===0){e.preventDefault();activate()}};
+      node.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();activate()}};
+      return node;
+    };
+    for(const row of rows) {
+      const fill=el("button",{className:"item",role:"menuitem",onclick:()=>choose(row.id)},icon("person"),el("span",{textContent:row.value,dir:"auto"}));
+      const remove=el("button",{className:"icon",ariaLabel:tr("Remove suggestion"),title:tr("Remove suggestion"),textContent:"\uE711",onclick:()=>send("form_remove",{turn,id:row.id})});
+      action(fill,()=>choose(row.id));action(remove,()=>send("form_remove",{turn,id:row.id}));
+      list.append(el("div",{className:"form-fill-row"},fill,remove));
+    }
+    return [list];
+  },
+  save_password({host,user,new: fresh}) {
+    root.role = "dialog";root.ariaLabel = tr("Save password");
+    const name = el("input", {className:"box",value:user,ariaLabel:tr("Name"),autocomplete:"off"});
+    const reply = (allow, never=false) => send("save_password",{turn,user:name.value,allow,never});
+    const form = el("form", {className:"password-save"},
+      el("div",{className:"head"},icon("key"),el("b",{textContent:host})),
+      el("p",{textContent:tr(fresh?"Let Dust remember this password?":"Change the saved password of this site to the new one?")}),
+      name,el("p",{className:"secret-placeholder",textContent:"••••••••••",ariaLabel:tr("Password")}),
+      el("div",{className:"actions"},
+        el("button",{type:"button",textContent:tr("Never here"),onclick:()=>reply(false,true)}),
+        el("button",{type:"button",textContent:tr("Not now"),onclick:()=>reply(false)}),
+        el("button",{type:"submit",className:"primary",textContent:tr(fresh?"Save":"Update")})));
+    form.onsubmit=e=>{e.preventDefault();reply(true)};
+    return [form];
+  },
   main({ top, sections, foot }) {
     root.role = "menu";
     root.className = "flies";
@@ -156,7 +191,7 @@ const shows = {
     const foot = [[tr("Discover more extensions"), "globe", 1], [tr("Manage extensions"), "settings", 2]].map(([label, icon, id]) => line({ id, icon, label }));
     foot.forEach(node => node.removeAttribute("role"));
     return [el("div", { className: "extensions" }, el("div", { className: "head" }, el("h2", { textContent: tr("Extensions") }), close),
-      ...(rows.length ? [el("div", { className: "allow" }, el("b", { textContent: tr("Allow extensions") }), flipOf(tr("Allow extensions"), rows.some(r => r.on), () => choose(all))), el("div", { className: "sheet" }, ...list)] : [el("p", { textContent: tr("No extensions yet. They can block ads, check your spelling and more.") })]),
+      ...(rows.length ? [el("div", { className: "allow" }, el("b", { textContent: tr("Allow extensions") }), flipOf(tr("Allow extensions"), rows.some(r => r.on), () => choose(all))), el("div", { className: "sheet" }, ...list)] : [nothing("\uEA86", tr("No extensions yet. They can block ads, check your spelling and more."))]),
       el("div", { className: "group" }, ...foot))];
   },
   form({ label, name, color, palette = [], groups }) {
@@ -227,7 +262,7 @@ const shows = {
       node.role = "menuitem";
       node.onpointerdown = e => { if (e.button === 0) { e.preventDefault(); choose(r.id); } };
       return node;
-    }) : [el("p", { textContent: tr("This group has no pages yet.") })]))];
+    }) : [nothing("\uE8A5", tr("This group has no pages yet."))]))];
   },
   groups({ groups }) {
     root.role = "dialog";
@@ -249,7 +284,7 @@ const shows = {
         node.dataset.color = g.color;
         return [node, ...tabs.slice(0, 6).map(t => el("button", { className: "row inner", tabIndex: -1, onclick: () => choose(t.id) }, picture({ image: t.image, icon: "globe" }), el("span", { dir: "auto", textContent: t.title }), el("span", { className: "detail", textContent: t.detail })))];
       }));
-      if (!list.children.length) list.append(el("p", { textContent: tr("No group matches.") }));
+      if (!list.children.length) list.append(nothing("\uE721", tr("No group matches.")));
       marked = 0;
       mark(0);
     };
@@ -261,7 +296,7 @@ const shows = {
     fill();
     return [el("div", { className: "tabs" }, box, list)];
   },
-  tabs({ tabs }) {
+  tabs({ tabs, closed = [], side, twice, sites, tidy }) {
     root.role = "dialog";
     const box = el("input", { className: "box", placeholder: tr("Search tabs"), ariaLabel: tr("Search tabs"), autocomplete: "off", spellcheck: false });
     const list = el("div");
@@ -273,14 +308,24 @@ const shows = {
       rows[marked]?.scrollIntoView({ block: "nearest" });
     };
     const fill = () => {
-      const words = box.value.toLowerCase().split(/\s+/).filter(Boolean);
-      const found = tabs.filter(t => words.every(w => `${t.title} ${t.detail ?? ""}`.toLowerCase().includes(w)));
-      list.replaceChildren(...found.map(t => {
+      const words = box.value.toLowerCase().split(/\s+/).filter(Boolean), fits = t => words.every(w => `${t.title} ${t.detail ?? ""}`.toLowerCase().includes(w));
+      const found = tabs.filter(fits), gone = closed.map((c, i) => ({ ...c, id: 2 ** 40 + 100 + i })).filter(fits);
+      // While something is searched for, both lists are open.
+      const part = (name, label, rows) => {
+        if (!rows.length) return [];
+        const open = words.length > 0 || !foldedLists.has(name);
+        const head = el("button", { className: "fold", tabIndex: -1, onclick: () => { foldedLists[foldedLists.has(name) ? "delete" : "add"](name); fill(); measure(); box.focus(); } }, el("span", { textContent: label }), icon(open ? "fold" : "unfold"));
+        head.ariaExpanded = String(open);
+        return [head, ...(open ? rows : [])];
+      };
+      const others = gone.map(c => el("button", { className: "row", tabIndex: -1, onclick: () => choose(c.id) }, picture({ image: c.image, icon: "globe" }), el("span", { dir: "auto", textContent: c.title }), el("span", { className: "detail", textContent: c.detail }), el("span", { className: "detail", textContent: ago(c.at) })));
+      list.replaceChildren(...part("open", tr("Open tabs"), found.map(t => {
         const node = el("button", { className: "row", tabIndex: -1, onclick: () => choose(t.id) }, picture({ image: t.image, icon: "globe" }), el("span", { dir: "auto", textContent: t.title }), el("span", { className: "detail", textContent: t.detail ?? "" }));
         if (t.active) node.append(el("span", { className: "chip", textContent: tr("This tab") }));
-        return node;
-      }));
-      if (!found.length) list.append(el("p", { textContent: tr("No tab matches.") }));
+        const close = el("button", { className: "icon shut", tabIndex: -1, textContent: "\uE711", title: tr("Close tab"), ariaLabel: tr("Close {0}", t.title), onclick: () => send("close_tab", { turn, id: t.id }) });
+        return el("div", { className: "held" }, node, close);
+      })), ...part("closed", tr("Recently closed"), others));
+      if (!found.length && !others.length) list.append(nothing("\uE721", tr("No tab matches.")));
       marked = 0;
       mark(0);
     };
@@ -290,7 +335,10 @@ const shows = {
       if (e.key === "Enter") { e.preventDefault(); list.querySelector(".marked")?.click(); }
     };
     fill();
-    return [el("div", { className: "tabs" }, box, list)];
+    const n = 2 ** 40, ways = [{ id: n, icon: "panel", label: tr("Tabs at the side"), checked: !!side }];
+    if (tidy && sites) ways.push({ id: n + 1, icon: "group", label: tr("Group tabs of the same site") });
+    if (tidy && twice) ways.push({ id: n + 2, icon: "remove", label: tr("Close duplicate tabs"), keys: String(twice) });
+    return [el("div", { className: "tabs" }, ...ways.map(line), box, list)];
   },
   site(data) {
     root.role = "dialog";
@@ -470,8 +518,8 @@ function fillFiles(files) {
     show(f);
     if (fileList.children[i] !== node) fileList.insertBefore(node, fileList.children[i] ?? null);
   });
-  if (!shown.length) fileList.replaceChildren(el("p", { textContent: tr("No downloads yet") }));
-  else fileList.querySelector(":scope > p")?.remove();
+  if (!shown.length) fileList.replaceChildren(nothing("\uE896", tr("No downloads yet")));
+  else fileList.querySelector(":scope > .nothing")?.remove();
   // What came by itself goes by itself, unless it asks something or the mouse is on it.
   clearTimeout(fileTimer);
   if (openedByItself && !files.some(f => f.review)) fileTimer = setTimeout(function gone() { if (root.matches(":hover")) fileTimer = setTimeout(gone, 1500); else send("file", { turn, id: 0, act: "over" }); }, 5000);
@@ -518,13 +566,11 @@ chrome.webview.addEventListener("message", ({ data }) => {
   hints = data.hints ?? {};
   root.style.width = "";
   root.className = "";
-  const fresh = !root.firstChild && ["main", "extensions", "site", "focus", "files", "peek", "form"].includes(data.type);
   const opened = data.type === "main" && flyLabel, scrolled = root.querySelector(".main")?.scrollTop ?? 0;
   fly = flyFrom = null;
   flyLabel = "";
   root.replaceChildren(...shows[data.type](data));
   root.scrollTop = 0;
-  if (fresh) for (const part of root.children) play(part, [{ opacity: 0, ...(data.type === "main" ? {} : { transform: "translateY(-5px)" }) }, { opacity: 1, ...(data.type === "main" ? {} : { transform: "none" }) }], 150); // the main menu is measured to place its lists
   if (opened) {
     root.style.maxHeight = `${space[1] / devicePixelRatio}px`;
     root.querySelector(".main").scrollTop = scrolled;
@@ -534,6 +580,9 @@ chrome.webview.addEventListener("message", ({ data }) => {
   (root.querySelectorAll("button")[again] ?? root.querySelector("input, .cancel") ?? root).focus();
   if (data.type === "form") root.querySelector("input").select();
   measure();
+  // The window shows only now, complete at once. The page needs a frame to draw it, and the engine one more to hand it to Windows.
+  const drawn = turn;
+  requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => send("drawn", { turn: drawn }))));
 });
 addEventListener("resize", measure); // also when the popup moves to a screen with different scaling
 addEventListener("keydown", e => {

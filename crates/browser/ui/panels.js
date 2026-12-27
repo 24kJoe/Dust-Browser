@@ -71,16 +71,41 @@ function pressButton(name) {
   buttons[name]?.[2]({ currentTarget: $("more") });
 }
 
+// A profile takes a moment to start, so it begins when the mouse comes to rest on it.
+let warming;
+const warm = id => { clearTimeout(warming); warming = setTimeout(() => send("profile_warm", { id }), 80); };
+
+/** Puts a profile on the desktop, with a sign in its color. */
+async function profileShortcut(id) {
+  const p = state.profiles.find(p => p.id === id);
+  if (!p) return;
+  const face = person(p);
+  face.hidden = true; document.body.append(face);
+  const color = getComputedStyle(face).getPropertyValue("--c").trim() || "#5b6cff"; face.remove();
+  const pictures = [256, 64, 48, 32, 16].map(size => {
+    const canvas = el("canvas", { width: size, height: size }), c = canvas.getContext("2d");
+    c.fillStyle = color; c.beginPath(); c.roundRect(size * .04, size * .04, size * .92, size * .92, size * .24); c.fill();
+    c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "alphabetic"; c.font = `600 ${size * .58}px "Segoe UI Variable Display", "Segoe UI", sans-serif`;
+    const letter = face.textContent, box = c.measureText(letter);
+    c.fillText(letter, size / 2, size / 2 + (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2);
+    return canvas.toDataURL("image/png");
+  });
+  send("profile_shortcut", { id, pictures });
+}
+
 // Every profile, before the tabs. Another one takes the place of this window.
 let shownPeople = "";
 function showPeople() {
-  const { profiles, profile } = state;
-  $("people").hidden = profiles.length < 2 || state.private || !!state.focus;
+  // One that has a window of its own is only shown there.
+  const { profile } = state, everyone = state.profiles, profiles = everyone.filter(p => state.row.includes(p.id));
+  $("people").hidden = everyone.length < 2 || state.private || !!state.focus;
   const key = JSON.stringify([profiles, profile]);
   if (key === shownPeople || personHeld?.live) return;
   shownPeople = key;
+  clearTimeout(guestTimer);
   $("people").classList.toggle("many", profiles.length > 3);
   $("people").replaceChildren(...profiles.map((p, i) => {
+    const nth = everyone.indexOf(p);
     const mine = p.id === profile.id, node = button("", e => {
       if (mine) return send("profile_menu", startOfNode(e.currentTarget));
       node.ariaBusy = "true";
@@ -91,16 +116,42 @@ function showPeople() {
     node.dataset.color = p.color;
     node.dataset.person = p.id;
     node.ariaPressed = String(mine);
-    node.title = mine ? tr("Profile: {0}", p.name) : i < 9 ? `${p.name} (Alt+${i + 1})` : p.name;
+    node.title = mine ? tr("Profile: {0}", p.name) : nth < 9 ? `${p.name} (Alt+${nth + 1})` : p.name;
+    if (profiles.length === 1) node.title += `\n${tr("Pull it onto another window of Dust to join them")}`;
+    if (!mine) node.onpointerenter = () => warm(p.id);
     node.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); send("person_menu", { id: p.id, ...at(e) }); };
     node.onkeydown = e => {
       if (!e.shiftKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
       e.preventDefault();
       const to = i + (e.key === "ArrowRight" ? 1 : -1) * WAY;
-      if (to >= 0 && to < profiles.length) { send("profile_place", { id: p.id, to }); setTimeout(() => $("people").children[to]?.focus(), 120); }
+      if (to >= 0 && to < profiles.length) { send("profile_place", { id: p.id, to: everyone.indexOf(profiles[to]) }); setTimeout(() => $("people").children[to]?.focus(), 120); }
     };
     return node;
   }));
+  // The one that was held over this row has joined it.
+  const come = guest && $("people").querySelector(`[data-person="${CSS.escape(guest)}"]`);
+  if (come) { guest = null; come.classList.add("joined"); play(come, [{ transform: "scale(1.1)" }, { transform: "none" }], 240); setTimeout(() => come.classList.remove("joined"), 700); }
+  // Still held over the row while something else in it changed.
+  else if (guest && $("strip").classList.contains("guest")) $("people").append(guestNode);
+}
+/** The window of another profile is held over this row: its place opens already, and closes again when it leaves. */
+let guest = null, guestNode = null, guestTimer = 0;
+function showGuest({ near, person: p }) {
+  const row = $("people"), slide = by => { if (!sideways) for (const id of ["tab-list", "tabs", "new-tab"]) play($(id), [{ transform: `translateX(${by * WAY}px)` }, { transform: "none" }], 200); };
+  $("strip").classList.toggle("guest", near);
+  clearTimeout(guestTimer);
+  const there = $("person-guest");
+  const away = () => { guest = null; if (!$("person-guest")) return; const by = $("person-guest").offsetWidth + 3; $("person-guest").remove(); slide(by); };
+  // Let go here it joins in a moment, and keeps its place until then.
+  if (!near) { guestTimer = setTimeout(away, 350); return; }
+  if (!p || there || row.querySelector(`[data-person="${CSS.escape(p.id)}"]`)) return;
+  const node = el("div", { id: "person-guest", ariaHidden: "true" }, person(p), el("span", { className: "name", dir: "auto", textContent: p.name }));
+  node.dataset.color = p.color;
+  guest = p.id;
+  guestNode = node;
+  row.append(node);
+  slide(-node.offsetWidth - 3);
+  play(node, [{ opacity: 0, transform: `translateX(${18 * WAY}px) scale(.9)` }, { opacity: 1, transform: "none" }], 200);
 }
 // A profile is carried to another place in the row, or out of it to get a window of its own.
 let personHeld = null;
@@ -113,6 +164,8 @@ addEventListener("pointermove", e => {
   if (!h || e.pointerId !== h.id) return;
   if (!h.live) {
     if (Math.hypot(e.clientX - h.x, e.clientY - h.y) < 6) return;
+    // Alone in its row there is nowhere else to put it, so the whole window comes along.
+    if ($("people").children.length === 1) { personHeld = null; return send("profile_carry", at({ clientX: h.x, clientY: h.y })); }
     h.live = true;
     h.node.setPointerCapture(e.pointerId);
     h.node.classList.add("carried");
@@ -121,7 +174,9 @@ addEventListener("pointermove", e => {
     document.body.append(h.ghost);
   }
   const row = $("people"), r = row.getBoundingClientRect(), out = e.clientY > r.bottom + 26 || e.clientY < r.top - 26 || e.clientX < r.left - 60 || e.clientX > r.right + 60;
-  if (out !== h.out) { h.out = out; h.ghost.classList.toggle("out", out); }
+  if (out !== h.out) { h.out = out; h.ghost.classList.toggle("out", out); if (!out) send("profile_over", { id: h.node.dataset.person, at: null }); }
+  if (out && !h.asked) h.asked = requestAnimationFrame(() => { h.asked = 0; if (personHeld === h && h.out) { const { x, y } = at(h.last); send("profile_over", { id: h.node.dataset.person, at: [x, y] }); } });
+  h.last = e;
   h.ghost.style.translate = `${e.clientX - 18}px ${e.clientY - 14}px`;
   if (out) return;
   const over = [...row.children].find(b => { const q = b.getBoundingClientRect(); return b !== h.node && e.clientX >= q.left && e.clientX < q.right; });
@@ -137,14 +192,16 @@ const dropPerson = e => {
   h.node.classList.remove("carried");
   addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
   const { ghost } = h, r = h.node.getBoundingClientRect(), gone = () => ghost.remove();
-  if (e.type === "pointercancel") { gone(); shownPeople = ""; return showPeople(); }
+  if (e.type === "pointercancel") { gone(); send("profile_over", { id: h.node.dataset.person, at: null }); shownPeople = ""; return showPeople(); }
   if (h.out) {
     shownPeople = ""; showPeople();
     play(ghost, [{ opacity: 1, scale: "1" }, { opacity: 0, scale: "1.6" }], 200)?.finished.finally(gone) ?? gone();
     return send("profile_tear", { id: h.node.dataset.person, ...at(e) });
   }
   play(ghost, [{ translate: ghost.style.translate }, { translate: `${r.left}px ${r.top}px` }], 160)?.finished.finally(gone) ?? gone();
-  send("profile_place", { id: h.node.dataset.person, to: [...$("people").children].indexOf(h.node) });
+  // Its place among all of them, also those that are not in this row.
+  const rest = state.profiles.map(p => p.id).filter(id => id !== h.node.dataset.person), { previousSibling: left, nextSibling: right } = h.node;
+  send("profile_place", { id: h.node.dataset.person, to: left ? rest.indexOf(left.dataset.person) + 1 : right ? rest.indexOf(right.dataset.person) : 0 });
 };
 addEventListener("pointerup", dropPerson);
 addEventListener("pointercancel", dropPerson);
@@ -304,14 +361,36 @@ function showBookmarks() {
   showKept();
   if (shownBookmarks === bookmarks) return;
   shownBookmarks = bookmarks;
-  $("bookmark-row").replaceChildren(...bookmarks.map(({ entry, icon: image }) => {
+  const folders = [...new Set(bookmarks.map(b => b.entry.folder?.split(" / ")[0]).filter(Boolean))].slice(0, 20);
+  $("bookmark-row").replaceChildren(...bookmarks.filter(b => !b.entry.folder).slice(0, 60).map(({ entry, icon: image }) => {
     const node = button("", () => send("open", { url: entry.url }));
     node.append(pictureOf(image), el("span", { className: "name", dir: "auto", textContent: entry.title || entry.url }));
     node.title = `${entry.title}\n${entry.url}`;
     onBookmark(node, entry);
     return node;
+  }), ...folders.map(name => {
+    // The panel opens with this folder unfolded.
+    const node = button("", () => { openFolders.add(name); if (state.panel === "bookmarks") askList("favorites"); else send("panel", { name: "bookmarks" }); });
+    node.className = "folder";
+    node.append(el("span", { className: "icon", ariaHidden: "true", textContent: "\uE8B7" }), el("span", { className: "name", dir: "auto", textContent: name }));
+    return node;
   }));
   if (state.panel === "bookmarks") askList("favorites");
+}
+/** Folders that came with bookmarks from another browser. Those that were opened stay open. */
+const openFolders = new Set();
+function inFolders(items, make, all) {
+  const loose = items.filter(i => !i.folder), folders = new Map();
+  for (const i of items) if (i.folder) { if (!folders.has(i.folder)) folders.set(i.folder, []); folders.get(i.folder).push(i); }
+  return [...(loose.length ? [make(loose)] : []), ...[...folders].map(([name, inside]) => {
+    const node = el("details", { className: "folder" }, el("summary", {}, el("span", { className: "icon", ariaHidden: "true", textContent: "\uE8B7" }), el("span", { dir: "auto", textContent: name }), el("small", { textContent: String(inside.length) })));
+    // The rows are made only when they are seen: there may be thousands.
+    const fill = () => { if (node.open && node.childElementCount < 2) node.append(make(inside)); };
+    node.open = all && inside.length < 60 || openFolders.has(name) || openFolders.has(name.split(" / ")[0]);
+    node.ontoggle = () => { fill(); if (!all) openFolders[node.open ? "add" : "delete"](name); };
+    fill();
+    return node;
+  })];
 }
 function onBookmark(node, entry) {
   node.onauxclick = e => { if (e.button === 1) send("open_behind", { url: entry.url }); };
@@ -377,8 +456,8 @@ function showPanelList(kind, query, items) {
     const change = kind === "favorites" ? [icon("\uE70F", tr("Rename or change {0}", item.title), e => send("favorite_menu", { url: item.url, ...at(e) }), "quiet")] : [];
     return el("div", { className: "row" }, open, ...change, icon("\uE711", tr("Remove {0}", item.title || item.url), () => { send("remove", { kind, entry: item }); askList(kind); }, "quiet"));
   };
-  list.replaceChildren(...(kind === "history" ? byDay(items, make) : items.map(make)));
-  if (!items.length) list.append(el("p", { textContent: listQuery ? tr("Nothing matches.") : kind === "history" ? tr("Pages you visit appear here.") : tr("Click the star in the address bar to keep a page here.") }));
+  list.replaceChildren(...(kind === "history" ? byDay(items, make) : inFolders(items, part => el("div", {}, ...part.map(make)), !!listQuery)));
+  if (!items.length) list.append(nothing(listQuery ? "\uE721" : kind === "history" ? "\uE81C" : "\uE734", listQuery ? tr("Nothing matches.") : kind === "history" ? tr("Pages you visit appear here.") : tr("Click the star in the address bar to keep a page here.")));
 }
 
 const panels = {
@@ -455,7 +534,33 @@ function setLook(change) {
   clearTimeout(lookTimer);
   lookTimer = setTimeout(() => send("set_look", { look }), 30);
 }
-const PLAIN = { color: null, light: {}, dark: {}, corners: 9, font: "system" };
+const PLAIN = { color: null, glow: null, light: {}, dark: {}, corners: 12, font: "dust", frame: "float", tabs: "pill" };
+/** Whole looks: a colour, the one it turns into, a background, round corners and letters. What fits together was chosen by eye. */
+const THEMES = [
+  ["Dust", null, null, "plain", 12, "dust"], [tr("Midnight"), "#4659c9", "#8a4fd0", "nebula", 14, "dust"], [tr("Ocean"), "#2f78d8", "#1fa3b4", "silk", 14, "dust"], [tr("Dunes"), "#c96f4a", "#d9a441", "dunes", 12, "dust"],
+  [tr("Northern lights"), "#12897a", "#7a5be0", "aurora", 16, "dust"], [tr("Rose"), "#cf4f86", "#e08a5a", "velvet", 18, "rounded"], [tr("Forest"), "#3f8060", "#7f9a3c", "mist", 12, "dust"], [tr("Ember"), "#c7403c", "#e0862f", "ember", 10, "dust"],
+  [tr("Lavender"), "#8f82d8", "#d884b8", "plain", 20, "rounded"], [tr("Mint"), "#1f9a84", "#4aa7d8", "plain", 16, "dust"], [tr("Graphite"), "#6b6b6b", "#6b6b6b", "marble", 6, "system"], [tr("Paper"), "#a08a5c", "#b5a27c", "plain", 4, "book"],
+].map(([name, color, glow, scene, corners, font]) => ({ name, scene, style: { color, glow, corners, font } }));
+const wears = ({ scene, style }) => (state.look.scene || (state.look.picture ? "" : "plain")) === scene && Object.entries(style).every(([k, v]) => state.look.style[k] === v) && !Object.keys(state.look.style[state.dark ? "dark" : "light"]).length;
+/** The gallery, for the panel and for the settings. `follow` is told how to bring it up to date. */
+function themeGallery(follow) {
+  const pictures = samplesOf(), names = Object.keys(SCENES);
+  const all = THEMES.map(theme => {
+    const { style: { color, glow }, scene, name } = theme, one = color ?? "#4659c9", two = glow ?? "#a46bd0", b = button("", () => setLook(l => { Object.assign(l.style, structuredClone(theme.style), { light: {}, dark: {} }); l.scene = scene; }), "theme");
+    const page = el("i"), picture = pictures[names.indexOf(scene)];
+    if (picture) page.append(el("img", { src: picture, alt: "" }));
+    const mini = el("span", { className: "mini", ariaHidden: "true" }, el("i"), el("i"), page, el("b"));
+    follow(() => {
+      const ground = state.dark ? "#14161d 74%" : "#ffffff 72%";
+      for (const [part, value] of [["--one", `color-mix(in srgb, ${one}, ${ground})`], ["--two", `color-mix(in srgb, ${two}, ${ground})`], ["--sheet", state.dark ? "#12141a" : "#fff"], ["--dot", one]]) mini.style.setProperty(part, value);
+      b.ariaPressed = String(wears(theme));
+    });
+    b.dataset.look = name;
+    b.append(mini, el("span", { textContent: name }));
+    return b;
+  });
+  return el("div", { className: "themes", role: "group", ariaLabel: tr("Themes") }, ...all);
+}
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const PART_NAMES = { strip: tr("Row of tabs"), bar: tr("Toolbar and panels"), field: tr("Address box and fields"), page: tr("Dust's own pages"), text: tr("Text"), accent: tr("Buttons and highlights"), line: tr("Thin lines"), mote: tr("Dust in the air") };
 const BUTTON_NAMES = { extensions: tr("Extensions"), private: tr("Private window"), history: tr("History"), bookmarks: tr("Bookmarks"), copy_link: tr("Copy link"), devtools: tr("Developer tools"), media: tr("Music and video"), downloads: tr("Downloads"), find: tr("Find in page"), print: tr("Print"), focus: tr("Focus mode"), customize: tr("Customize"), profile: tr("Profile") };
@@ -477,6 +582,8 @@ function customize() {
     return b;
   });
   const anyColor = follow(el("input", { type: "color", ariaLabel: tr("Any color"), oninput: e => setLook(l => { l.style.color = e.target.value; }) }), n => { n.value = state.look.style.color ?? state.colors.accent; });
+
+  const glow = follow(el("input", { type: "color", ariaLabel: tr("The color it turns into"), oninput: e => setLook(l => { l.style.glow = e.target.value; }) }), n => { n.value = state.look.style.glow ?? state.colors["strip-end"]; });
 
   const which = heading("");
   syncs.push(() => { which.textContent = state.dark ? tr("Every part, dark look") : tr("Every part, light look"); });
@@ -566,19 +673,27 @@ function customize() {
     if (state.look.picture && !state.private && filled) { if (ownPicture) own.querySelector("img").src = ownPicture; else send("background"); }
     for (const b of scenes.children) b.ariaPressed = String(b.dataset.scene === chosen());
   });
-  const motes = lookFlip(tr("Dust in the air"), "motes");
+  const motes = lookFlip(tr("Dust in the air"), "motes"), moving = lookFlip(tr("Moving background"), "moving");
   syncs.push(() => { dim.hidden = chosen() === "plain"; motes.hidden = chosen() !== "plain"; });
 
   const every = el("details", { className: "every" }, el("summary", { textContent: tr("Color every part yourself") }), which, ...parts, el("p", { textContent: tr("Text that would be hard to read gets a clearer color.") }));
   const tabs = {
-    colors: [tr("Colors"), [segments(tr("Light or dark"), [["Light", tr("Light")], ["Dark", tr("Dark")], ["System", tr("Windows")]], () => state.settings.theme, theme => send("set_theme", { theme })),
-      heading(tr("Color")), el("div", { className: "swatches" }, ...swatches), setting(tr("Any color you like"), anyColor), every,
-      heading(tr("Shape and letters")), range(tr("Round corners"), 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting(tr("Letters"), font),
+    themes: [tr("Themes"), [segments(tr("Light or dark"), [["Light", tr("Light")], ["Dark", tr("Dark")], ["System", tr("Windows")]], () => state.settings.theme, theme => send("set_theme", { theme })), themeGallery(f => syncs.push(f)),
+      heading(tr("Shape of the window")), segments(tr("Shape of the window"), FRAMES, () => state.look.style.frame, v => setLook(l => { l.style.frame = v; })),
+      heading(tr("Shape of the tabs")), segments(tr("Shape of the tabs"), TAB_SHAPES, () => state.look.style.tabs, v => setLook(l => { l.style.tabs = v; })),
       heading(tr("My themes")), saved, el("div", { className: "keep" }, name, save), button(tr("Back to Dust's own look"), () => setLook(l => { l.style = structuredClone(PLAIN); }), "soft wide")]],
-    background: [tr("Background"), [scenes, button(tr("Choose your own picture"), () => file.click(), "soft wide"), file, problem, noPicture, dim, motes]],
+    colors: [tr("Colors"), [
+      heading(tr("Color")), el("div", { className: "swatches" }, ...swatches), setting(tr("Any color you like"), anyColor), setting(tr("Turns into"), glow), every,
+      heading(tr("Shape and letters")), range(tr("Round corners"), 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting(tr("Letters"), font)]],
+    background: [tr("Background"), [scenes, button(tr("Choose your own picture"), () => file.click(), "soft wide"), file, problem, noPicture, moving, dim, motes]],
     toolbar: [tr("Toolbar"), [segments(tr("Space"), [["compact", tr("Compact")], ["normal", tr("Normal")], ["roomy", tr("Roomy")]], () => state.look.density, d => setLook(l => { l.density = d; })),
-      lookFlip(tr("Bookmarks bar"), "bookmarks_bar"), lookFlip(tr("Address on the left"), "address_left"), lookFlip(tr("Full address"), "full_address"), heading(tr("Buttons")), list]],
-    home: [tr("Homepage"), [lookFlip(tr("Clock and date"), "clock"), lookFlip(tr("Bookmarks"), "home_bookmarks"), flip(tr("Frequently visited sites"), () => state.settings.frequent, on => send("set_frequent", { on }))]],
+      lookFlip(tr("Bookmarks bar"), "bookmarks_bar"), lookFlip(tr("Tabs at the side"), "side_tabs"), lookFlip(tr("Address on the left"), "address_left"), lookFlip(tr("Full address"), "full_address"), heading(tr("Buttons")), list]],
+    home: [tr("Homepage"), [lookFlip(tr("Clock and date"), "clock"),
+      flip(tr("Greeting"), () => state.look.style.home_greeting !== false, on => setLook(l => { l.style.home_greeting = on; })),
+      flip(tr("Text shadow"), () => state.look.style.text_shadow !== false, on => setLook(l => { l.style.text_shadow = on; })),
+      flip(tr("Search shadow"), () => state.look.style.search_shadow !== false, on => setLook(l => { l.style.search_shadow = on; })),
+      flip(tr("Search border"), () => state.look.style.search_border !== false, on => setLook(l => { l.style.search_border = on; })),
+      lookFlip(tr("Bookmarks"), "home_bookmarks"), flip(tr("Frequently visited sites"), () => state.settings.frequent, on => send("set_frequent", { on }))]],
   };
   const sheets = Object.entries(tabs).map(([id, [title, nodes]]) => { const node = el("div", { className: "sheet-part", role: "tabpanel", ariaLabel: title }, ...nodes); node.dataset.sheet = id; return node; });
   const bar = el("div", { className: "part-tabs marks", role: "tablist" }, ...Object.entries(tabs).map(([id, [title]]) => { const b = button(title, () => turnTo(id)); b.role = "tab"; b.dataset.tab = id; return b; }));
@@ -599,7 +714,8 @@ function customize() {
   turnTo(customTab);
   return [...(state.private ? [el("p", { textContent: tr("Private windows keep their own colors. Your choices show in normal windows.") })] : []), bar, ...sheets];
 }
-let customTab = "colors";
+let customTab = "themes";
+const FRAMES = [["float", tr("Floating page")], ["full", tr("Edge to edge")]], TAB_SHAPES = [["pill", tr("Floating")], ["joined", tr("Joined")], ["line", tr("Line")]];
 /** A picture small enough to keep, and big enough for any screen. */
 async function shrink(file) {
   const picture = await createImageBitmap(file), scale = Math.min(1, 2560 / Math.max(picture.width, picture.height));
@@ -618,7 +734,7 @@ views.downloads = () => {
   search.oninput = () => { fileQuery = search.value; shownFiles = ""; showFiles(); };
   const sheet = page(tr("Downloads"), search, el("div", { id: "files" }));
   sheet.classList.add("wider");
-  sheet.querySelector(".head").lastChild.before(button(tr("Open folder"), () => send("downloads_folder")), button(tr("Clear list"), () => send("downloads_clear")));
+  sheet.querySelector(".head").append(button(tr("Open folder"), () => send("downloads_folder")), button(tr("Clear list"), () => send("downloads_clear")));
   return sheet;
 };
 const allFiles = () => [...state.downloads, ...state.log].sort((a, b) => b.active - a.active || b.at - a.at);
@@ -693,7 +809,9 @@ views.extensions = () => {
   const add = [button(tr("Open Chrome's store"), () => send("open_store"), "primary"), button(tr("Add from file"), () => send("extension_add", { folder: false })), button(tr("Add from folder"), () => send("extension_add", { folder: true }))];
   const cards = state.extensions.map(x => {
     const say = (cmd, more = {}) => () => send(cmd, { id: x.id, ...more });
-    const actions = el("div", { className: "actions" }, ...[x.on && x.popup && button(tr("Open"), say("extension_open", { page: "popup" })), x.on && x.options && button(tr("Options"), say("extension_open", { page: "options" })), x.store && button(state.updating === x.id ? tr("Checking…") : tr("Update"), say("extension_update")), button(tr("Remove"), say("extension_remove"))].filter(Boolean));
+    const update=button(tr("Update"),say("extension_update"));
+    if(state.updating===x.id){update.disabled=true;update.ariaBusy="true";update.ariaLabel=tr("Checking…");const placeholder=el("span",{className:"skeleton",ariaHidden:"true"});placeholder.style.width="60px";update.replaceChildren(placeholder)}
+    const actions = el("div", { className: "actions" }, ...[x.on && x.popup && button(tr("Open"), say("extension_open", { page: "popup" })), x.on && x.options && button(tr("Options"), say("extension_open", { page: "options" })), x.store && update, button(tr("Remove"), say("extension_remove"))].filter(Boolean));
     return el("section", { className: "card item" }, el("div", {}, el("h2", { textContent: x.name }), el("p", { textContent: [tr("Version {0}", x.version), x.about].filter(Boolean).join(". ") })),
       toggle(tr("{0} is on", x.name), x.on, e => send("extension_on", { id: x.id, on: e.target.checked })), ...(x.powers.length ? [el("ul", {}, ...x.powers.map(p => el("li", { textContent: p })))] : []), ...(x.reaches ? [sitesOf(x)] : []), actions);
   });
@@ -722,6 +840,7 @@ views.profiles = () => {
     const mine = p.id === state.profile.id, starts = p.id === state.start;
     if (editingPerson !== p.id) {
       const open = button("", () => { if (!mine) send("profile_switch", { id: p.id }); }, "open");
+      if (!mine) open.onpointerenter = () => warm(p.id);
       open.append(person(p), el("b", { textContent: p.name }), el("small", { textContent: [mine && tr("You are here"), starts && tr("Opens with Dust")].filter(Boolean).join(" \u00b7 ") || tr("Open") }));
       open.title = mine ? "" : p.name;
       const pencil = icon("\uE70F", tr("Edit {0}", p.name), () => editPerson(p.id));
@@ -738,7 +857,7 @@ views.profiles = () => {
     name.oninput = () => { face.textContent = [...name.value.trim()][0]?.toUpperCase() ?? "?"; };
     const node = el("section", { className: "card editing" }, face, name, dots(p.color, c => { color = c; face.dataset.color = c; }),
       setting(tr("Open Dust with this one"), toggle(tr("Open Dust with this one"), starts, e => { if (e.target.checked) send("profile_start", { id: p.id }); else e.target.checked = true; })),
-      el("div", { className: "more" }, button(tr("Put on the desktop"), () => send("profile_shortcut", { id: p.id })), ...(mine ? [button(tr("Its colors and look"), () => openPanel("customize")), button(tr("Its keyboard shortcuts"), () => send("shortcut", { name: "help" }))] : []),
+      el("div", { className: "more" }, button(tr("Put on the desktop"), () => profileShortcut(p.id)), ...(mine ? [button(tr("Its colors and look"), () => openPanel("customize")), button(tr("Its keyboard shortcuts"), () => send("shortcut", { name: "help" }))] : []),
         ...(mine || p.id === "first" ? [] : [button(tr("Delete"), () => send("profile_delete", { id: p.id }), "danger")])),
       button(tr("Save"), done, "primary"));
     node.dataset.person = p.id;
@@ -777,5 +896,3 @@ function copyCard() {
   return el("section", { className: "card copy", id: "copy-card" }, el("h2", { textContent: tr("Bring something from another profile") }), from, el("div", { className: "copy-parts" }, ...boxes.map(b => b[1])),
     el("p", { textContent: tr("Passwords, cookies, sign-ins, history and bookmarks are never copied.") }), go);
 }
-
-send("ready");

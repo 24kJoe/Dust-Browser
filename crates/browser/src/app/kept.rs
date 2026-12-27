@@ -26,7 +26,7 @@ impl App {
         for w in self.windows.iter_mut().filter(|w| !w.private) {
             let tabs = &w.tabs;
             for (id, g) in &mut w.groups {
-                let pages = tabs.iter().filter(|t| t.group == Some(*id)).filter_map(|t| Some(SavedTab { url: t.page()?.to_string(), title: t.title.clone() })).collect();
+                let pages = tabs.iter().filter(|t| t.group == Some(*id)).filter_map(|t| Some(SavedTab { url: kept_as(t)?, title: t.title.clone() })).collect();
                 match self.saved_groups.keep(g.saved.filter(|s| !seen.contains(s)), &g.name, &g.color, pages) {
                     Ok(number) => {
                         seen.insert(number);
@@ -80,7 +80,7 @@ impl App {
     fn open_group(&mut self, window: WindowId, kept: usize, away: bool) -> Option<usize> {
         let g = self.saved_groups.get(kept)?.clone();
         let group = self.id();
-        let mut pages: Vec<(Option<Url>, String)> = g.tabs.into_iter().filter_map(|t| Some((Some(Url::parse(&t.url).ok()?), t.title))).collect();
+        let mut pages: Vec<(Option<Url>, String)> = g.tabs.into_iter().filter_map(|t| Some((Some(Url::parse(&t.url).ok()?).filter(|u| u.as_str() != HOME), t.title))).collect();
         if pages.is_empty() && !away {
             pages.push((None, String::new()));
         }
@@ -88,7 +88,7 @@ impl App {
         let w = self.window(window)?;
         w.groups.push((group, Group { away, saved: Some(kept), ..Group::new(&g.name, &g.color) }));
         for (id, (url, title)) in numbered {
-            let mut tab = Tab::new(id, url, w.policy.for_another_tab());
+            let mut tab = match url { Some(url) => Tab::restore(id, url, w.policy.for_another_tab()), None => Tab::new(id,None,w.policy.for_another_tab()) };
             (tab.group, tab.title) = (Some(group), title);
             w.tabs.push(tab);
         }

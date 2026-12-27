@@ -11,11 +11,22 @@ impl App {
         self.show(window, View::Settings);
     }
 
+    /// The engine told which formats the graphics card leaves to the processor.
+    pub(super) fn hard_films(&mut self, hard: &[String]) {
+        match self.settings.set_hard_films(hard) {
+            Ok(true) => {
+                self.set_guard();
+                self.films_changed();
+            }
+            Ok(false) => {}
+            Err(e) => self.check(Err(e)),
+        }
+    }
+
     pub(super) fn choose(&mut self, choice: Choice) {
         let saved = self.settings.choose(choice);
         self.check(saved);
         match choice {
-            Choice::Tracking(_) => self.apply_engine_settings(),
             Choice::Zoom(percent) => {
                 for controller in self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.controller.as_ref()) {
                     unsafe {
@@ -26,15 +37,15 @@ impl App {
             Choice::AskDownload(on) => engine::ask_where(on),
             Choice::FocusHush(_) => self.settle_sounds(),
             Choice::AdsLevel(_) | Choice::SkipBetween(_) => self.set_guard(),
-            Choice::LightFilms(_) => {
+            Choice::Films(_) => {
                 self.set_guard();
                 self.films_changed();
             }
-            Choice::BlockAds(_) => self.guard_changed(),
+            Choice::BlockAds(_) | Choice::Tracking(_) => self.guard_changed(),
             Choice::Language(_) => self.speak(),
             Choice::FocusSound(_) => self.settle_calm(),
             Choice::CountTime(_) => self.count_time(),
-            Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
+            Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
         }
     }
 
@@ -67,9 +78,9 @@ impl App {
 
     /// Private windows have a profile of their own, so every open page is told.
     pub(super) fn apply_engine_settings(&mut self) {
-        let (level, folder) = (self.settings.tracking(), self.download_folder());
+        let folder = self.download_folder();
         for core in self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.core.as_ref()) {
-            let _ = engine::set_profile(core, level, folder.as_deref());
+            let _ = engine::set_profile(core, folder.as_deref());
         }
     }
 

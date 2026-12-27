@@ -24,11 +24,11 @@ fn other_pages_never_pass_for_results() {
 fn closed_tabs_are_listed_newest_first_and_can_be_taken() {
     let mut closed = ClosedTabs::default();
     for url in ["a", "b", "c", "b"] {
-        closed.push(url.into());
+        closed.push(url.into(), String::new());
     }
     closed.take("b");
     closed.take("not there");
-    assert_eq!(closed.newest().collect::<Vec<_>>(), ["c", "b", "a"]);
+    assert_eq!(closed.newest().map(|c| c.url.as_str()).collect::<Vec<_>>(), ["c", "b", "a"]);
     assert_eq!(closed.pop().as_deref(), Some("c"));
 }
 

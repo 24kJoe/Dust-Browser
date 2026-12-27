@@ -20,6 +20,15 @@ function tr(text, ...values) {
   const alone = value => RTL && /[a-z]/i.test(value) ? `\u2068${value}\u2069` : value;
   return found.replace(/\{(\d)(~?)\}/g, (_, at, also) => also ? tr(String(values[at])) : alone(values[at]));
 }
+// A mistake in a page of Dust's own, or a long pause of it, is noted with its place in the code and nothing else.
+{
+  const tell = (place, ms) => chrome.webview?.postMessage({ cmd: "problem", place, ms }), file = address => String(address ?? "").split(/[?#]/)[0].split("/").pop() || "page";
+  addEventListener("error", e => { if (e.error || e.lineno) tell(`${file(e.filename)}:${e.lineno}:${e.colno}:${e.error?.name ?? "Error"}`, null); });
+  addEventListener("unhandledrejection", e => { const at = /([\w.-]+\.js):(\d+):(\d+)/.exec(e.reason?.stack ?? ""); if (at) tell(`${at[0]}:${e.reason.name}`, null); });
+  let shownAt = performance.now();
+  addEventListener("visibilitychange", () => { shownAt = performance.now(); });
+  new PerformanceObserver(list => { for (const task of list.getEntries()) if (task.duration >= 1500 && !document.hidden && task.startTime > shownAt) tell(`${document.body.id || document.title || "page"}`, Math.round(task.duration)); }).observe({ type: "longtask" });
+}
 document.documentElement.lang = LANG;
 document.documentElement.dir = RTL ? "rtl" : "ltr";
 if (LANG !== "en") {

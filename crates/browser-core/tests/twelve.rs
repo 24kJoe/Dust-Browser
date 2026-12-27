@@ -109,10 +109,20 @@ fn only_the_last_hours_can_be_forgotten() {
     let dir = tempfile::tempdir().unwrap();
     let mut history = HistoryStore::open(dir.path()).unwrap();
     for at in [10, 20, 30] {
-        history.add(PageEntry { url: format!("https://{at}.example/"), title: String::new(), at }).unwrap();
+        history.add(PageEntry { url: format!("https://{at}.example/"), title: String::new(), at, ..Default::default() }).unwrap();
     }
     history.clear_since(20).unwrap();
     assert_eq!(history.all().map(|p| p.at).collect::<Vec<_>>(), [10]);
     history.clear().unwrap();
     assert_eq!(history.all().count(), 0);
+}
+
+#[test]
+fn whoever_let_trackers_through_keeps_a_light_setting() {
+    for (before, tracking, watches) in [(r#"{"ads_level":0}"#, Tracking::Basic, true), (r#"{"ads_level":0,"tracking":"Off","block_ads":false}"#, Tracking::Off, false), (r#"{"ads_level":2,"block_ads":false}"#, Tracking::Balanced, true)] {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("settings.json"), before).unwrap();
+        let s = SettingsStore::open(dir.path()).unwrap();
+        assert_eq!((s.tracking(), s.watches(), s.ads_level() > 1), (tracking, watches, before.contains(":2")), "{before}");
+    }
 }

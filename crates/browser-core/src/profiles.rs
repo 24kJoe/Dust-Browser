@@ -128,9 +128,17 @@ pub fn delete(root: &Path, id: &str) -> io::Result<()> {
     let p = Profiles::load(root)?;
     let folder = p.folder(root, id).filter(|_| id != FIRST).ok_or_else(|| io::Error::other("This profile can't be deleted."))?;
     // The data goes first: a list without the profile would leave its passwords behind unseen.
-    match fs::remove_dir_all(&folder) {
-        Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e),
-        _ => {}
+    // The engine lets go of its files a little after its Dust has ended, on a slow computer some seconds after.
+    let mut tries = 0;
+    while let Err(e) = fs::remove_dir_all(&folder) {
+        if e.kind() == io::ErrorKind::NotFound {
+            break;
+        }
+        tries += 1;
+        if tries == 40 {
+            return Err(e);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
     }
     Profiles::change(root, |p| {
         p.list.retain(|x| x.id != id);

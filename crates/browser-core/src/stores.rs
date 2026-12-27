@@ -1,7 +1,7 @@
 //! What the browser remembers, kept as small files on this computer.
 
 use crate::split::Split;
-use crate::{address::display_host, groups::Group, json_file, look::short, words::Language};
+use crate::{address::display_host, bring, groups::Group, json_file, look::short, pace::{Motion, Pace}, words::Language};
 use serde::{Deserialize, Serialize};
 use std::{collections::{BTreeMap, HashMap}, io, path::{Path, PathBuf}};
 use url::Url;
@@ -10,12 +10,15 @@ pub const DEFAULT_SEARCH: &str = "https://www.google.com/search?q=";
 const HISTORY_LIMIT: usize = 10_000;
 const ICON_LIMIT: usize = 400;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PageEntry {
     pub url: String,
     pub title: String,
     /// Seconds since 1970.
     pub at: u64,
+    /// The folder of a bookmark that came from another browser, with those around it. Empty for all others.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub folder: String,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -45,7 +48,7 @@ pub struct Session {
 
 fn matching<'a>(items: &'a [PageEntry], text: &str) -> Vec<&'a PageEntry> {
     let text = text.to_lowercase();
-    items.iter().filter(|p| p.title.to_lowercase().contains(&text) || p.url.to_lowercase().contains(&text)).collect()
+    items.iter().filter(|p| p.title.to_lowercase().contains(&text) || p.url.to_lowercase().contains(&text) || p.folder.to_lowercase().contains(&text)).collect()
 }
 
 pub struct HistoryStore {
@@ -91,7 +94,7 @@ impl HistoryStore {
         sites.truncate(limit);
         sites.into_iter().filter_map(|(_, url)| {
             let name = display_host(&url);
-            Some(PageEntry { title: name.strip_prefix("www.").unwrap_or(&name).to_owned(), url: url.join("/").ok()?.into(), at: 0 })
+            Some(PageEntry { title: name.strip_prefix("www.").unwrap_or(&name).to_owned(), url: url.join("/").ok()?.into(), ..Default::default() })
         }).collect()
     }
 
@@ -107,6 +110,24 @@ impl HistoryStore {
     /// Forgets the visits from this time on, in seconds since 1970.
     pub fn clear_since(&mut self, since: u64) -> io::Result<()> {
         self.items.retain(|p| p.at < since);
+        json_file::save(&self.path, &self.items)
+    }
+
+    /// Adds visits from another browser in their order of time, and tells which were new. None of Dust's own has to go for them.
+    pub fn bring(&mut self, mut new: Vec<PageEntry>) -> io::Result<Vec<u64>> {
+        new.sort_by_key(|p| std::cmp::Reverse(p.at));
+        let mut new = bring::only_new(self.items.iter(), new, true);
+        new.truncate(HISTORY_LIMIT.saturating_sub(self.items.len()));
+        let marks = new.iter().map(bring::mark).collect();
+        self.items.extend(new);
+        self.items.sort_by_key(|p| std::cmp::Reverse(p.at));
+        json_file::save(&self.path, &self.items)?;
+        Ok(marks)
+    }
+
+    pub fn take_back(&mut self, marks: &[u64]) -> io::Result<()> {
+        let marks: std::collections::HashSet<_> = marks.iter().collect();
+        self.items.retain(|p| !marks.contains(&bring::mark(p)));
         json_file::save(&self.path, &self.items)
     }
 }
@@ -141,6 +162,21 @@ impl FavoritesStore {
 }
 
 impl FavoritesStore {
+    /// Adds bookmarks from another browser, and tells the addresses that were new.
+    pub fn bring(&mut self, new: Vec<PageEntry>) -> io::Result<Vec<String>> {
+        let new = bring::only_new(self.items.iter(), new, false);
+        let urls = new.iter().map(|p| p.url.clone()).collect();
+        self.items.extend(new);
+        json_file::save(&self.path, &self.items)?;
+        Ok(urls)
+    }
+
+    pub fn take_back(&mut self, urls: &[String]) -> io::Result<()> {
+        let urls: std::collections::HashSet<_> = urls.iter().collect();
+        self.items.retain(|p| !urls.contains(&p.url));
+        json_file::save(&self.path, &self.items)
+    }
+
     pub fn rename(&mut self, url: &str, title: &str) -> io::Result<()> {
         let title = short(title, 200);
         match self.items.iter_mut().find(|p| p.url == url) {
@@ -229,12 +265,20 @@ struct Settings {
     /// Whether the time on each site is counted.
     count_time: bool,
     block_ads: bool,
-    /// Zero stops advertisements only, one also trackers, and two also windows that are in doubt.
+    /// Two also closes windows that are in doubt. Zero left trackers alone in earlier versions, which `tracking` decides now.
     ads_level: u32,
     /// Goes past pages that only stand between a link and where it leads.
     skip_between: bool,
-    /// Asks YouTube for films that every graphics card can decode.
+    /// The switch of earlier versions. When it was on, `films` takes it over.
+    #[serde(skip_serializing)]
     light_films: bool,
+    films: Films,
+    /// The formats that this computer's graphics card leaves to the processor, as the engine said last.
+    hard_films: Vec<String>,
+    stay_ready: bool,
+    power: Power,
+    /// What was seen of how well this computer draws.
+    pace: Pace,
     /// Sites that may show everything.
     ads_on: Vec<String>,
     /// Whether what is typed into forms is offered again, from the engine's own list. The older `autofill` was on for everybody.
@@ -243,13 +287,43 @@ struct Settings {
     language: Option<Language>,
 }
 
-/// How much the engine keeps from sites that follow people around.
+/// How much Dust asks of the computer.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Power {
+    /// Little on a weak computer or while the battery is saved, and otherwise all it needs.
+    #[default]
+    Fitting,
+    Light,
+    Full,
+    /// For the oldest computers: plain surfaces, no movement, and sites that are asked for less of it.
+    Bare,
+}
+
+/// Which formats YouTube hears of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Films {
+    /// Those that the graphics card plays by itself.
+    #[default]
+    Fitting,
+    /// Only the one that nearly every card plays.
+    Light,
+    All,
+}
+
+/// The formats that may be left out. Every computer plays H.264.
+pub const HARD_FILMS: [&str; 2] = ["vp9", "av1"];
+
+/// How much is kept from those who follow people from site to site. Dust does this with its own lists: the engine's layer for it
+/// now and then held a start up for five seconds.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Tracking {
     Off,
+    /// Known trackers of other sites.
     Basic,
+    /// Also those that a site uses itself.
     #[default]
     Balanced,
+    /// Also those that the lists let through so that a site works.
     Strict,
 }
 
@@ -277,7 +351,9 @@ pub enum Choice {
     BlockAds(bool),
     AdsLevel(u32),
     SkipBetween(bool),
-    LightFilms(bool),
+    Films(Films),
+    StayReady(bool),
+    Power(Power),
     /// Nothing means the language of Windows.
     Language(Option<Language>),
 }
@@ -287,7 +363,7 @@ impl Default for Settings {
         Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: false, sleep_tabs: true, save_passwords: true, fill_asks: false, live_search: true, private_prefix: String::new(),
             tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_top: false, notice_text: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
             default_after: 0, focus_plain: true, focus_tell: true, focus_rounds: 1, focus_rest: 5, focus_sound: 0, count_time: true,
-            block_ads: true, ads_level: 1, skip_between: true, light_films: false, ads_on: Vec::new(), form_fill: false, language: None }
+            block_ads: true, ads_level: 1, skip_between: true, light_films: false, films: Films::Fitting, hard_films: Vec::new(), stay_ready: true, power: Power::Fitting, pace: Pace::default(), ads_on: Vec::new(), form_fill: false, language: None }
     }
 }
 
@@ -305,6 +381,13 @@ impl SettingsStore {
     pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("settings.json");
         let mut data: Settings = json_file::load(&path)?;
+        if std::mem::take(&mut data.light_films) {
+            data.films = Films::Light;
+        }
+        if data.ads_level == 0 {
+            data.ads_level = 1;
+            data.tracking = if data.tracking == Tracking::Off { Tracking::Off } else { Tracking::Basic };
+        }
         if !path.exists() {
             // Whoever used Dust before, and never changed a setting, keeps the homepage as it was.
             data.show_frequent = was_used(dir);
@@ -336,7 +419,10 @@ impl SettingsStore {
             Choice::BlockAds(v) => d.block_ads = v,
             Choice::AdsLevel(v) => d.ads_level = v,
             Choice::SkipBetween(v) => d.skip_between = v,
-            Choice::LightFilms(v) => d.light_films = v,
+            Choice::Films(v) => d.films = v,
+            Choice::StayReady(v) => d.stay_ready = v,
+            // Whoever chooses anew also wants it measured anew.
+            Choice::Power(v) => (d.power, d.pace) = (v, Pace::default()),
             Choice::Language(v) => d.language = v,
         }
         json_file::save(&self.path, &self.data)
@@ -344,6 +430,11 @@ impl SettingsStore {
 
     pub fn tracking(&self) -> Tracking {
         self.data.tracking
+    }
+
+    /// Whether what pages load is compared with the lists at all.
+    pub fn watches(&self) -> bool {
+        self.data.block_ads || self.data.tracking != Tracking::Off
     }
 
     pub fn ask_download(&self) -> bool {
@@ -412,11 +503,57 @@ impl SettingsStore {
     }
 
     pub fn ads_level(&self) -> u32 {
-        self.data.ads_level.min(2)
+        self.data.ads_level.clamp(1, 2)
     }
 
-    pub fn light_films(&self) -> bool {
-        self.data.light_films
+    /// Whether Dust stays for a while after its last window, to open at once.
+    pub fn stay_ready(&self) -> bool {
+        self.data.stay_ready
+    }
+
+    pub fn power(&self) -> Power {
+        self.data.power
+    }
+
+    /// How much to move, where `guess` is what the parts of the computer say.
+    pub fn motion(&self, guess: Motion, now: u64) -> Motion {
+        match self.data.power {
+            Power::Fitting => self.data.pace.motion(guess, now),
+            Power::Light => Motion::Less,
+            Power::Full => Motion::Full,
+            Power::Bare => Motion::Bare,
+        }
+    }
+
+    /// Hears how one animation came out. True when another motion fits from now on.
+    pub fn hear_pace(&mut self, smooth: bool, guess: Motion, now: u64) -> io::Result<bool> {
+        if self.data.power != Power::Fitting || !self.data.pace.hear(smooth, guess, now) {
+            return Ok(false);
+        }
+        json_file::save(&self.path, &self.data).map(|()| true)
+    }
+
+    pub fn films(&self) -> Films {
+        self.data.films
+    }
+
+    /// Remembers what the graphics card leaves to the processor. True when that is news.
+    pub fn set_hard_films(&mut self, hard: &[String]) -> io::Result<bool> {
+        let hard: Vec<_> = HARD_FILMS.iter().filter(|f| hard.iter().any(|h| h == *f)).map(|f| (*f).to_owned()).collect();
+        if hard == self.data.hard_films {
+            return Ok(false);
+        }
+        self.data.hard_films = hard;
+        json_file::save(&self.path, &self.data).map(|()| true)
+    }
+
+    /// The formats that YouTube doesn't hear of.
+    pub fn films_left_out(&self) -> Vec<String> {
+        match self.data.films {
+            Films::Fitting => self.data.hard_films.clone(),
+            Films::Light => HARD_FILMS.map(str::to_owned).to_vec(),
+            Films::All => Vec::new(),
+        }
     }
 
     pub fn skip_between(&self) -> bool {

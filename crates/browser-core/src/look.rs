@@ -15,9 +15,13 @@ pub const SWATCHES: [(&str, &str); 14] = [
 ];
 /// What can have a colour of its own.
 pub const PARTS: [&str; 8] = ["strip", "bar", "field", "page", "text", "accent", "line", "mote"];
-pub const FONTS: [&str; 5] = ["system", "rounded", "classic", "book", "mono"];
+pub const FONTS: [&str; 6] = ["dust", "system", "rounded", "classic", "book", "mono"];
 /// Backgrounds that Dust paints. "plain" hides the person's own picture without deleting it; nothing at all shows it if there is one.
 pub const SCENES: [&str; 9] = ["plain", "silk", "ember", "velvet", "dunes", "mist", "aurora", "nebula", "marble"];
+/// Whether the page floats on the frame as a card of its own, or reaches the edges of the window.
+pub const FRAMES: [&str; 2] = ["float", "full"];
+/// Tabs that float, that are joined with what is below them, or that only have a line.
+pub const TABS: [&str; 3] = ["pill", "joined", "line"];
 pub const DENSITIES: [&str; 3] = ["compact", "normal", "roomy"];
 /// Every button that can be in the toolbar, besides the menu.
 pub const BUTTONS: [&str; 13] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile"];
@@ -31,16 +35,24 @@ const SAVED_LIMIT: usize = 50;
 pub struct Style {
     /// The one colour the rest is mixed from.
     pub color: Option<String>,
+    /// The colour that the frame of the window turns into at its other end.
+    pub glow: Option<String>,
     /// Parts with a colour of their own, separately for the light and the dark look.
     pub light: BTreeMap<String, String>,
     pub dark: BTreeMap<String, String>,
     pub corners: u16,
     pub font: String,
+    pub frame: String,
+    pub tabs: String,
+    pub search_shadow: bool,
+    pub search_border: bool,
+    pub home_greeting: bool,
+    pub text_shadow: bool,
 }
 
 impl Default for Style {
     fn default() -> Self {
-        Self { color: None, light: BTreeMap::new(), dark: BTreeMap::new(), corners: 9, font: "system".into() }
+        Self { color: None, glow: None, light: BTreeMap::new(), dark: BTreeMap::new(), corners: 12, font: "dust".into(), frame: "float".into(), tabs: "pill".into(), search_shadow: true, search_border: true, home_greeting: true, text_shadow: true }
     }
 }
 
@@ -58,11 +70,15 @@ pub struct Look {
     pub density: String,
     pub buttons: Vec<String>,
     pub address_left: bool,
+    /// The tabs stand at the side, one below the other.
+    pub side_tabs: bool,
     /// The whole address of a page, and not only the name of its site.
     pub full_address: bool,
     pub bookmarks_bar: bool,
     pub clock: bool,
     pub motes: bool,
+    /// What is behind the homepage moves, slowly.
+    pub moving: bool,
     pub home_bookmarks: bool,
     /// Whether the homepage shows the person's own picture, and how much it is darkened.
     pub picture: bool,
@@ -74,8 +90,8 @@ pub struct Look {
 impl Default for Look {
     fn default() -> Self {
         Self {
-            style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, full_address: true,
-            bookmarks_bar: true, clock: false, motes: true, home_bookmarks: false, picture: false, scene: String::new(), dim: 30,
+            style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, side_tabs: false, full_address: true,
+            bookmarks_bar: true, clock: false, motes: true, moving: false, home_bookmarks: false, picture: false, scene: String::new(), dim: 30,
         }
     }
 }
@@ -83,12 +99,18 @@ impl Default for Look {
 impl Style {
     fn clean(&mut self) {
         self.color = self.color.take().and_then(|c| tidy(&c));
+        self.glow = self.glow.take().and_then(|c| tidy(&c));
         for own in [&mut self.light, &mut self.dark] {
             *own = std::mem::take(own).into_iter().filter(|(part, _)| PARTS.contains(&part.as_str())).filter_map(|(part, c)| Some((part, tidy(&c)?))).collect();
         }
         self.corners = self.corners.min(20);
         if !FONTS.contains(&self.font.as_str()) {
-            self.font = "system".into();
+            self.font = "dust".into();
+        }
+        for (own, known) in [(&mut self.frame, &FRAMES[..]), (&mut self.tabs, &TABS[..])] {
+            if !known.contains(&own.as_str()) {
+                *own = known[0].into();
+            }
         }
     }
 }
@@ -98,6 +120,10 @@ impl Look {
         let mut look: Self = json_file::load(&dir.join("look.json"))?;
         if look.buttons == BUTTONS_BEFORE {
             look.buttons = BUTTONS_AT_FIRST.map(str::to_owned).to_vec();
+        }
+        // Who never chose anything had these before 0.11, and gets the new ones.
+        if (look.style.corners, look.style.font.as_str()) == (9, "system") && look.style.color.is_none() && look.style.light.is_empty() && look.style.dark.is_empty() {
+            look.style = Style::default();
         }
         look.clean();
         if !dir.join("look.json").exists() {
@@ -237,27 +263,28 @@ fn readable(wanted: Rgb, on: Rgb) -> Rgb {
 }
 
 struct Base {
-    strip: Rgb, bar: Rgb, field: Rgb, page: Rgb, text: Rgb, muted: Rgb, line: Rgb, accent: Rgb, mote: Rgb, danger: Rgb,
+    strip: Rgb, end: Rgb, bar: Rgb, field: Rgb, page: Rgb, text: Rgb, muted: Rgb, line: Rgb, accent: Rgb, mote: Rgb, danger: Rgb,
 }
 
 fn known(c: &str) -> Rgb {
     parse(c).unwrap_or_default()
 }
 
-fn base(color: Option<Rgb>, dark: bool) -> Base {
+fn base(color: Option<Rgb>, glow: Option<Rgb>, dark: bool) -> Base {
     let danger = known(if dark { "#ff9d94" } else { "#b3261e" });
     let Some(color) = color else {
-        let c = if dark { ["#161514", "#262422", "#353230", "#1c1b1a", "#f2eeea", "#b5ada6", "#393532", "#8cc9d8", "#e9b562"] }
-            else { ["#e7e4e0", "#f7f5f3", "#ebe8e4", "#fcfbfa", "#24211f", "#67605a", "#dcd7d1", "#1d6478", "#b98a3e"] }.map(known);
-        return Base { strip: c[0], bar: c[1], field: c[2], page: c[3], text: c[4], muted: c[5], line: c[6], accent: c[7], mote: c[8], danger };
+        let c = if dark { ["#1c2030", "#1a1d26", "#282d3a", "#11131a", "#f4f6fa", "#aeb6c5", "#2b303d", "#a5b5ff", "#f0b866", "#2a2138"] }
+            else { ["#dfe5fa", "#f6f7fc", "#eaedf6", "#ffffff", "#171a21", "#566074", "#dde1ec", "#3e58c9", "#a8741a", "#f1dff2"] }.map(known);
+        return Base { strip: c[0], end: glow.map_or(c[9], |g| like(g, c[0])), bar: c[1], field: c[2], page: c[3], text: c[4], muted: c[5], line: c[6], accent: c[7], mote: c[8], danger };
     };
     let (h, s) = hue_and_strength(color);
+    let far = |l: f64, share: f64| { let (h, s) = hue_and_strength(glow.unwrap_or(color)); hsl(h, (s * share).min(share), l) };
     let tone = |share: f64, l: f64| hsl(h, (s * share).min(share), l);
     if dark {
-        Base { strip: tone(0.45, 0.085), bar: tone(0.34, 0.155), field: tone(0.3, 0.225), page: tone(0.36, 0.115), text: tone(0.25, 0.94), muted: tone(0.2, 0.72),
+        Base { strip: tone(0.42, 0.155), end: far(0.17, 0.42), bar: tone(0.3, 0.135), field: tone(0.28, 0.205), page: tone(0.34, 0.085), text: tone(0.25, 0.94), muted: tone(0.2, 0.72),
             line: tone(0.25, 0.25), accent: tone(0.8, 0.72), mote: tone(0.9, 0.68), danger }
     } else {
-        Base { strip: tone(0.55, 0.855), bar: tone(0.6, 0.955), field: tone(0.5, 0.905), page: tone(0.6, 0.98), text: tone(0.3, 0.12), muted: tone(0.2, 0.36),
+        Base { strip: tone(0.62, 0.885), end: far(0.89, 0.62), bar: tone(0.5, 0.968), field: tone(0.45, 0.93), page: tone(0.6, 0.995), text: tone(0.3, 0.12), muted: tone(0.2, 0.36),
             line: tone(0.35, 0.83), accent: tone(0.8, 0.36), mote: tone(0.8, 0.5), danger }
     }
 }
@@ -265,26 +292,37 @@ fn base(color: Option<Rgb>, dark: bool) -> Base {
 pub fn palette(style: &Style, dark: bool) -> Palette {
     let own = if dark { &style.dark } else { &style.light };
     let chosen = |part: &str| own.get(part).and_then(|c| parse(c));
-    derive(base(style.color.as_deref().and_then(parse), dark), chosen)
+    derive(base(style.color.as_deref().and_then(parse), style.glow.as_deref().and_then(parse), dark), dark, chosen)
 }
 
 /// Private windows look different at a glance, so they keep their own colours.
 pub fn private_palette() -> Palette {
-    let c = ["#17132a", "#29233f", "#3a3256", "#1b1729", "#f2eeea", "#b5ada6", "#40385c", "#c3b2f7", "#b9a5f0", "#ff9d94"].map(known);
-    derive(Base { strip: c[0], bar: c[1], field: c[2], page: c[3], text: c[4], muted: c[5], line: c[6], accent: c[7], mote: c[8], danger: c[9] }, |_| None)
+    let c = ["#241a3f", "#251e3a", "#352c50", "#161126", "#f4f1fa", "#bab0cc", "#3a3155", "#c3b2f7", "#b9a5f0", "#ff9d94", "#35204a"].map(known);
+    derive(Base { strip: c[0], end: c[10], bar: c[1], field: c[2], page: c[3], text: c[4], muted: c[5], line: c[6], accent: c[7], mote: c[8], danger: c[9] }, true, |_| None)
 }
 
-fn derive(b: Base, own: impl Fn(&str) -> Option<Rgb>) -> Palette {
-    const NAMES: [[&str; 5]; 4] = [
+/// The hue of one colour, as light as the other.
+fn like(color: Rgb, light: Rgb) -> Rgb {
+    let (h, s) = hue_and_strength(color);
+    let l = (light.iter().copied().fold(0.0, f64::max) + light.iter().copied().fold(1.0, f64::min)) / 2.0;
+    hsl(h, (s * 0.5).min(0.5), l)
+}
+
+fn derive(b: Base, dark: bool, own: impl Fn(&str) -> Option<Rgb>) -> Palette {
+    const NAMES: [[&str; 5]; 5] = [
         ["strip", "strip-text", "strip-muted", "strip-ink", "strip-danger"], ["bar", "bar-text", "bar-muted", "bar-ink", "bar-danger"],
         ["field", "field-text", "field-muted", "field-ink", "field-danger"], ["page", "page-text", "page-muted", "page-ink", "page-danger"],
+        ["address", "address-text", "address-muted", "address-ink", "address-danger"],
     ];
     let mut p = Palette::new();
     let accent = own("accent").unwrap_or(b.accent);
     let bar = own("bar").unwrap_or(b.bar);
     // Boxes follow a bar with its own colour, so they never look forgotten.
     let field = own("field").unwrap_or_else(|| if own("bar").is_some() { mix(bar, readable(b.text, bar), 0.09) } else { b.field });
-    for (names, ground) in NAMES.iter().zip([own("strip").unwrap_or(b.strip), bar, field, own("page").unwrap_or(b.page)]) {
+    let (strip, page) = (own("strip").unwrap_or(b.strip), own("page").unwrap_or(b.page));
+    // The address and the open tab stand out from the frame: towards the page in light, and sunk into it in the dark.
+    let address = own("field").unwrap_or_else(|| mix(strip, page, if dark { 0.62 } else { 0.86 }));
+    for (names, ground) in NAMES.iter().zip([strip, bar, field, page, address]) {
         // The person's own text colour is used wherever it can be read.
         let text = own("text").filter(|c| between(*c, ground) >= 4.5).unwrap_or_else(|| readable(b.text, ground));
         let muted = if own("text").is_some() { mix(text, ground, 0.3) } else { b.muted };
@@ -292,6 +330,11 @@ fn derive(b: Base, own: impl Fn(&str) -> Option<Rgb>) -> Palette {
             p.insert(name, hex(color));
         }
     }
+    // What is written on the frame can be read from one end to the other.
+    let end = if own("strip").is_some() { strip } else { b.end };
+    let on_frame = [&p["strip-text"], &p["strip-muted"], &p["strip-ink"]].map(|c| parse(c).unwrap_or_default());
+    let end = (0..=10).map(|i| mix(end, strip, f64::from(i) / 10.0)).find(|e| on_frame.iter().all(|c| between(*c, *e) >= 4.5)).unwrap_or(strip);
+    p.insert("strip-end", hex(end));
     p.insert("line", hex(own("line").unwrap_or_else(|| if own("bar").is_some() { mix(bar, readable(b.text, bar), 0.15) } else { b.line })));
     p.insert("accent", hex(accent));
     p.insert("on-accent", hex(if between([1.0; 3], accent) >= 4.5 { [1.0; 3] } else { [0.0; 3] }));

@@ -1,6 +1,6 @@
 # Dust
 
-A simple web browser for Windows 11, written in Rust on top of Microsoft Edge WebView2.
+A simple web browser for Windows 11, written in Rust on top of WebView2.
 
 - `crates/browser-core`: address parsing, HTTPS-first, permission and download rules, storage
 - `crates/browser`: the window, tabs and engine setup; `ui/` is the interface page
@@ -49,7 +49,7 @@ This runs off-screen. Add `--keys` to also test the keyboard shortcuts, which ta
 
 ## Releases and updates
 
-An installed Dust looks for newer versions among the [releases of this project on GitHub](https://github.com/24kJoe/Dust-Browser/releases), twice a day at most. It sends nothing about the person or the computer. `DUST_RELEASES=owner/name` while building points it to another project.
+An installed Dust asks the website (`dust-browser-web`, `/api/v1/updates/feed`) for newer versions first and then looks among the [releases of this project on GitHub](https://github.com/24kJoe/Dust-Browser/releases), every five hours at most. `DUST_SITE=https://…` while building points to another website. It sends nothing about the person or the computer. `DUST_RELEASES=owner/name` while building points it to another project.
 
 A release only counts with a signature made with the maker's own key. Until there is one, Dust says in Settings > Updates that it can't be updated. Once, before the first release:
 
@@ -60,6 +60,12 @@ The secret half goes to `.dust` in your home folder. Keep a copy somewhere safe,
 For every release, raise the version in `crates/browser/Cargo.toml` and `crates/setup/Cargo.toml` (`1.2.0`, `1.2.0-beta.1` or `1.2.0-nightly.20261226` choose the channel), write what is new into a text file, and run:
 
     node shipping/make.mjs --notes=notes.txt
+
+Then put the release into the website, and deploy the website the way you always do:
+
+    node shipping/site.mjs
+
+That checks the signature, copies the installer to `dust-browser-web/public/downloads`, and writes `dust-browser-web/src/lib/hosted-releases.json`. The download button, the list of releases and the updates of installed copies all read from there. Tell what the version brought in `dust-browser-web/src/lib/whats-new.ts`: Dust opens that page once after an update. An installer adds about 8 MB to the website's worker; if the host refuses that, add the same files to a release on GitHub instead, which the website and Dust read too.
 
 It says which files to add to the release on GitHub, and which tag it needs. `--target=aarch64-pc-windows-msvc` adds an installer for ARM; that one needs Microsoft's linker.
 
@@ -76,6 +82,10 @@ The certificate comes from a certificate authority or from Azure Artifact Signin
 ## Ads and unwanted pages
 
 Dust fetches public lists of advertisers, trackers and betting sites (EasyList, EasyPrivacy, the Arabic list, uBlock Origin's filters and StevenBlack's gambling hosts) and checks pages against them on this computer. Each list keeps its own license.
+
+**Tracking prevention** in the settings uses the same lists: Basic stops trackers of other sites, Balanced also those of the site itself, and Strict also those that the lists let through so that a site works. The engine has a layer of its own for this, which stays off: in about one of eight starts it locked up and held the window for five seconds.
+
+What a page gets in place of a stopped file, and what the lists' rules for single sites may do, is written in `crates/browser-core/stand`. The lists only bring names and values; nothing from them runs as a program. `veil.js` there lets a press go on to the film when something see-through takes it to open a window. Rules that need more than this, such as the `trusted-` ones, are left out. No blocker stays unnoticed everywhere: when a site complains, the lists usually learn about it within days, and Dust fetches them again by itself.
 
 ## Tests and released builds
 
@@ -95,4 +105,14 @@ Dust speaks English, Arabic (from right to left) and Spanish. It follows Windows
 
 ## Your data
 
-History, favorites, settings, open tabs and website data are kept in `%LOCALAPPDATA%\Dust`. Dust was first called "Browser"; data saved under that name moves over the first time Dust starts. Passwords are locked with the Windows account. Every profile has its own folder, with its own look and shortcuts. Uninstalling leaves that folder in place, unless you ask the uninstaller to delete your data too.
+History, favorites, settings, open tabs and website data are kept in `%LOCALAPPDATA%\Dust`. Dust was first called "Browser"; data saved under that name moves over the first time Dust starts. Passwords are locked with the Windows account. Every profile has its own folder, with its own look and shortcuts. It also has an engine of its own, so two open profiles are two programs in the Task Manager. One that waits behind another rests after about a minute, and is closed after ten (two when Windows is short of memory) if nothing in its tabs would be lost. Uninstalling leaves that folder in place, unless you ask the uninstaller to delete your data too.
+
+Dust's own pages have addresses, such as `dust://settings/privacy`, `dust://history` or `dust://passwords`. The names people know from Chrome (`chrome://settings`) lead there too. Opened from the homepage they take its tab; from a website they get a tab of their own.
+
+After its last window is closed, Dust stays ready for an hour (ten minutes when memory is short), without any page, so that it opens again at once. The profile used last gets ready behind the one that shows, if at most 75 % of the memory is in use, and any other as soon as the mouse rests on it. **Settings → Open at once** turns that off. **Get ready with Windows** (off unless you turn it on) starts Dust without a window at sign-in. A right click on a profile puts it on the desktop, with its own colour and letter.
+
+Dust measures how smoothly its own short animations come out, only while one runs, and moves more, less or not at all by that (`crates/browser-core/src/pace.rs`). It begins with a guess from the memory, the processor, the graphics card and the battery. "Cardboard" under Settings, Tabs and memory is for the oldest computers: plain surfaces, no movement, and tabs that sleep after a minute. Dust still needs a Windows that the WebView2 Runtime supports.
+
+**Settings, Other browsers** finds Chrome, Brave, Vivaldi, Opera, Yandex, Firefox, Zen and others on this computer with every profile they have, and brings in bookmarks with their folders, history and open tabs: each profile into one of its own, or all into this one. Websites can be left out, nothing comes twice, and each import can be taken out again. Dust only reads their files (`crates/browser-core/src/bring.rs`, `crates/browser/src/bring.rs`), and leaves passwords and cookies alone, which are sealed for the browser they belong to: passwords come by the CSV file the other browser exports.
+
+A tab nobody looks at sleeps after a few minutes, and after half an hour its page is closed, sooner when Windows says that memory is short. That happens only if nothing is lost: no typed text, sound, call, download or answer to a form. Its address, place, way back and forward (`crates/browser-core/src/trail.rs`) and session storage are kept in memory, never on the disk, and come back when the tab is opened.

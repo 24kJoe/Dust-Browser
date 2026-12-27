@@ -6,6 +6,39 @@ use url::{Host, Url};
 
 const QUERY: &AsciiSet = &NON_ALPHANUMERIC.remove(b'-').remove(b'_').remove(b'.').remove(b'~');
 
+/// One of Dust's own pages, written the way browsers write theirs: `dust://settings/privacy`. The names that people know from Chrome and Edge work too.
+/// Gives the page and the part of it.
+pub fn own_page(text: &str) -> Option<(&'static str, String)> {
+    let text = text.trim().to_ascii_lowercase();
+    let rest = ["dust://", "chrome://", "edge://"].iter().find_map(|s| text.strip_prefix(s))?;
+    let (page, part) = rest.split_once('/').unwrap_or((rest, ""));
+    let part = part.trim_matches('/');
+    let page = match page {
+        "settings" => "settings",
+        "history" => "history",
+        "bookmarks" | "favorites" => "bookmarks",
+        "downloads" => "downloads",
+        "extensions" => "extensions",
+        "profiles" => "profiles",
+        "passwords" | "password-manager" => "passwords",
+        "time" => "time",
+        "shortcuts" => "shortcuts",
+        "newtab" | "home" => "home",
+        _ => return None,
+    };
+    let part = match (page, part) {
+        ("settings", "appearance" | "languages") => "look",
+        ("settings", "onstartup") => "home",
+        ("settings", "performance") => "tabs",
+        ("settings", "content") => "sites",
+        ("settings", "autofill") => "passwords",
+        ("settings", "clearbrowserdata") => "clear",
+        ("settings", "help" | "reset") => "about",
+        (_, part) => part,
+    };
+    (part.len() < 40 && part.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then(|| (page, part.to_owned()))
+}
+
 /// Only http and https are ever opened; all other text becomes a search.
 pub fn resolve(text: &str, search_prefix: &str) -> Url {
     resolve_typed(text, search_prefix).0
@@ -116,4 +149,20 @@ fn looks_like_host(host: &str) -> bool {
     labels.len() >= 2
         && labels.iter().all(|l| !l.is_empty())
         && labels.last().is_some_and(|l| l.chars().count() >= 2 && l.starts_with(char::is_alphabetic))
+}
+
+#[cfg(test)]
+mod own_pages {
+    use super::own_page;
+
+    #[test]
+    fn are_found_by_their_address_and_by_the_names_of_other_browsers() {
+        for (typed, page, part) in [("dust://settings/privacy", "settings", "privacy"), (" Chrome://Settings/Privacy/ ", "settings", "privacy"), ("chrome://settings/appearance", "settings", "look"),
+            ("edge://history", "history", ""), ("dust://bookmarks", "bookmarks", ""), ("chrome://newtab", "home", "")] {
+            assert_eq!(own_page(typed), Some((page, part.to_owned())), "{typed}");
+        }
+        for typed in ["settings", "https://settings/privacy", "dust://", "chrome://flags", "dust://settings/<b>", "dust:settings"] {
+            assert_eq!(own_page(typed), None, "{typed}");
+        }
+    }
 }

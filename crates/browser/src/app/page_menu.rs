@@ -34,6 +34,13 @@ fn opens(url: &str) -> bool {
 }
 
 impl App {
+    pub(super) fn source_ready(&mut self, window: WindowId, url: String, text: Option<String>) {
+        let Some(text)=text else {return self.notice(window,"Page source is unavailable. Reload the page and try again.")};
+        let id=self.id();
+        let Some(w)=self.window(window) else {return};
+        let mut tab=Tab::new(id,None,w.policy.for_another_tab());tab.view=View::Source;tab.pending=Url::parse(&format!("view-source:{url}")).ok();tab.source=Some((url,text));
+        w.tabs.push(tab);self.select(window,id);
+    }
     pub(super) fn page_menu(&mut self, tab: TabId, request: MenuRequest, items: &[MenuItem], under: Under, x: i32, y: i32) {
         let private = self.window_of(tab).is_some_and(|w| w.private);
         let engine = search::engine_name(self.search_prefix(private)).unwrap_or("the web");
@@ -66,6 +73,10 @@ impl App {
             // The engine marks and selects a word that looks wrong.
             if let Some(word) = under.selection.as_deref().filter(|w| items.iter().any(|i| i.name == "spellcheck") && !w.contains(char::is_whitespace)) {
                 better = window::spelling(word);
+            } else if let Some(word) = under.word.as_deref().filter(|w| window::looks_wrong(w)) {
+                better = window::spelling(word);
+            }
+            if !better.is_empty() {
                 groups.push(better.iter().enumerate().map(|(i, w)| named(OWN + SPELLING + i, "spell", w)).collect());
             }
             groups.push([its("pasteAndMatchStyle", "paste", "Paste as plain text\tCtrl+Shift+V"), its("selectAll", "selectAll", "Select all\tCtrl+A")].into_iter().flatten().collect());
@@ -200,12 +211,12 @@ impl App {
             45 => self.show_code(window, page.map(Into::into)),
             46 => self.translate(window),
             48 => self.tab_to_home(window, tab),
-            47 => if let Some(source) = page.and_then(|p| Url::parse(&format!("view-source:{p}")).ok()) {
-                self.open_beside(window, tab, source, false);
+            47 => if let Some(core)=self.find_tab(tab).and_then(|t|t.core.clone()) {
+                if let Some(url)=page { let _=engine::read_source(&core,window,url.to_string()); }
             },
             SPELLING.. => if let Some(word) = better.get(own - SPELLING) {
                 self.web_page(window, |core| {
-                    let _ = engine::type_over(core, word);
+                    let _ = if under.word.is_some() { engine::replace_word(core, word) } else { engine::type_over(core, word) };
                 });
             },
             _ => {}

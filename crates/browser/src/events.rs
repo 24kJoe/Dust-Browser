@@ -18,6 +18,10 @@ pub const WM_OTHERS_GONE: u32 = WM_APP + 4;
 pub const WM_COME_BACK: u32 = WM_APP + 5;
 /// The window of another profile is carried over the row of this one, or has left it.
 pub const WM_GUEST_NEAR: u32 = WM_APP + 6;
+/// The person wants this window back behind that of another profile.
+pub const WM_GO_BEHIND: u32 = WM_APP + 7;
+/// A window of some profile came, went, or got a place of its own.
+pub const WM_FAMILY: u32 = WM_APP + 8;
 
 /// A profile is wanted in the place of this window of another one, perhaps with a page from there.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
@@ -29,11 +33,15 @@ pub struct Arrival {
     pub beside: Option<(i32, i32)>,
 }
 
+#[derive(Debug)]
 pub enum Event {
+    WarmProfiles,
     Arrival(Arrival),
     /// The other profile shows what was wanted, in the place of this window or in one of its own.
     Taken { window: WindowId, stays: bool },
-    GuestNear(WindowId, bool),
+    /// With the window that is near.
+    GuestNear(WindowId, bool, isize),
+    Family,
     /// The keyboard went into the page of this tab.
     PageEntered(TabId),
     /// A window of some profile was closed.
@@ -42,6 +50,7 @@ pub enum Event {
     Copied,
     /// The only window that was left is this one.
     ComeBack(WindowId),
+    GoBehind(WindowId, windows::Win32::Foundation::HWND),
     SecondLaunch(Launch),
     /// The bar at the top was right-clicked, or Windows was about to open its own menu for this window. A point on the screen.
     FrameMenu(WindowId, windows::Win32::Foundation::POINT),
@@ -79,13 +88,16 @@ pub enum Event {
     Astray { tab: TabId, url: Url, ask: bool },
     /// Someone signed in on a page.
     Login { tab: TabId, site: String, user: String, secret: String },
+    LoginName { tab: TabId, site: String, user: String },
     /// The page has no box for a password.
     Calm(TabId),
     /// A box for a name or a password was clicked, at this place inside the page's view.
     /// `fresh` when the page wants a new password there.
-    Field { tab: TabId, context: i64, site: String, place: [i32; 4], fresh: bool },
+    Field { tab: TabId, context: i64, site: String, place: [i32; 4], fresh: bool, key: String, query: String },
     /// The list below the box gets the keyboard, or is not wanted any more.
     FieldKeys,
+    FormField { tab: TabId, context: i64, site: String, key: String, query: String, place: [i32; 4] },
+    FormValues { tab: TabId, site: String, fields: Vec<browser_core::form_fill::Value> },
     FieldLeft,
     PopupBlocked { tab: TabId, url: String },
     PageClosedItself(TabId),
@@ -111,13 +123,18 @@ pub enum Event {
     PageMenu { tab: TabId, request: MenuRequest, items: Vec<MenuItem>, under: Under, x: i32, y: i32 },
     /// The readable part of a page, to show or only to know that there is one.
     Article { tab: TabId, article: Option<Article>, show: bool },
+    SourceReady { window: WindowId, url: String, text: Option<String> },
     /// Time to look for tabs that nobody has used for a while.
     Nap,
     /// Time to look whether an open menu should go.
     MenuTick,
+    /// A button of the mouse went down somewhere while a menu is open.
+    Pressed,
     Slept(TabId),
     /// Where a page that is about to sleep is scrolled to, if loading it again would lose nothing.
-    CanGo { tab: TabId, place: Option<(i32, i32)> },
+    CanGo { tab: TabId, place: Option<Place> },
+    /// How much memory the pages take, by the number of their frame. Those that waited for it are closed now.
+    Weighed(Weights),
     /// A hidden view that belongs to no tab, for work on the whole profile.
     HelperReady(Result<ICoreWebView2Controller>),
     /// Something was deleted from the profile, or not. The text says what it was.
@@ -145,14 +162,53 @@ pub enum Event {
     ToolsClosed(HWND),
 }
 
+/// What a page that is closed to save memory needs to come back as it was. It is never written to the disk.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+pub struct Place {
+    pub at: (i32, i32),
+    pub origin: String,
+    /// What the site keeps for this tab alone, such as that someone is signed in.
+    pub kept: Vec<(String, String)>,
+    #[serde(skip)]
+    pub trail: browser_core::trail::Trail,
+}
+
+impl Place {
+    /// Gives the site what it kept, before its own scripts run.
+    pub fn script(&self) -> Option<String> {
+        if self.kept.is_empty() { return None }
+        let (origin, kept) = (serde_json::to_string(&self.origin).ok()?, serde_json::to_string(&self.kept).ok()?);
+        Some(format!("try {{ if (self === top && location.origin === {origin} && !sessionStorage.length) for (const [k, v] of {kept}) sessionStorage.setItem(k, v); }} catch {{}}"))
+    }
+}
+
+/// Bytes of memory.
+#[derive(Debug, Default)]
+pub struct Weights {
+    pub all: u64,
+    /// Of pages with an engine process of their own, by the number of the page's main frame.
+    pub pages: std::collections::HashMap<u32, u64>,
+}
+
 /// What work beside the program found out.
+#[derive(Debug)]
 pub enum Distant {
+    /// The profiles of the other browsers here.
+    Browsers(Vec<crate::bring::Source>),
+    /// What was read from those that were chosen, and whether each goes into a profile of its own.
+    Loads { loads: Vec<(crate::bring::Source, crate::bring::Load)>, apart: bool },
+    /// Windows says that little memory is left.
+    MemoryLow,
     /// A file from Chrome's store was checked and unpacked, or not.
     Fetched(std::result::Result<Candidate, String>),
     /// What the search engine with this address thinks someone may be typing.
     Guessed { prefix: String, text: String, words: Vec<String> },
     /// The rules against advertisements, and when they were made. None if they could not be fetched.
+    /// A page took too long to say which word is under the mouse, so its menu opens without.
+    MenuLate(u64),
     Shield { shield: Option<std::sync::Arc<browser_core::shield::Shield>>, at: Option<u64> },
+    /// A report about a problem in Dust reached its maker.
+    ProblemSent,
     /// What looking for a newer release led to.
     Update(crate::update::News),
     /// Whether Windows knows the person. None if it cannot tell.
@@ -187,12 +243,14 @@ pub enum Cleared {
 }
 
 /// Held while the person chooses where to save the page.
+#[derive(Debug)]
 pub struct SaveRequest {
     pub args: ICoreWebView2SaveAsUIShowingEventArgs,
     pub deferral: ICoreWebView2Deferral,
 }
 
 /// Held while the person chooses where one file goes.
+#[derive(Debug)]
 pub struct PlaceRequest {
     pub args: ICoreWebView2DownloadStartingEventArgs,
     pub operation: ICoreWebView2DownloadOperation,
@@ -218,7 +276,7 @@ pub struct MenuItem {
     pub checked: bool,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum UnderKind {
     Page,
     Picture,
@@ -227,15 +285,19 @@ pub enum UnderKind {
 }
 
 /// What is under the mouse where a menu opens.
+#[derive(Debug)]
 pub struct Under {
     pub kind: UnderKind,
     pub link: Option<String>,
     pub source: Option<String>,
     pub selection: Option<String>,
     pub editable: bool,
+    /// The word at the cursor of a box, when the engine has nothing to say about its spelling.
+    pub word: Option<String>,
 }
 
 /// Held while the menu is open. Dropping it without a choice does nothing to the page.
+#[derive(Debug)]
 pub struct MenuRequest {
     pub args: ICoreWebView2ContextMenuRequestedEventArgs,
     pub deferral: ICoreWebView2Deferral,
@@ -273,9 +335,13 @@ pub enum NoticeCommand {
 }
 
 /// Requests from the popup. `turn` says which content it was showing.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum PopupCommand {
+    /// What belongs to this turn is on its page now, so it can be shown.
+    Drawn { turn: usize },
+    /// A mistake or a long pause in the page of the popup itself.
+    Problem { place: String, ms: Option<u32> },
     Ready,
     Size {
         turn: usize,
@@ -286,10 +352,14 @@ pub enum PopupCommand {
         shape: Vec<[i32; 4]>,
     },
     Choose { turn: usize, id: usize },
+    SavePassword { turn: usize, user: String, allow: bool, never: bool },
+    FormRemove { turn: usize, id: usize },
     /// The name or colour in the popup changed.
     Edit { turn: usize, name: String, color: String },
     /// A focus session starts.
     Focus { turn: usize, goal: String, minutes: u32, stay: bool, hush: bool, plain: bool, rounds: u32 },
+    /// A tab is closed from the list of tabs.
+    CloseTab { turn: usize, id: TabId },
     /// Something is done with a download, or with all of them.
     File { turn: usize, id: usize, act: String },
     Close,
@@ -301,7 +371,7 @@ pub enum PopupCommand {
 }
 
 /// What another start of Dust asks the one that is running for.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Launch {
     Show,
     Private,
@@ -315,7 +385,7 @@ impl Launch {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DialogKind {
     Say,
     Confirm,
@@ -325,6 +395,7 @@ pub enum DialogKind {
 }
 
 /// The page stands still until this is dropped. Without an answer it is told "no".
+#[derive(Debug)]
 pub struct DialogRequest {
     pub kind: DialogKind,
     pub text: String,
@@ -354,6 +425,7 @@ impl Drop for DialogRequest {
 }
 
 /// A server asks who is there before it sends its page. Dropping it goes on without a name.
+#[derive(Debug)]
 pub struct SignInRequest {
     pub from: String,
     pub args: ICoreWebView2BasicAuthenticationRequestedEventArgs,
@@ -381,6 +453,7 @@ impl Drop for SignInRequest {
 }
 
 /// Held until the person answers. Dropping it without an answer denies the request.
+#[derive(Debug)]
 pub struct PermissionRequest {
     pub kind: &'static str,
     pub origin: Url,
@@ -406,6 +479,7 @@ impl Drop for PermissionRequest {
 }
 
 /// A page waiting for the tab it opened.
+#[derive(Debug)]
 pub struct Opener {
     pub args: ICoreWebView2NewWindowRequestedEventArgs,
     pub deferral: ICoreWebView2Deferral,
@@ -421,15 +495,20 @@ impl Drop for Opener {
 }
 
 /// Requests from our own interface page.
-#[derive(Deserialize)]
+#[derive(Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "snake_case")]
 pub enum Command {
+    /// A mistake or a long pause in the page of the window itself.
+    Problem { place: String, ms: Option<u32> },
     Ready,
     /// How tall the toolbar is, and how wide the side panel, in screen pixels.
     ChromeHeight {
         height: i32,
         #[serde(default)]
         panel: i32,
+        /// How wide the tabs are when they stand at the side.
+        #[serde(default)]
+        side: i32,
     },
     SetLook { look: Box<Look> },
     SetBackground { picture: Option<String> },
@@ -484,10 +563,16 @@ pub enum Command {
     Keys,
     /// The settings show the saved passwords.
     Passwords,
+    PasswordReview,
     PasswordShow { id: usize },
     PasswordCopy { id: usize },
     PasswordRemove { id: usize },
     PasswordsImport,
+    /// Looks which other browsers are here.
+    BringLook,
+    Bring(crate::app::Wanted),
+    BringFile,
+    BringUndo { at: u64, from: String },
     PasswordUser { id: usize },
     PasswordPut { id: Option<usize>, site: String, user: String, secret: Option<String> },
     PasswordMake { length: usize, digits: bool, signs: bool },
@@ -540,6 +625,10 @@ pub enum Command {
     ProfilePlace { id: String, to: usize },
     /// A profile was pulled out of the row and let go here, in pixels inside this window.
     ProfileTear { id: String, x: i32, y: i32 },
+    /// The same while it is still carried, or nothing when it is back in the row.
+    /// The only profile in this row is pulled, so the window comes along.
+    ProfileCarry { x: i32, y: i32 },
+    ProfileOver { id: String, at: Option<(i32, i32)> },
     /// Copies how things look and work from another profile. Never passwords, cookies, history or bookmarks.
     ProfileCopy { from: String, parts: Vec<ProfilePart> },
     /// The toolbar's buttons that there is no room for.
@@ -551,7 +640,15 @@ pub enum Command {
     PersonMenu { id: String, x: i32, y: i32 },
     ProfileStart { id: String },
     ProfileDelete { id: String },
-    ProfileShortcut { id: String },
+    ProfileShortcut {
+        id: String,
+        /// The profile's sign in several sizes, as the interface painted it.
+        #[serde(default)]
+        pictures: Vec<String>,
+    },
+    /// The mouse rests on this profile, so it may be wanted in a moment.
+    ProfileWarm { id: String },
+    WithWindows { on: bool },
     Go {
         text: String,
         #[serde(default)]
@@ -573,6 +670,7 @@ pub enum Command {
     SuggestClose,
     /// The reader view wants its text.
     Article,
+    Source,
     SetSleep { on: bool },
     SetLiveSearch { on: bool },
     /// The engine for private windows, or none to use the same one.
@@ -595,6 +693,14 @@ pub enum Command {
     /// Asks for the rules of all sites, or changes one.
     Rules { change: RuleChange },
     Choose { choice: Choice },
+    /// The film formats that the graphics card cannot play by itself.
+    HardFilms { hard: Vec<String> },
+    /// How much memory Dust uses, for its settings.
+    Memory,
+    /// Closes the sleeping pages now that lose nothing by it.
+    FreeMemory,
+    /// How one of the window's own short animations came out.
+    Pace { smooth: bool },
     /// Another folder for downloads, or the usual one again.
     DownloadFolder { change: bool },
     ClearSome { what: Clearing },
@@ -614,6 +720,7 @@ pub enum Command {
     /// A tab was pulled out of the row, held at this point inside the new window.
     TearTab { id: TabId, x: i32, y: i32 },
     Menu { x: i32, y: i32 },
+    TabList { x: i32, y: i32 },
     TabMenu { id: TabId, x: i32, y: i32 },
     TabAction { id: TabId, action: TabAction },
     CloseView,
@@ -745,6 +852,14 @@ pub enum UpdateCommand {
     Load,
     Install,
     Back,
+    /// The page on the website that tells what is new.
+    News,
+    /// The website's help, and its page to report a problem.
+    Help,
+    Report,
+    Count { on: bool },
+    /// Whether problems in Dust itself are told to its maker.
+    Problems { on: bool },
     /// The line at the top goes away until something else happens.
     Close,
     MakeDefault,
@@ -859,6 +974,7 @@ pub fn look_timer(on: bool) {
 
 /// Starts or stops looking after an open menu, so that nothing runs without one.
 pub fn watch_menu(on: bool) {
+    crate::window::hear_presses(dispatcher(), on);
     unsafe {
         if on {
             windows::Win32::UI::WindowsAndMessaging::SetTimer(Some(dispatcher()), MENU_TIMER, 40, None);

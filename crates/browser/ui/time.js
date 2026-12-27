@@ -21,12 +21,12 @@ views.time = () => {
     return b;
   })));
   setTimeout(drawTime);
-  return el("section", { className: "settings time" }, nav, el("div", { id: "time" }));
+  return wholePage("time", tr("Screen time"), nav, el("div", { id: "time" }));
 };
 function openTime(name) {
   timeAt = name;
   drawTime();
-  $("view").scrollTop = 0;
+  toTop();
   if (byMouse() && $("time")) play($("time"), [{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], 150);
 }
 function showTime(data) { spent = data; drawTime(); }
@@ -100,7 +100,7 @@ function timeOverview() {
   const other = now.ms - before.ms, than = { day: back ? "than the day before" : "than yesterday", week: "than the 7 days before", month: "than the 30 days before" }[span];
   const change = !before.ms ? "" : Math.abs(other) < 60000 ? tr("As long as before") : tr(other > 0 ? "{0} more {1~}" : "{0} less {1~}", long(Math.abs(other)), than);
   const total = el("div", { className: "total" }, el("strong", { textContent: long(now.ms) }), el("span", { textContent: change }));
-  if (!now.ms) return [head, total, el("div", { className: "empty small" }, el("p", { textContent: tr("Nothing was counted here yet. Time counts only while a page is in front of you.") }))];
+  if (!now.ms) return [head, total, el("div", { className: "empty small" }, el("span", { className: "icon", ariaHidden: "true", textContent: "\uE823" }), el("p", { textContent: tr("Nothing was counted here yet. Time counts only while a page is in front of you.") }))];
   const facts = el("div", { className: "facts" }, ...[...kinds.map(([kind, label]) => [kind, label, now[kind]]), ...(span === "day" ? [] : [["", "On an average day", now.ms / Math.max(1, now.days)]])].map(([kind, label, ms]) =>
     el("div", {}, el("span", {}, ...(kind ? [el("i", { className: kind })] : []), tr(label)), el("b", { textContent: long(ms) }))));
   const chart = span === "day"
@@ -156,7 +156,7 @@ function timeLimits() {
       const node = el("div", { className: "used-row" }, siteFace(site), el("div", { className: "words" }, el("b", { dir: "ltr", textContent: site }), bar, el("small", { textContent: tr("{0} of {1} today", long(ms), long(m * 60000)) })), lengthList(m, minutes => askTime("limit", { site, minutes }), tr("Limit for {0}", site)), small("\uE74D", tr("Delete"), () => askTime("limit", { site, minutes: 0 })));
       node.dataset.site = site;
       return node;
-    })) : el("div", { className: "empty small" }, el("p", { textContent: tr("No limits yet.") }))];
+    })) : nothing("\uE823", tr("No limits yet."))];
 }
 views.enough = () => {
   const { site, minutes } = state.enough ?? { site: state.host, minutes: 0 };

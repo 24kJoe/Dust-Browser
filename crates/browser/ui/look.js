@@ -1,17 +1,25 @@
 "use strict";
 // Shared by the window and its popup: puts the chosen colours, shapes and letters on the page.
 const FONTS = {
+  dust: ["Dust", 'Manrope, "Segoe UI Variable Text", "Segoe UI", sans-serif'],
   system: [tr("Windows"), '"Segoe UI Variable Text", "Segoe UI", sans-serif'], rounded: [tr("Friendly"), '"Trebuchet MS", "Segoe UI", sans-serif'],
   classic: [tr("Classic"), 'Tahoma, Verdana, sans-serif'], book: [tr("Book"), '"Sitka Text", Georgia, serif'], mono: [tr("Typewriter"), '"Cascadia Mono", Consolas, monospace'],
 };
-function paint({ dark, private: secret, colors, corners, font }) {
+function paint({ dark, private: secret, colors, corners, font, frame, tabs, search_shadow = true, search_border = true, home_greeting = true, text_shadow = true, light = false, bare = false }) {
   const root = document.documentElement;
   root.classList.add("painted");
   root.classList.toggle("dark", dark);
   root.classList.toggle("private-window", secret);
+  root.classList.toggle("light-work", light);
+  root.classList.toggle("bare-work", bare);
+  root.dataset.searchShadow = String(search_shadow);
+  root.dataset.searchBorder = String(search_border);
+  root.dataset.homeGreeting = String(home_greeting);
+  root.dataset.textShadow = String(text_shadow);
+  Object.assign(root.dataset, { frame: frame ?? "float", tabs: tabs ?? "pill" });
   for (const [name, color] of Object.entries(colors)) root.style.setProperty(`--${name}`, color);
   root.style.setProperty("--r", `${corners}px`);
-  root.style.setProperty("--font", (FONTS[font] ?? FONTS.system)[1]);
+  root.style.setProperty("--font", (FONTS[font] ?? FONTS.dust)[1]);
 }
 
 /** What a site can be allowed, in the order the program counts them: a name, a picture, and what each answer means. */

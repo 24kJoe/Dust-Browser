@@ -11,7 +11,38 @@ pub(super) struct Leaving {
     since: Instant,
 }
 
+/// Dust after its last window was closed. The engine needs seconds to end, and a new one waits for it, up to five seconds.
+/// Staying for a while makes opening Dust again a matter of an instant.
+pub(super) struct Waiting {
+    since: Instant,
+    pub id: WindowId,
+    /// The next window, not shown yet. The installer and Windows close it when they want Dust to end.
+    pub hwnd: HWND,
+    /// Its interface, and whether that has loaded. So opening Dust only has to show it.
+    pub ui: Option<((ICoreWebView2Controller, ICoreWebView2), Option<HWND>)>,
+    pub loaded: Option<Instant>,
+    pub rests: bool,
+    /// Whether the engine is still making it.
+    pub coming: bool,
+}
+
 const PATIENCE: Duration = Duration::from_secs(30);
+/// How long a profile waits behind another one before it is closed, and how long when Windows has little memory left.
+const KEPT_BEHIND: Duration = Duration::from_secs(60 * 60);
+const KEPT_BRIEFLY: Duration = Duration::from_secs(10 * 60);
+/// A profile that was used within this time gets ready by itself, if this much of the memory at most is in use.
+const USED_LATELY: Duration = Duration::from_secs(3 * 24 * 60 * 60);
+const ROOM_TO_SPARE: u32 = 75;
+
+/// Two engines can't share the port of the tests.
+fn another_port(_program: &mut std::process::Command) {
+    #[cfg(debug_assertions)]
+    if let Some((port, rest)) = std::env::var("BROWSER_TEST_ARGUMENTS").ok().as_deref().and_then(|a| a.strip_prefix("--remote-debugging-port=")?.split_once(' '))
+        && let Ok(port) = port.parse::<u16>()
+    {
+        _program.env("BROWSER_TEST_ARGUMENTS", format!("--remote-debugging-port={} {rest}", port + 50));
+    }
+}
 
 impl App {
     /// Shows another profile where this window is, and takes a tab there if one is given.
@@ -55,13 +86,7 @@ impl App {
                 if let Some(url) = &arrival.url {
                     program.arg("--open").arg(url);
                 }
-                // Two engines can't share the port of the tests.
-                #[cfg(debug_assertions)]
-                if let Some((port, rest)) = std::env::var("BROWSER_TEST_ARGUMENTS").ok().as_deref().and_then(|a| a.strip_prefix("--remote-debugging-port=")?.split_once(' '))
-                    && let Ok(port) = port.parse::<u16>()
-                {
-                    program.env("BROWSER_TEST_ARGUMENTS", format!("--remote-debugging-port={} {rest}", port + 50));
-                }
+                another_port(&mut program);
                 window::let_others_forward();
                 program.spawn()
             };
@@ -79,7 +104,16 @@ impl App {
             return self.link_arrived(arrival);
         }
         self.reload_profiles(); // some may be new since this one stepped aside
+        self.wake_menus();
         let waiting = self.windows.iter().find(|w| w.aside && !w.private).map(|w| (w.id, w.hwnd));
+        // One that is still getting ready shows itself as soon as there is something to see.
+        if let Some(w) = waiting.and_then(|(id, _)| self.window(id)).filter(|w| !w.ready) {
+            w.aside = false;
+            self.unshown = None;
+            self.arriving = Some(arrival);
+            self.note_use();
+            return self.refresh();
+        }
         // One that is open somewhere else stays where the person put it.
         let open = self.windows.iter().find(|w| !w.private && w.ready).map(|w| (w.id, w.hwnd));
         match (waiting, open) {
@@ -87,10 +121,13 @@ impl App {
                 if let Some(w) = self.window(id) {
                     w.aside = false;
                 }
+                self.unshown = None;
+                self.note_use();
                 match arrival.beside {
                     Some(at) => window::show_beside(hwnd, arrival.from, at),
                     None => window::show_instead(hwnd, false, arrival.from),
                 }
+                self.wake_front(id);
                 self.open_arrived(id, arrival.url);
                 self.refresh();
                 window::say_taken(arrival.from, arrival.beside.is_some());
@@ -146,13 +183,73 @@ impl App {
         let Some(w) = self.window(window).filter(|w| w.fullscreen.is_none()) else { return };
         let hwnd = w.hwnd;
         let at = window::to_screen(hwnd, (x, y));
+        self.show_near(window, None);
         if person != self.person {
             return self.switch_profile(window, person, None, Some(at));
         }
+        if let Some(relative) = Self::joins(hwnd, at) {
+            return self.join_relative(window, relative);
+        }
+        let apart = window::others_wait() || window::is_apart(hwnd);
         if window::others_wait() {
             window::call_back();
         }
         window::put_at(hwnd, at);
+        window::set_apart(hwnd, apart);
+    }
+
+    /// The only profile in the row is pulled: the mouse carries the whole window, which joins another one when it is let go over its row.
+    pub(super) fn carry_profile(&mut self, window: WindowId, x: i32, y: i32) {
+        let Some(w) = self.window(window).filter(|w| w.fullscreen.is_none() && !w.private) else { return };
+        let hwnd = w.hwnd;
+        self.popup.close();
+        window::drag(hwnd, x, y);
+    }
+
+    /// Which profiles have a window of their own somewhere, and which windows of this one only stand for it.
+    pub(super) fn look_at_family(&mut self) -> bool {
+        let elsewhere: Vec<String> = self.profiles.list.iter().filter(|p| p.id != self.person && self.seen_apart(&p.id).is_some()).map(|p| p.id.clone()).collect();
+        let mut news = elsewhere != self.elsewhere;
+        self.elsewhere = elsewhere;
+        for w in &mut self.windows {
+            let alone = window::is_apart(w.hwnd) && window::others_together(w.hwnd);
+            news |= std::mem::replace(&mut w.alone, alone) != alone;
+        }
+        news
+    }
+
+    /// The profiles in the row of a window: all that are not in a window of their own.
+    pub(super) fn row_of(&self, w: &Window) -> Vec<&str> {
+        self.profiles.list.iter().map(|p| p.id.as_str()).filter(|p| *p == self.person || !w.alone && !self.elsewhere.iter().any(|e| e == p)).collect()
+    }
+
+    /// Whose window this is, when it belongs to another profile.
+    pub(super) fn person_of(&self, hwnd: isize) -> Option<&browser_core::profiles::Person> {
+        let hwnd = HWND(hwnd as _);
+        self.profiles.list.iter().find(|p| self.profiles.folder(&self.root, &p.id).and_then(|f| crate::dispatcher_of(&f)).is_some_and(|d| window::same_process(d, hwnd)))
+    }
+
+    /// The window of another profile that this one goes back behind, when its profile is let go here.
+    fn joins(hwnd: HWND, (x, y): (i32, i32)) -> Option<HWND> {
+        let mouse = POINT { x, y };
+        // Over its own window it is pulled out, if something else can stay there.
+        if window::covers(hwnd, mouse) && window::others_wait() { None } else { window::relative_at(hwnd, mouse) }
+    }
+
+    pub(super) fn profile_over(&mut self, window: WindowId, person: &str, at: Option<(i32, i32)>) {
+        let Some(hwnd) = self.window(window).filter(|w| !w.private).map(|w| w.hwnd) else { return };
+        let now = at.filter(|_| person == self.person).and_then(|at| Self::joins(hwnd, window::to_screen(hwnd, at)));
+        self.show_near(window, now);
+    }
+
+    /// Lets the other window show that this one would join it.
+    fn show_near(&mut self, id: WindowId, now: Option<HWND>) {
+        let before = self.relative.take().map(|(_, r)| r);
+        self.relative = now.map(|r| (id, r));
+        if before != now && let Some(hwnd) = self.window(id).map(|w| w.hwnd) {
+            before.into_iter().for_each(|r| window::say_near(r, hwnd, false));
+            now.into_iter().for_each(|r| window::say_near(r, hwnd, true));
+        }
     }
 
     /// Follows a window that is carried by its bar, and tells the profile below that it could join.
@@ -167,9 +264,9 @@ impl App {
         let before = self.relative.take().filter(|(w, _)| *w == id).map(|(_, r)| r);
         self.relative = now.map(|r| (id, r));
         if before != now {
-            before.into_iter().for_each(|r| window::say_near(r, false));
-            now.into_iter().for_each(|r| window::say_near(r, true));
             if let Some(w) = self.window(id) {
+                before.into_iter().for_each(|r| window::say_near(r, w.hwnd, false));
+                now.into_iter().for_each(|r| window::say_near(r, w.hwnd, true));
                 window::see_through(w.hwnd, now.is_some());
             }
         }
@@ -217,11 +314,11 @@ impl App {
             // Extensions belong to a profile, and so do their buttons.
             let own = look.buttons.iter().filter(|b| b.starts_with("ext:")).cloned();
             let buttons: Vec<String> = theirs.buttons.iter().filter(|b| !b.starts_with("ext:")).cloned().chain(own).collect();
-            look = Look { density: theirs.density.clone(), buttons, address_left: theirs.address_left, full_address: theirs.full_address, bookmarks_bar: theirs.bookmarks_bar,
+            look = Look { density: theirs.density.clone(), buttons, address_left: theirs.address_left, side_tabs: theirs.side_tabs, full_address: theirs.full_address, bookmarks_bar: theirs.bookmarks_bar,
                 clock: theirs.clock, home_bookmarks: theirs.home_bookmarks, ..look };
         }
         if wants(ProfilePart::Background) {
-            (look.motes, look.dim) = (theirs.motes, theirs.dim);
+            (look.motes, look.moving, look.dim) = (theirs.motes, theirs.moving, theirs.dim);
             if theirs.picture {
                 self.set_background(Some(picture));
             }
@@ -256,12 +353,27 @@ impl App {
     }
 
     pub(super) fn come_back(&mut self, id: WindowId) {
+        self.wake_menus();
         let Some(w) = self.window(id) else { return };
         let hwnd = w.hwnd;
+        let maximize = w.maximize;
         if std::mem::take(&mut w.aside) {
             window::step_forward(hwnd);
+            if self.unshown.take().is_some() {
+                window::show(hwnd, maximize);
+            }
+            self.note_use();
+            self.wake_front(id);
+            self.refresh();
         }
         window::bring_forward(hwnd);
+    }
+
+    /// Starts the page in front of a window that was only getting ready until now.
+    fn wake_front(&mut self, id: WindowId) {
+        if let Some(active) = self.window(id).map(|w| w.active) {
+            self.wake(id, active);
+        }
     }
 
     pub(super) fn tell_others_gone(&mut self) {
@@ -281,9 +393,11 @@ impl App {
         if waiting.is_empty() || window::any_seen() {
             return;
         }
+        self.leaves = true;
         for id in waiting {
             // A download, or a question about one, needs a window that can be seen.
             if self.downloads.iter().any(|d| d.window == id && d.active()) || self.held.iter().any(|h| h.window == id) {
+                self.leaves = false;
                 self.come_back(id);
             } else {
                 self.close_window(id);
@@ -304,13 +418,203 @@ impl App {
         }
     }
 
+    /// Whether all of this profile waits behind another one.
+    pub(super) fn is_behind(&self) -> bool {
+        !self.windows.is_empty() && self.windows.iter().all(|w| w.aside)
+    }
+
+    /// No window is left.
+    pub(super) fn wait_or_leave(&mut self) {
+        if self.waiting.is_some() {
+            return;
+        }
+        // The tests want to see it end, but for the one that is about this.
+        let may = !window::in_background() || window::test_setting("BROWSER_TEST_WAIT_MS").is_some();
+        // A new version is put in place when Dust ends.
+        if may && (self.settings.stay_ready() || self.with_windows) && !self.leaves && !self.keeps_tabs && self.person != GUEST && !self.renewal.is_ready() && self.finishing.is_empty() {
+            self.begin_waiting();
+        } else {
+            window::quit();
+        }
+    }
+
+    pub fn begin_waiting(&mut self) {
+        self.popup.prepare(&self.environment);
+        let id = self.id();
+        let Ok(hwnd) = window::create(id, self.dark(false), &self.colors(false)["strip"], self.placement) else { return window::quit() };
+        window::mark_waiting(hwnd);
+        self.popup.close();
+        self.popup.rest(true);
+        self.waiting = Some(Waiting { since: Instant::now(), id, hwnd, ui: None, loaded: None, rests: false, coming: false });
+        if !window::memory_is_short() {
+            let asked = engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result))).is_ok();
+            self.waiting.iter_mut().for_each(|w| w.coming = asked);
+        }
+    }
+
+    /// The interface of the next window sleeps until somebody wants it, but not before its pictures and letters are there too.
+    fn rest_next(&mut self) {
+        let Some(waiting) = self.waiting.as_mut().filter(|w| !w.rests && w.loaded.is_some_and(|at| at.elapsed() > Duration::from_secs(2))) else { return };
+        waiting.rests = true;
+        if let Some(((_, core), _)) = &waiting.ui {
+            let _ = engine::rest(core);
+        }
+    }
+
+    /// Whether Windows starts Dust. After an update or a move the program may be in another place.
+    pub(super) fn look_at_sign_in(&mut self) {
+        let Some(now) = window::sign_in_command() else { return };
+        self.with_windows = self.person == self.profiles.start;
+        let program = now.trim_start_matches('"').split('"').next().unwrap_or_default();
+        if !std::path::Path::new(program).exists() {
+            window::set_sign_in_command(self.sign_in_line().as_deref());
+        }
+    }
+
+    fn sign_in_line(&self) -> Option<String> {
+        let usual = std::env::var_os("LOCALAPPDATA").is_some_and(|l| std::path::Path::new(&l).join("Dust") == self.root);
+        let place = if usual { String::new() } else { format!(" --data-dir \"{}\"", self.root.display()) };
+        Some(format!("\"{}\"{place} --ready", std::env::current_exe().ok()?.display()))
+    }
+
+    pub(super) fn start_with_windows(&mut self, window: WindowId, on: bool) {
+        let line = self.sign_in_line().filter(|_| on);
+        if on == line.is_some() && window::set_sign_in_command(line.as_deref()) {
+            self.with_windows = on;
+        } else {
+            self.notice(window, "Windows didn't allow this change.");
+        }
+        // The switch shows what is true.
+        self.windows.iter_mut().for_each(|w| w.last_state.clear());
+    }
+
+    /// Notes when someone last looked at this profile.
+    pub(super) fn note_use(&self) {
+        if self.person != GUEST {
+            let _ = std::fs::write(self.data_dir.join("used"), "");
+        }
+    }
+
+    /// Starts another profile behind this one, so that choosing it shows it at once.
+    pub(super) fn warm(&mut self, person: &str) {
+        if !self.settings.stay_ready() || person == self.person || person == GUEST || self.is_guest() || self.leaving.is_some() {
+            return;
+        }
+        // Only until it has started. Then it is known to be open.
+        self.warmed.retain(|(_, at)| at.elapsed() < Duration::from_secs(5));
+        let Some(folder) = self.profiles.folder(&self.root, person) else { return };
+        if self.warmed.iter().any(|(p, _)| p == person) || crate::is_open(&folder) {
+            return;
+        }
+        let start = || {
+            let mut program = std::process::Command::new(std::env::current_exe()?);
+            program.arg("--data-dir").arg(&self.root).arg("--profile").arg(person).arg("--behind");
+            another_port(&mut program);
+            program.spawn()
+        };
+        if start().is_ok() {
+            self.warmed.push((person.to_owned(), Instant::now()));
+        }
+    }
+
+    /// The other profile that was used last gets ready by itself, once, when the computer has memory to spare.
+    pub(super) fn warm_usual(&mut self) {
+        if self.warmed_usual || self.is_behind() || self.waiting.is_some() || window::in_background() && window::test_setting("BROWSER_TEST_WARM").is_none() {
+            return;
+        }
+        self.warmed_usual = true;
+        if self.light() || window::memory_used().is_none_or(|used| used > ROOM_TO_SPARE) {
+            return;
+        }
+        let used = |p: &&browser_core::profiles::Person| std::fs::metadata(self.profiles.folder(&self.root, &p.id)?.join("used")).ok()?.modified().ok()?.elapsed().ok();
+        let last = self.profiles.list.iter().filter(|p| p.id != self.person).filter_map(|p| Some((used(&p)?, p.id.clone()))).min();
+        if let Some((_, person)) = last.filter(|(ago, _)| *ago < USED_LATELY) {
+            self.warm(&person);
+        }
+    }
+
+    /// There is a window again.
+    pub(super) fn stop_waiting(&mut self) {
+        if let Some(waiting) = self.waiting.take() {
+            self.popup.rest(false);
+            if let Some(((controller, _), _)) = waiting.ui {
+                unsafe {
+                    let _ = controller.Close();
+                }
+            }
+            window::destroy(waiting.hwnd);
+        }
+    }
+
+    pub(super) fn waited(&mut self) {
+        self.rest_next();
+        let limit = window::test_setting("BROWSER_TEST_WAIT_MS").map_or(if self.light() || window::memory_is_short() { KEPT_BRIEFLY } else { KEPT_BEHIND }, Duration::from_millis);
+        // A new version is put in place when Dust ends.
+        if self.waiting.as_ref().is_some_and(|w| w.since.elapsed() >= limit && !self.with_windows) || self.waiting.is_some() && self.renewal.is_ready() {
+            window::quit();
+        }
+    }
+
+    fn wake_menus(&mut self) {
+        if self.unused.take().is_some() {
+            self.popup.rest(false);
+            // What was sent to a sleeping window may not have arrived.
+            self.windows.iter_mut().for_each(|w| w.last_state.clear());
+        }
+    }
+
+    /// Every profile has an engine of its own, which costs hundreds of megabytes also when nobody sees it.
+    /// So one that waits behind another first rests, and is closed after a while. Choosing it again starts it with its tabs.
+    pub(super) fn rest_behind(&mut self) {
+        if !self.is_behind() {
+            return self.wake_menus();
+        }
+        if !self.settings.sleep_tabs() {
+            return;
+        }
+        // A prewarmed profile must finish parsing its UI before it can sleep.
+        // Suspending during navigation leaves a target with no document and no
+        // Ready message, so the first profile switch can wait indefinitely.
+        if self.windows.iter().any(|w| !w.ready) || !self.popup.is_ready() { return }
+        if self.unused.is_none() {
+            self.unused = Some(Instant::now());
+            self.popup.close();
+            self.popup.rest(true);
+            for (_, core) in self.windows.iter().filter_map(|w| w.ui.as_ref()) {
+                let _ = engine::rest(core);
+            }
+        }
+        let limit = window::test_setting("BROWSER_TEST_BEHIND_MS").map_or(if self.light() || window::memory_is_short() { KEPT_BRIEFLY } else { KEPT_BEHIND }, Duration::from_millis);
+        if self.unused.is_some_and(|since| since.elapsed() >= limit) && window::any_seen() && self.can_be_closed() {
+            self.leaves = true;
+            for id in self.windows.iter().map(|w| w.id).collect::<Vec<_>>() {
+                self.close_window(id);
+            }
+        }
+    }
+
+    /// Whether this profile would be the same after it was closed and started again.
+    fn can_be_closed(&self) -> bool {
+        let news = self.waiting_for_news();
+        self.settings.restore_tabs() && self.person != GUEST && self.windows.len() == 1 && self.leaving.is_none() && self.held.is_empty() && self.finishing.is_empty()
+            && !self.downloads.iter().any(Download::active)
+            && self.windows.iter().all(|w| !w.private && w.only.is_none() && w.work.is_none())
+            && self.windows.iter().flat_map(|w| &w.tabs).all(|t| !news.contains(&t.id) && (t.controller.is_none() && !t.creating && !t.muted || t.loses_nothing()))
+    }
+
+    /// The window of another profile, when it has one of its own right now.
+    fn seen_apart(&self, person: &str) -> Option<HWND> {
+        window::seen_of(crate::dispatcher_of(&self.profiles.folder(&self.root, person)?)?)
+    }
+
     pub(super) fn person_menu(&mut self, window: WindowId, person: &str, anchor: Anchor) {
         self.reload_profiles();
         if person == self.person {
             return self.profile_menu(window, anchor);
         }
         let Some(p) = self.profiles.get(person) else { return };
-        let groups = json!([[line(1, "forward", "Switch to this profile"), line(2, "window", "Open in its own window")], [line(3, "people", "Manage profiles")]]);
+        let apart = if self.seen_apart(person).is_some() { line(5, "people", "Back into one window") } else { line(2, "window", "Open in its own window") };
+        let groups = json!([[line(1, "forward", "Switch to this profile"), apart, line(4, "openLinkInNewWindow", "Put on the desktop")], [line(3, "people", "Manage profiles")]]);
         let content = json!({ "type": "menu", "head": [p.name, p.color], "about": tr("Profile on this computer"), "groups": groups });
         self.open_popup(window, anchor, Kind::Other(person.to_owned()), content);
     }
@@ -320,6 +624,10 @@ impl App {
             1 => self.switch_profile(window, person, None, None),
             2 => self.tear_profile(window, person, 90, 90),
             3 => self.show(window, View::Profiles),
+            4 => self.paint_shortcut(window, person),
+            5 => if let (Some(relative), Some(w)) = (self.seen_apart(person), self.window(window)) {
+                window::call_behind(relative, w.hwnd);
+            },
             _ => {}
         }
     }

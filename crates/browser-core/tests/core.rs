@@ -161,7 +161,7 @@ cases! { ordinary:
 // Storage
 
 fn page(url: &str, title: &str) -> PageEntry {
-    PageEntry { url: url.into(), title: title.into(), at: 0 }
+    PageEntry { url: url.into(), title: title.into(), at: 0, ..Default::default() }
 }
 fn urls(entries: Vec<&PageEntry>) -> Vec<String> {
     entries.into_iter().map(|e| e.url.clone()).collect()
@@ -270,7 +270,7 @@ fn closed_tabs_come_back_latest_first_and_keep_25() {
     let mut closed = ClosedTabs::default();
     assert_eq!(closed.pop(), None);
     for i in 0..30 {
-        closed.push(i.to_string());
+        closed.push(i.to_string(), String::new());
     }
     assert_eq!(closed.pop().as_deref(), Some("29"));
     assert_eq!(std::iter::from_fn(|| closed.pop()).count(), 24);
@@ -333,7 +333,7 @@ cases! { risky:
 
 fn visit(history: &mut HistoryStore, url: &str, times: usize) {
     for at in 0..times {
-        history.add(PageEntry { url: url.into(), title: "t".into(), at: at as u64 }).unwrap();
+        history.add(PageEntry { url: url.into(), title: "t".into(), at: at as u64, ..Default::default() }).unwrap();
     }
 }
 #[test]
@@ -426,7 +426,7 @@ mod suggest {
     use browser_core::{stores::PageEntry, suggest::{Source, find}};
 
     fn page(url: &str, title: &str) -> PageEntry {
-        PageEntry { url: url.into(), title: title.into(), at: 0 }
+        PageEntry { url: url.into(), title: title.into(), at: 0, ..Default::default() }
     }
     fn urls(text: &str, pages: &[(Source, PageEntry)], limit: usize) -> Vec<String> {
         find(text, pages.iter().map(|(s, p)| (*s, p)), limit).into_iter().map(|f| f.page.url).collect()

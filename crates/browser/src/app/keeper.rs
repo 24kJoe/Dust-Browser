@@ -12,6 +12,7 @@ const LEAKS: &str = "api.pwnedpasswords.com";
 const SURE: Duration = Duration::from_secs(3 * 60);
 
 /// What was typed to sign in, until the page shows whether it worked.
+#[derive(Clone)]
 pub struct Typed {
     pub site: String,
     pub user: String,
@@ -31,9 +32,18 @@ pub enum Wish {
 }
 
 impl App {
-    pub(super) fn signed_in(&mut self, tab: TabId, site: String, user: String, secret: String) {
+    pub(super) fn login_name(&mut self, tab: TabId, site: String, user: String) {
+        if !self.settings.save_passwords() || !passwords::may_keep(&site) || user.is_empty() || user.chars().count()>200 || self.window_of(tab).is_none_or(|w|w.private) { return }
+        if let Some(t)=self.find_tab(tab).filter(|t|t.committed.as_ref().and_then(site_of).as_deref()==Some(&site)) {
+            t.login_name=Some((site,user,Instant::now()));
+        }
+    }
+    pub(super) fn signed_in(&mut self, tab: TabId, site: String, mut user: String, secret: String) {
         if !self.settings.save_passwords() || secret.is_empty() || !passwords::may_keep(&site) || self.passwords.is_never(&site) {
             return;
+        }
+        if user.is_empty() {
+            if let Some(name)=self.find_tab(tab).and_then(|t|t.login_name.as_ref()).filter(|(s,_,at)|s==&site && at.elapsed()<Duration::from_secs(300)).map(|(_,name,_)|name.clone()) {user=name;}
         }
         let known: Vec<(usize, String, bool)> = self.passwords.of(&site).iter().map(|l| (l.id, l.user.clone(), seal::open(&l.sealed).as_ref() == Some(&secret))).collect();
         if let Some((id, ..)) = known.iter().find(|(_, name, same)| *same && (*name == user || user.is_empty())) {
@@ -48,13 +58,30 @@ impl App {
 
     /// The page has no box for a password any more, so signing in has worked.
     pub(super) fn calmed(&mut self, tab: TabId) {
-        let id = self.id();
+        let prompt = self.id();
         let Some(typed) = self.find_tab(tab).and_then(|t| t.typed.take()) else { return };
         let new = !self.passwords.of(&typed.site).iter().any(|l| l.user == typed.user);
         if let Some(t) = self.find_tab(tab) {
             t.prompts.retain(|(_, p)| !matches!(p, Prompt::Password { .. }));
-            t.prompts.push_back((id, Prompt::Password { typed, new }));
+            t.prompts.push_back((prompt, Prompt::Password {typed, new}));
         }
+        let Some(id) = self.window_of(tab).filter(|w| w.active == tab && !w.aside).map(|w| w.id) else { return };
+        self.review_password(id);
+    }
+
+    pub(super) fn review_password(&mut self, id: WindowId) {
+        let Some(tab) = self.window(id).map(|w| w.active) else { return };
+        let Some((prompt, typed, new)) = self.find_tab(tab).and_then(|t| t.prompts.iter().find_map(|(id, p)| match p {
+            Prompt::Password {typed, new} => Some((*id, typed.clone(), *new)), _ => None,
+        })) else { return };
+        let Some(w) = self.window_of(tab).filter(|w| w.active == tab && !w.aside) else { return };
+        let (id, hwnd, chrome) = (w.id, w.hwnd, w.chrome_height);
+        let (width, _) = window::client_size(hwnd);
+        let inset = window::scaled(hwnd, 18);
+        let anchor = Anchor { x: if from_right() { inset } else { width - inset }, y: window::top_strip(hwnd) + chrome, side: Side::End };
+        let host = Url::parse(&typed.site).map(|u| display_host(&u)).unwrap_or_default();
+        let content = json!({"type":"save_password", "host":host, "user":typed.user, "new":new});
+        self.open_popup(id, anchor, Kind::SavePassword {tab, prompt, typed}, content);
     }
 
     pub(super) fn keep_password(&mut self, window: WindowId, typed: Typed, allow: bool, never: bool) {
@@ -76,7 +103,7 @@ impl App {
     }
 
     /// A box to sign in with was clicked: shows the accounts for exactly this site below it.
-    pub(super) fn field_clicked(&mut self, tab: TabId, context: i64, site: String, [x, y, w, h]: [i32; 4], fresh: bool) {
+    pub(super) fn field_clicked(&mut self, tab: TabId, context: i64, site: String, [x, y, w, h]: [i32; 4], fresh: bool, key: String, query: String) {
         self.part_entered(tab);
         let Some(window) = self.window_of(tab).filter(|w| w.active == tab) else { return };
         let (from, top) = window.last_layout.map_or((0, 0), |(_, site, ..)| (site.left, site.top));
@@ -85,11 +112,12 @@ impl App {
         if self.find_tab(tab).is_none_or(|t| !t.is_web() || t.committed.as_ref().and_then(site_of).as_ref() != Some(&site)) {
             return;
         }
-        let logins = self.passwords.of(&site);
+        let query_lower = query.to_lowercase();
+        let logins: Vec<_> = self.passwords.of(&site).into_iter().filter(|l| query_lower.is_empty() || l.user.to_lowercase().starts_with(&query_lower)).collect();
         // A new password can be made up here, if Dust may also remember it.
         let fresh = fresh && self.settings.save_passwords() && !self.passwords.is_never(&site);
         if logins.is_empty() && !fresh || !passwords::may_keep(&site) {
-            return;
+            return self.form_field(tab,context,site,key,query,[x,y,w,h]);
         }
         let rows: Vec<_> = logins.iter().map(|l| json!({ "id": l.id, "user": if l.user.is_empty() { tr("No name") } else { l.user.clone() } })).collect();
         let host = Url::parse(&site).map(|u| display_host(&u)).unwrap_or_default();
@@ -98,7 +126,7 @@ impl App {
     }
 
     pub(super) fn field_left(&mut self) {
-        if self.popup.open().is_some_and(|o| matches!(o.kind, Kind::Accounts { .. })) && !self.popup.takes_keyboard() {
+        if self.popup.open().is_some_and(|o| matches!(o.kind, Kind::Accounts { .. } | Kind::FormFill { .. })) && !self.popup.takes_keyboard() {
             self.popup.close();
         }
     }

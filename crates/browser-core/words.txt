@@ -2,6 +2,17 @@
 # {0} stands for a value, and {0~} for one that is translated too. ^ parts the forms for counting: a few ^ any other number ^ two.
 
 # Tabs, toolbar and address bar
+Page source | مصدر الصفحة | Código fuente de la página
+Find in source | ابحث في المصدر | Buscar en el código
+Wrap lines | لف السطور | Ajustar líneas
+Page source is unavailable. Reload the page and try again. | مصدر الصفحة غير متاح. أعد تحميلها وحاول مجددًا. | El código fuente no está disponible. Recarga la página e inténtalo de nuevo.
+Saved form suggestions | اقتراحات الفورم المحفوظة | Sugerencias de formulario guardadas
+Remove suggestion | حذف الاقتراح | Eliminar sugerencia
+Search shadow | ظل مربع البحث | Sombra del buscador
+Text shadow | ظل النص | Sombra del texto
+Greeting | التحية | Saludo
+Search border | حدود مربع البحث | Borde del buscador
+Save password | حفظ كلمة المرور | Guardar contraseña
 Tabs | علامات التبويب | Pestañas
 New tab | تبويب جديد | Nueva pestaña
 What this focus session is about | موضوع جلسة التركيز هذه | De qué trata esta sesión de concentración
@@ -392,7 +403,7 @@ Manage profiles | إدارة الملفات الشخصية | Administrar perfile
 Nothing is kept after you close it | لا يُحفظ شيء بعد إغلاقه | No se guarda nada después de cerrarlo
 Profile on this computer | ملف شخصي على هذا الجهاز | Perfil en este equipo
 Your Google Account | حسابك في Google | Tu cuenta de Google
-Your Microsoft account | حسابك في Microsoft | Tu cuenta de Microsoft
+Your Bing account | حسابك في Bing | Tu cuenta de Bing
 Brave Search settings | إعدادات Brave Search | Ajustes de Brave Search
 DuckDuckGo settings | إعدادات DuckDuckGo | Ajustes de DuckDuckGo
 The profile couldn't be opened. | تعذّر فتح الملف الشخصي. | No se pudo abrir el perfil.
@@ -475,7 +486,6 @@ Tabs and memory | علامات التبويب والذاكرة | Pestañas y mem
 Put unused tabs to sleep | وضع العلامات غير المستخدمة في السكون | Poner en reposo las pestañas sin usar
 Saves memory and battery. Pinned tabs, and tabs with sound or a download, stay awake. | يوفر الذاكرة والبطارية. تبقى العلامات المثبتة والتي بها صوت أو تنزيل نشطة. | Ahorra memoria y batería. Las pestañas fijadas, con sonido o con una descarga siguen activas.
 Sleep after | السكون بعد | Reposo tras
-Counted from when you last saw the tab. A page that sleeps for half an hour is closed if nothing would be lost, and loads again where you were. | يُحسب من آخر مرة رأيت فيها العلامة. الصفحة التي تسكن نصف ساعة تُغلق إذا لم يضِع شيء، ثم تُحمّل من حيث توقفت. | Se cuenta desde que viste la pestaña por última vez. Una página en reposo durante media hora se cierra si no se pierde nada, y vuelve a cargarse donde estabas.
 1 hour | ساعة واحدة | 1 hora
 {0} hours | {0} ساعات^{0} ساعة^ساعتان | {0} horas
 {0} minutes | {0} دقائق^{0} دقيقة | {0} minutos
@@ -501,9 +511,6 @@ Basic | أساسي | Básica
 Balanced | متوازن | Equilibrada
 Strict | صارم | Estricta
 Nothing is held back. Sites can follow you from one to the next. | لا يُمنع شيء. يمكن للمواقع تتبعك من موقع إلى آخر. | No se bloquea nada. Los sitios pueden seguirte de uno a otro.
-Holds back only known harmful trackers. | يمنع أدوات التتبع الضارة المعروفة فقط. | Bloquea solo rastreadores dañinos conocidos.
-Holds back trackers from sites you haven't visited. Most sites work as usual. | يمنع أدوات التتبع من مواقع لم تزرها. تعمل معظم المواقع كالمعتاد. | Bloquea rastreadores de sitios que no has visitado. La mayoría de los sitios funciona como siempre.
-Holds back most trackers. Some sites may not work properly. | يمنع معظم أدوات التتبع. قد لا تعمل بعض المواقع جيدًا. | Bloquea la mayoría de los rastreadores. Algunos sitios pueden no funcionar bien.
 Secure connections | الاتصالات الآمنة | Conexiones seguras
 Always on. Dust asks every site for a secure connection first, and warns you before it opens one without. | تعمل دائمًا. يطلب Dust اتصالًا آمنًا من كل موقع أولًا، ويحذرك قبل فتح موقع بدونه. | Siempre activado. Dust pide primero una conexión segura a cada sitio y te avisa antes de abrir uno sin ella.
 Dangerous sites and files | المواقع والملفات الخطرة | Sitios y archivos peligrosos
@@ -521,7 +528,6 @@ EasyList, EasyPrivacy, Liste AR, uBlock and a list of betting sites. Updated {0}
 They couldn't be fetched yet. Dust tries again at the next start. | تعذّر جلبها حتى الآن. سيحاول Dust مرة أخرى عند التشغيل التالي. | Aún no se pudieron obtener. Dust lo intentará de nuevo al próximo inicio.
 Sites that may show ads | مواقع يُسمح لها بعرض الإعلانات | Sitios que pueden mostrar anuncios
 Block again | الحظر مجددًا | Bloquear de nuevo
-Block ads and trackers | حظر الإعلانات وأدوات التتبع | Bloquear anuncios y rastreadores
 Pages load faster and use less memory. The lock in the address bar shows what was stopped, and lets one site show everything. | تُحمّل الصفحات أسرع وتستهلك ذاكرة أقل. يعرض القفل في شريط العنوان ما تم إيقافه، ويتيح لموقع واحد عرض كل شيء. | Las páginas cargan antes y usan menos memoria. El candado de la barra de direcciones muestra lo que se detuvo y permite que un sitio lo muestre todo.
 Stop pages from sending you elsewhere | منع الصفحات من نقلك إلى مكان آخر | Impedir que las páginas te lleven a otro sitio
 Part of the same switch. A click on a player opens nothing but the video. Betting sites and advertisers never open by themselves, and Dust asks before it opens a window you may not have wanted. | جزء من المفتاح نفسه. النقر على المشغّل لا يفتح إلا الفيديو. لا تُفتح مواقع المراهنات والمعلنين من تلقاء نفسها، ويسألك Dust قبل فتح نافذة ربما لم تُردها. | Parte del mismo interruptor. Un clic en un reproductor solo abre el vídeo. Los sitios de apuestas y anunciantes nunca se abren solos, y Dust pregunta antes de abrir una ventana que quizá no querías.
@@ -537,7 +543,6 @@ Remember form entries | تذكّر بيانات النماذج | Recordar datos 
 Saved form entries | بيانات النماذج المحفوظة | Datos de formularios guardados
 Delete all | حذف الكل | Eliminar todo
 Bring in passwords | استيراد كلمات المرور | Importar contraseñas
-Choose the CSV file that Chrome, Edge or Firefox writes when you export your passwords there. | اختر ملف CSV الذي ينشئه Chrome أو Edge أو Firefox عند تصدير كلمات مرورك منه. | Elige el archivo CSV que crean Chrome, Edge o Firefox al exportar tus contraseñas.
 Choose file | اختيار ملف | Elegir archivo
 Saved passwords | كلمات المرور المحفوظة | Contraseñas guardadas
 Sealed with your Windows account and kept in this profile. Windows asks who you are before one is shown. | مشفّرة بحسابك في Windows ومحفوظة في هذا الملف الشخصي. يتحقق Windows من هويتك قبل إظهار أي منها. | Cifradas con tu cuenta de Windows y guardadas en este perfil. Windows pregunta quién eres antes de mostrar una.
@@ -560,7 +565,7 @@ Every shortcut can have other keys | يمكن تغيير مفاتيح أي اخ�
 Rest on a line and press the pencil. They belong to this profile. | قف على سطر واضغط على القلم. وهي خاصة بهذا الملف الشخصي. | Pasa por una línea y pulsa el lápiz. Son de este perfil.
 About and reset | حول Dust وإعادة الضبط | Acerca de y restablecer
 Dust {0} | Dust {0} | Dust {0}
-Uses Microsoft Edge WebView2 {0}. | يستخدم Microsoft Edge WebView2 {0}. | Usa Microsoft Edge WebView2 {0}.
+Engine {0} | المحرك {0} | Motor {0}
 Manage | إدارة | Administrar
 Reset settings | إعادة ضبط الإعدادات | Restablecer ajustes
 Your bookmarks, history, passwords, site permissions, colors and extensions stay. | تبقى إشاراتك المرجعية وسجلك وكلمات مرورك وأذونات المواقع والألوان والإضافات. | Tus marcadores, historial, contraseñas, permisos, colores y extensiones se quedan.
@@ -848,7 +853,7 @@ The profile couldn't be found. | تعذّر العثور على الملف ال�
 The profile's folder couldn't be created: {0} | تعذّر إنشاء مجلد الملف الشخصي: {0} | No se pudo crear la carpeta del perfil: {0}
 The last guest profile is still closing. Try again in a moment. | ما زال ملف الضيف السابق يُغلق. حاول مرة أخرى بعد لحظة. | El último perfil de invitado aún se está cerrando. Inténtalo de nuevo en un momento.
 Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment. | تعذّرت قراءة بياناتك المحفوظة، لذلك توقف Dust لحمايتها. حاول مرة أخرى بعد لحظة. | No se pudieron leer tus datos guardados, así que Dust se detuvo para protegerlos. Inténtalo de nuevo en un momento.
-Dust couldn't start. It needs the Microsoft Edge WebView2 Runtime, which comes with Windows 11. | تعذّر تشغيل Dust. يحتاج إلى Microsoft Edge WebView2 Runtime الذي يأتي مع Windows 11. | Dust no pudo iniciarse. Necesita Microsoft Edge WebView2 Runtime, que viene con Windows 11.
+Dust couldn't start. The part of Windows 11 that shows pages (WebView2) is missing. | تعذّر تشغيل Dust. الجزء الذي يعرض الصفحات في Windows 11 (WebView2) غير موجود. | Dust no pudo iniciarse. Falta la parte de Windows 11 que muestra las páginas (WebView2).
 This profile can't be deleted. | لا يمكن حذف هذا الملف الشخصي. | Este perfil no se puede eliminar.
 
 # Groups in the bookmarks bar
@@ -914,7 +919,6 @@ A part of Dust is still in use. Close all of its windows, then try again. | ما
 Dust is gone, but a part of your data couldn't be deleted. | أُزيل Dust، لكن تعذّر حذف جزء من بياناتك. | Dust se ha ido, pero no se pudo eliminar una parte de tus datos.
 This installer is damaged. Download it again. | ملف التثبيت تالف. نزّله مجددًا. | Este instalador está dañado. Descárgalo de nuevo.
 The uninstaller couldn't start. | تعذّر بدء برنامج الإزالة. | No se pudo iniciar el desinstalador.
-Dust needs the Microsoft Edge WebView2 Runtime, which this computer does not have. Open Microsoft's page to get it? | يحتاج Dust إلى Microsoft Edge WebView2 Runtime، وهو غير موجود على هذا الجهاز. هل تريد فتح صفحة Microsoft للحصول عليه؟ | Dust necesita Microsoft Edge WebView2 Runtime, que este equipo no tiene. ¿Abrir la página de Microsoft para obtenerlo?
 Where should Dust live? | أين تريد أن يسكن Dust؟ | ¿Dónde debe vivir Dust?
 Drives | الأقراص | Unidades
 Up one folder | المجلد الأعلى | Subir una carpeta
@@ -1105,7 +1109,7 @@ Password for the file | كلمة مرور الملف | Contraseña del archivo
 Export | تصدير | Exportar
 Ask Windows before filling in | سؤال Windows قبل التعبئة | Preguntar a Windows antes de rellenar
 With your face, finger or PIN. It asks again after three minutes. | بوجهك أو إصبعك أو رمز PIN. يسأل مجددًا بعد ثلاث دقائق. | Con tu cara, dedo o PIN. Vuelve a preguntar a los tres minutos.
-A CSV file from Chrome, Edge or Firefox, or a locked file from Dust. | ملف CSV من Chrome أو Edge أو Firefox، أو ملف مقفل من Dust. | Un archivo CSV de Chrome, Edge o Firefox, o un archivo bloqueado de Dust.
+A CSV file from another browser, or a locked file from Dust. | ملف CSV من متصفح آخر، أو ملف مقفل من Dust. | Un archivo CSV de otro navegador, o un archivo bloqueado de Dust.
 Export to a locked file | التصدير إلى ملف مقفل | Exportar a un archivo bloqueado
 Encrypted with the password you give it, at least 8 characters. Dust never writes passwords to a file that anyone can read. | مشفّر بكلمة المرور التي تختارها، 8 أحرف على الأقل. لا يكتب Dust كلمات المرور أبدًا في ملف يستطيع أي شخص قراءته. | Cifrado con la contraseña que le des, de al menos 8 caracteres. Dust nunca escribe contraseñas en un archivo que cualquiera pueda leer.
 Delete all saved passwords | حذف كل كلمات المرور المحفوظة | Eliminar todas las contraseñas guardadas
@@ -1227,10 +1231,6 @@ Open screen time | فتح وقت الاستخدام | Abrir tiempo de uso
 Your own rules | قواعدك الخاصة | Tus propias reglas
 One on each line, written as for uBlock Origin or AdGuard. They come before the lists. | قاعدة في كل سطر، بصيغة uBlock Origin أو AdGuard. ولها الأولوية على القوائم. | Una por línea, como en uBlock Origin o AdGuard. Van antes que las listas.
 Saved. Reload open pages to see it there. | تم الحفظ. أعد تحميل الصفحات المفتوحة لترى الأثر. | Guardado. Recarga las páginas abiertas para verlo.
-How much is stopped | مستوى الحماية | Cuánto se bloquea
-Strict also closes windows that Dust would otherwise ask about. If a site stops working, choose less or turn protection off there. | المستوى الصارم يغلق أيضًا النوافذ التي يسأل عنها Dust عادةً. إذا تعطل موقع فاختر مستوى أقل أو أوقف الحماية فيه. | El estricto también cierra ventanas por las que Dust preguntaría. Si un sitio deja de funcionar, elige menos o desactiva la protección allí.
-Ads only | الإعلانات فقط | Solo anuncios
-Ads and trackers | الإعلانات وأدوات التتبع | Anuncios y rastreadores
 Go past pages between links | تخطي الصفحات الوسيطة بين الروابط | Saltar páginas intermedias
 Google, Facebook, YouTube and others show one before they open a link. Dust goes where the link says at once. Waiting pages that hide where they lead can't be passed. | يعرض Google وFacebook وYouTube وغيرها صفحة قبل فتح الرابط، فينتقل Dust مباشرة إلى وجهته. أما صفحات الانتظار التي تخفي وجهتها فلا يمكن تخطيها. | Google, Facebook, YouTube y otros muestran una antes de abrir un enlace. Dust va directo a donde dice el enlace. Las páginas de espera que ocultan su destino no se pueden saltar.
 Nothing is stopped there. | لا يُحجب فيها أي شيء. | Allí no se bloquea nada.
@@ -1285,6 +1285,115 @@ Beta gets new things earlier, and Nightly every step. Both can have mistakes. | 
 Default browser | المتصفح الافتراضي | Navegador predeterminado
 Links from other programs open in Dust. Windows asks you to choose this yourself. | تُفتح روابط البرامج الأخرى في Dust. يطلب Windows أن تختار ذلك بنفسك. | Los enlaces de otros programas se abren en Dust. Windows te pide que lo elijas tú.
 Dust is your default browser. | Dust هو متصفحك الافتراضي. | Dust es tu navegador predeterminado.
-Lighter videos on YouTube | فيديوهات أخف على YouTube | Vídeos más ligeros en YouTube
-For computers that get hot or stutter: asks for a format that nearly every graphics card can play by itself. The sharpest is then 1080p. Counts from the next page on. | للأجهزة التي تسخن أو يتقطع فيها الفيديو: يطلب صيغة تشغلها معظم بطاقات الرسوميات بنفسها. أعلى دقة عندها 1080p. يبدأ من الصفحة التالية. | Para equipos que se calientan o van a tirones: pide un formato que casi cualquier tarjeta gráfica reproduce sola. Lo más nítido es entonces 1080p. Cuenta desde la página siguiente.
+A page of Dust's own | صفحة من صفحات Dust | Una página propia de Dust
+Open at once | الفتح فورًا | Abrir al instante
+Dust stays ready for an hour after its last window, and the profile you used last gets ready behind this one. Sites that forget you when the browser closes do so after that. | يبقى Dust جاهزًا ساعة بعد آخر نافذة، ويجهز خلف هذا الملف آخر ملف شخصي استخدمته. المواقع التي تنساك عند إغلاق المتصفح تفعل ذلك بعدها. | Dust sigue listo una hora tras su última ventana, y el último perfil que usaste se prepara detrás de este. Los sitios que te olvidan al cerrar el navegador lo hacen después.
+Get ready with Windows | الاستعداد مع بدء Windows | Prepararse con Windows
+Dust starts without a window when you sign in, so that the first one opens at once too. It takes a little memory all the time. | يبدأ Dust دون نافذة عند تسجيل دخولك، لتُفتح أول نافذة فورًا أيضًا. يأخذ قليلًا من الذاكرة طوال الوقت. | Dust se inicia sin ventana cuando entras, para que la primera también se abra al instante. Ocupa un poco de memoria todo el tiempo.
+Windows didn't allow this change. | لم يسمح Windows بهذا التغيير. | Windows no permitió este cambio.
+Videos on YouTube | الفيديوهات على YouTube | Vídeos en YouTube
+The format that your graphics card plays by itself keeps the computer cool. On older cards the sharpest is then 1080p. Counts from the next page on. | الصيغة التي تشغلها بطاقة الرسوميات بنفسها تبقي الجهاز خفيفًا. وفي البطاقات الأقدم تكون أعلى دقة 1080p. يبدأ من الصفحة التالية. | El formato que tu tarjeta gráfica reproduce sola mantiene el equipo ligero. En tarjetas antiguas lo más nítido es entonces 1080p. Cuenta desde la página siguiente.
+Fits this computer | المناسب لهذا الجهاز | La que va bien a este equipo
+Always the lightest | الأخف دائمًا | Siempre la más ligera
+As YouTube likes | كما يختار YouTube | Como elija YouTube
 Since when | منذ متى | Desde cuándo
+# Themes, the frame of the window and the homepage's greeting
+Themes | السمات | Temas
+Midnight | منتصف الليل | Medianoche
+Ocean | المحيط | Océano
+Rose | وردي | Rosa
+Forest | الغابة | Bosque
+Mint | نعناع | Menta
+Paper | ورق | Papel
+Shape of the window | شكل النافذة | Forma de la ventana
+Shape of the tabs | شكل علامات التبويب | Forma de las pestañas
+Floating page | صفحة عائمة | Página flotante
+Edge to edge | من الحافة إلى الحافة | De borde a borde
+Floating | عائمة | Flotantes
+Joined | متصلة | Unidas
+Line | خط | Línea
+Turns into | يتحول إلى | Se convierte en
+The color it turns into | اللون الذي يتحول إليه | El color en que se convierte
+One click changes the colors, the background, the corners and the letters. | نقرة واحدة تغيّر الألوان والخلفية والزوايا والخط. | Un clic cambia los colores, el fondo, las esquinas y la letra.
+Good morning | صباح الخير | Buenos días
+Good afternoon | نهارك سعيد | Buenas tardes
+Good evening | مساء الخير | Buenas noches
+Pages you visit are listed here, day by day. | تظهر هنا الصفحات التي تزورها، يومًا بيوم. | Aquí aparecen las páginas que visitas, día a día.
+Try another word. | جرّب كلمة أخرى. | Prueba con otra palabra.
+# The website: what is new, help, and counting updates
+A page on Dust's website shows what this version brought. It opens by itself once after an update. | صفحة على موقع Dust تعرض ما أضافه هذا الإصدار. تُفتح تلقائيًا مرة واحدة بعد التحديث. | Una página en el sitio de Dust muestra lo que trajo esta versión. Se abre sola una vez tras una actualización.
+Help on the web | المساعدة على الويب | Ayuda en la web
+Report a problem | الإبلاغ عن مشكلة | Informar de un problema
+Guides, answers, and a page to report a problem. | أدلة وإجابات وصفحة للإبلاغ عن مشكلة. | Guías, respuestas y una página para informar de un problema.
+Count my updates | احتساب تحديثاتي | Contar mis actualizaciones
+Adds one to a number on Dust's website after an update. It says only that a Windows computer has a new version, never which one or whose. | يضيف واحدًا إلى رقم على موقع Dust بعد التحديث. لا يذكر إلا أن جهاز Windows حصل على إصدار جديد، ولا يذكر أي جهاز ولا لمن. | Suma uno a un número en el sitio de Dust tras una actualización. Solo dice que un equipo con Windows tiene una versión nueva, nunca cuál ni de quién.
+Report Dust's problems | الإبلاغ عن مشاكل Dust | Informar de problemas de Dust
+When Dust stops, freezes or starts slowly, its maker is told what kind of problem it was, where in Dust's code, and the versions of Dust, the engine and Windows. Never sites, names, files or anything you typed. | لما Dust يقف أو يهنّج أو يفتح ببطء، بيوصل لصانعه نوع المشكلة ومكانها في كود Dust وإصدارات Dust والمحرك وWindows. من غير أي مواقع أو أسماء أو ملفات أو أي حاجة كتبتها. | Cuando Dust se cierra, se bloquea o tarda en abrir, su creador recibe el tipo de problema, el lugar en el código y las versiones de Dust, del motor y de Windows. Nunca sitios, nombres, archivos ni nada que hayas escrito.
+Dust had a problem and told its maker, without any site or name. You can turn this off in Settings, under Privacy. | حصلت مشكلة في Dust واتبلّغ صانعه بيها من غير أي موقع أو اسم. تقدر توقف ده من الإعدادات، في الخصوصية. | Dust tuvo un problema e informó a su creador, sin ningún sitio ni nombre. Puedes desactivarlo en Ajustes, en Privacidad.
+Dust needs WebView2, a free part of Windows that this computer does not have. Get it from Microsoft now? It shows its own window and takes a few minutes. | Dust محتاج WebView2، وده جزء مجاني من Windows مش موجود على الجهاز ده. ننزّله من مايكروسوفت دلوقتي؟ هيظهر في نافذة خاصة بيه وياخد كام دقيقة. | Dust necesita WebView2, una parte gratuita de Windows que falta en este equipo. ¿Obtenerla ahora de Microsoft? Muestra su propia ventana y tarda unos minutos.
+WebView2 couldn't be installed. Open its page to get it by hand? | تعذّر تثبيت WebView2. نفتح صفحته عشان تنزّله بنفسك؟ | No se pudo instalar WebView2. ¿Abrir su página para obtenerlo a mano?
+Tabs at the side | علامات التبويب على الجانب | Pestañas al lado
+One below the other, with room for their names. Good for many tabs and wide screens. | واحدة تحت الأخرى مع مساحة لأسمائها. مناسبة لعلامات التبويب الكثيرة والشاشات العريضة. | Una debajo de otra, con sitio para sus nombres. Útil con muchas pestañas y pantallas anchas.
+Group tabs of the same site | جمع علامات الموقع نفسه | Agrupar pestañas del mismo sitio
+Close duplicate tabs | إغلاق العلامات المكررة | Cerrar pestañas duplicadas
+Open tabs | علامات التبويب المفتوحة | Pestañas abiertas
+Pull it onto another window of Dust to join them | اسحبه إلى نافذة أخرى من Dust لدمجهما | Arrástralo a otra ventana de Dust para unirlas
+How much Dust uses of this computer | مقدار ما يستخدمه Dust من هذا الجهاز | Cuánto usa Dust de este equipo
+As little as possible | أقل قدر ممكن | Lo mínimo posible
+All it needs to be fastest | كل ما يلزم ليكون أسرع | Todo lo necesario para ir más rápido
+Moving background | خلفية متحركة | Fondo en movimiento
+The picture or the dust behind the homepage drifts slowly. It rests while another window is in front, and while Dust asks little of this computer. | تتحرك الصورة أو الغبار خلف الصفحة الرئيسية ببطء، وتتوقف عندما تكون نافذة أخرى في الأمام أو عندما يعمل Dust بالوضع الخفيف. | La imagen o el polvo detrás de la página de inicio se mueve despacio. Se detiene cuando hay otra ventana delante o cuando Dust usa poco de este equipo.
+Holds back known trackers that other sites put in a page. | يمنع أدوات التتبع المعروفة التي تضعها مواقع أخرى في الصفحة. | Bloquea los rastreadores conocidos que otros sitios ponen en una página.
+Also holds back those that a site uses itself. Most sites work as usual. | يمنع أيضًا الأدوات التي يستخدمها الموقع نفسه. تعمل معظم المواقع كالمعتاد. | Bloquea también los que usa el propio sitio. La mayoría de los sitios funciona como siempre.
+Also holds back those that some sites need. A site may not work properly then. | يمنع أيضًا الأدوات التي تحتاج إليها بعض المواقع، فقد لا يعمل موقع ما جيدًا. | Bloquea también los que algunos sitios necesitan. Puede que algún sitio no funcione bien.
+Block ads | حظر الإعلانات | Bloquear anuncios
+Close windows in doubt at once | إغلاق النوافذ المشكوك فيها فورًا | Cerrar al momento las ventanas dudosas
+Dust asks about a window that you may not have wanted. With this it closes it without asking. | يسألك Dust عن النافذة التي قد لا تكون أردتها. عند تفعيل هذا يغلقها دون سؤال. | Dust pregunta por una ventana que quizá no querías. Con esto la cierra sin preguntar.
+How much is held back from those who follow you from site to site. | مقدار ما يُمنع عمّن يتتبعك من موقع إلى آخر. | Cuánto se bloquea a quienes te siguen de un sitio a otro.
+Cardboard, for the oldest computers | أبو كرتونة، لأقدم الأجهزة | Cartón, para los equipos más viejos
+Dust measures how smoothly this computer draws, and moves more, less or not at all by that. On weak computers it also keeps less in memory and puts tabs to sleep sooner. Cardboard asks websites for less movement too, from the next start. | يقيس Dust سلاسة الرسم على هذا الجهاز، وعلى أساسها يزيد الحركة أو يقللها أو يوقفها. وعلى الأجهزة الضعيفة يحتفظ أيضًا بأقل في الذاكرة ويُنيم علامات التبويب أسرع. ووضع أبو كرتونة يطلب من المواقع أيضًا حركة أقل بدءًا من التشغيل التالي. | Dust mide con qué fluidez dibuja este equipo y, según eso, mueve más, menos o nada. En equipos modestos también guarda menos en memoria y duerme antes las pestañas. Cartón también pide menos movimiento a las webs, desde el próximo inicio.
+Counted from when you last saw the tab. A page that sleeps for half an hour is closed if nothing would be lost, sooner when memory is short. It loads again where you were, with its way back. | يُحسب من آخر مرة رأيت فيها علامة التبويب. الصفحة التي تنام نصف ساعة تُغلق إن لم يضع منها شيء، وأسرع حين تقل الذاكرة. وتُحمّل من جديد حيث كنت، ومعها طريق الرجوع. | Cuenta desde la última vez que viste la pestaña. Una página que duerme media hora se cierra si no se pierde nada, y antes si falta memoria. Vuelve a cargarse donde estabas, con su camino de vuelta.
+Memory now | الذاكرة الآن | Memoria ahora
+Free memory now | تحرير الذاكرة الآن | Liberar memoria ahora
+Dust uses {0} MB. | يستخدم Dust {0} ميغابايت. | Dust usa {0} MB.
+Closed pages of sleeping tabs: {0}. | صفحات مغلقة لعلامات تبويب نائمة: {0}. | Páginas cerradas de pestañas dormidas: {0}.
+They gave back about {0} MB. | أعادت نحو {0} ميغابايت. | Devolvieron unos {0} MB.
+The browser of Windows | متصفح ويندوز | El navegador de Windows
+Tabs from {0} | علامات تبويب من {0} | Pestañas de {0}
+Choose the file with your bookmarks | اختر ملف إشاراتك المرجعية | Elige el archivo con tus marcadores
+Bookmarks (*.html) | الإشارات المرجعية (*.html) | Marcadores (*.html)
+No bookmarks were found in that file. It should be the HTML file that your other browser exports. | لم يُعثر على إشارات مرجعية في هذا الملف. يجب أن يكون ملف HTML الذي يصدّره متصفحك الآخر. | No se encontraron marcadores en ese archivo. Debe ser el archivo HTML que exporta tu otro navegador.
+Taken out again. What was here before is still here. | أُزيل ما استوردته. وما كان هنا من قبل ما زال هنا. | Se ha quitado de nuevo. Lo que había antes sigue aquí.
+Bring them from another browser | استيرادها من متصفح آخر | Traerlos de otro navegador
+Bookmarks: {0} | الإشارات المرجعية: {0} | Marcadores: {0}
+Visits: {0} | الزيارات: {0} | Visitas: {0}
+Open tabs: {0} | علامات التبويب المفتوحة: {0} | Pestañas abiertas: {0}
+Tab groups: {0} | مجموعات علامات التبويب: {0} | Grupos de pestañas: {0}
+A guest leaves nothing behind. Open a profile to bring something in. | الضيف لا يترك شيئًا خلفه. افتح ملفًا شخصيًا لتستورد إليه. | Un invitado no deja nada. Abre un perfil para traer algo.
+Bring in | استيراد | Traer
+Where it goes | إلى أين يذهب | Adónde va
+A profile for each | ملف شخصي لكل واحد | Un perfil para cada uno
+All into this one | الكل في هذا الملف | Todo en este
+Leave out these websites | استثناء هذه المواقع | Dejar fuera estos sitios
+Nothing of theirs is brought in. | لا يُستورد منها شيء. | No se trae nada de ellos.
+Bringing it in… | جارٍ الاستيراد… | Trayendo…
+Looking for other browsers… | جارٍ البحث عن متصفحات أخرى… | Buscando otros navegadores…
+This profile is open. Close its windows, then try again. | هذا الملف الشخصي مفتوح. أغلق نوافذه ثم حاول مرة أخرى. | Este perfil está abierto. Cierra sus ventanas e inténtalo de nuevo.
+Nothing new. | لا جديد. | Nada nuevo.
+Already here: {0} | موجود من قبل: {0} | Ya estaban: {0}
+Found on this computer | الموجود على هذا الكمبيوتر | Encontrado en este equipo
+What to bring in | ما الذي تستورده | Qué traer
+With their folders. Those you have already don't come twice. | مع مجلداتها. وما لديك منها لا يتكرر. | Con sus carpetas. Los que ya tienes no se repiten.
+Dust remembers up to 10,000 visits. Its own always stay. | يتذكر Dust حتى 10,000 زيارة. وزياراته هو تبقى دائمًا. | Dust recuerda hasta 10 000 visitas. Las suyas siempre se quedan.
+They come as saved tab groups and load only when you open them. | تأتي كمجموعات محفوظة ولا تُحمّل إلا حين تفتحها. | Llegan como grupos guardados y solo se cargan al abrirlos.
+No other browser with something to bring in was found. | لم يُعثر على متصفح آخر فيه ما يُستورد. | No se encontró otro navegador con algo que traer.
+By file | من ملف | Por archivo
+Bookmarks from a file | إشارات مرجعية من ملف | Marcadores de un archivo
+Every browser can export its bookmarks as an HTML file. | كل متصفح يستطيع تصدير إشاراته المرجعية كملف HTML. | Todo navegador puede exportar sus marcadores como archivo HTML.
+Browsers seal them for themselves, and Dust doesn't break that. Export them in the settings of the other browser as a CSV file, choose it here, and delete it afterwards. | كل متصفح يقفلها لنفسه، وDust لا يكسر ذلك. صدّرها من إعدادات المتصفح الآخر كملف CSV، واختره هنا، ثم احذفه بعدها. | Los navegadores las sellan para sí mismos y Dust no rompe eso. Expórtalas en los ajustes del otro navegador como archivo CSV, elígelo aquí y bórralo después.
+Brought into this profile | المستورد إلى هذا الملف الشخصي | Traído a este perfil
+Take out again | إزالة ما استُورد | Quitar de nuevo
+Dust only reads the files of other browsers. Cookies stay there, so you sign in to websites once more. | يقرأ Dust ملفات المتصفحات الأخرى فقط. وتبقى ملفات تعريف الارتباط هناك، لذلك تسجّل الدخول إلى المواقع مرة أخرى. | Dust solo lee los archivos de otros navegadores. Las cookies se quedan allí, así que inicias sesión en los sitios una vez más.
+Other browsers | متصفحات أخرى | Otros navegadores
+Close it to bring in its open tabs too. | أغلقه لتستورد علامات تبويبه المفتوحة أيضًا. | Ciérralo para traer también sus pestañas abiertas.
+Look again | البحث مرة أخرى | Buscar de nuevo

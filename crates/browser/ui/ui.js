@@ -93,7 +93,7 @@ $("address-form").onsubmit = e => {
   const text = $("address").value.trim();
   if (text) { $("address").blur(); send("go", { text }); }
 };
-$("address").onfocus = () => { $("address").value = state.address; $("address").select(); };
+$("address").onfocus = () => { $("address").value = state.address || ownAddress(); $("address").select(); };
 $("address").onblur = () => showAddress();
 offer($("address"), $("address-form"));
 $("address").onkeydown = e => {
@@ -141,12 +141,18 @@ function submitKeys(e, box) {
   send("go", { text: name, new_tab: e.altKey });
 }
 
+/** Dust's own pages have addresses too, which can be typed. */
+const ownPages = { settings: () => ["settings", settingsAt], history: () => ["history"], favorites: () => ["bookmarks"], downloads: () => ["downloads"], extensions: () => ["extensions"], profiles: () => ["profiles"], passwords: () => ["passwords", vaultAt], time: () => ["time", timeAt], shortcuts: () => ["shortcuts"] };
+const ownAddress = () => ownPages[state.view] ? `dust://${ownPages[state.view]().join("/")}` : "";
+const logo = () => el("img", { className: "logo", src: LOGO, alt: "", draggable: false });
+
 function showAddress() {
+  const own = ownAddress();
   if (!(document.hasFocus() && document.activeElement === $("address"))) {
-    $("address").value = state.search ? `${state.search.words} \u2013 ${state.search.engine}` : state.look.full_address ? state.address : state.host;
+    $("address").value = state.search ? `${state.search.words} \u2013 ${state.search.engine}` : own || (state.look.full_address ? state.address : state.host);
     $("address").scrollLeft = 0; // the site first, whatever was read of it before
   }
-  $("address").title = state.address;
+  $("address").title = own || state.address;
   const security = $("security");
   const [icon, label] = {
     secure: ["\uE72E", tr("Secure connection")], insecure: [tr("Not secure"), tr("Not secure")],
@@ -156,6 +162,11 @@ function showAddress() {
   security.ariaLabel = security.title = label;
   security.className = state.security === "insecure" ? "insecure" : `icon ${state.security}`;
   security.disabled = state.view !== "web" || state.security === "none";
+  if (own) {
+    security.replaceChildren(logo(), el("span", { textContent: "Dust" }));
+    security.className = "own";
+    security.ariaLabel = security.title = tr("A page of Dust's own");
+  }
   if (!security.disabled) security.title = tr("{0~}. Click for what this site may do", label);
 }
 
@@ -180,7 +191,7 @@ function makeTab(id) {
   node.role = "tab";
   node.onpointerdown = e => {
     if (e.button !== 0 || e.target === close || e.target === sound || e.target === chip) return;
-    drag = { id, node, startX: e.clientX, startY: e.clientY, x: along(e.clientX), grab: along(e.clientX) - startOf(node), live: false };
+    drag = { id, node, startX: e.clientX, startY: e.clientY, x: spotOf(e), grab: spotOf(e) - edgeOf(node), live: false };
     node.setPointerCapture(e.pointerId); // keeps the drag going outside the window
     if (id !== state.active) send("select_tab", { id });
   };
@@ -190,13 +201,30 @@ function makeTab(id) {
   node.onkeydown = e => { if (e.key === "Enter" && e.target === node) send("select_tab", { id }); };
   return { node, icon, name, sound, close, chip, group: null, shownIcon: null };
 }
+/** Whether the tabs stand at the side, one below the other. Places in the row are then counted from the top. */
+let sideways = false;
+const spotOf = e => sideways ? e.clientY : along(e.clientX);
+const edgeOf = node => sideways ? node.getBoundingClientRect().top : startOf(node);
+const lengthOf = node => sideways ? node.offsetHeight : node.offsetWidth;
+const shift = by => sideways ? `translateY(${by}px)` : `translateX(${by * WAY}px)`;
+function turnTabs() {
+  const side = !!state.look.side_tabs;
+  $("side").hidden = !side || state.fullscreen;
+  if (side === sideways) return;
+  sideways = side;
+  drag = null;
+  document.documentElement.classList.toggle("side-tabs", side);
+  $(side ? "side" : "tab-list")[side ? "append" : "after"]($("tabs"), $("new-tab"));
+  shownActive = shownOrder = null;
+}
+$("tab-list").onclick = () => send("tab_list", startOfNode($("tab-list")));
 const groupOf = tab => state.groups.find(g => g.id === tab.group);
 const orderOf = tabs => tabs.map(t => `${t.id}${t.pinned ? "p" : ""}${t.group ?? ""}${groupOf(t)?.folded ? "f" : ""}${groupOf(t)?.away ? "a" : ""}`).join();
 /** The tabs that are in the row. The ones of groups that were put away come after them. */
 const inRow = () => state.tabs.filter(t => !groupOf(t)?.away);
 /** Where every tab is in the row, counted from where the row starts. */
-const boxesOf = () => state.tabs.map(t => { const { offsetLeft, offsetWidth: width } = tabNodes.get(t.id).node; return { left: RTL ? $("tabs").clientWidth - offsetLeft - width : offsetLeft, width }; });
-const scrolled = () => Math.abs($("tabs").scrollLeft);
+const boxesOf = () => state.tabs.map(t => { const { offsetLeft, offsetTop, offsetHeight, offsetWidth: width } = tabNodes.get(t.id).node; return sideways ? { left: offsetTop, width: offsetHeight } : { left: RTL ? $("tabs").clientWidth - offsetLeft - width : offsetLeft, width }; });
+const scrolled = () => sideways ? $("tabs").scrollTop : Math.abs($("tabs").scrollLeft);
 
 /** The tab fades where it was, outside the row, while the others close the gap. */
 function removeTab(id, box) {
@@ -219,13 +247,13 @@ function showTabs() {
   const before = new Map();
   if (moved) {
     // Where every tab is right now, also halfway through an earlier slide or in the hand.
-    const row = startOf(bar) - scrolled();
+    const row = edgeOf(bar) - scrolled();
     const widths = new Map();
-    for (const [id, { node }] of tabNodes) { before.set(id, startOf(node)); widths.set(id, node.offsetWidth); }
+    for (const [id, { node }] of tabNodes) { before.set(id, edgeOf(node)); widths.set(id, lengthOf(node)); }
     bar.classList.remove("sorting");
     for (const t of tabNodes.values()) { t.node.style.transform = ""; t.slide?.cancel(); }
     for (const id of [...tabNodes.keys()]) if (!state.tabs.some(t => t.id === id)) {
-      removeTab(id, { left: `${before.get(id) - row}px`, width: `${widths.get(id)}px` });
+      removeTab(id, { [sideways ? "top" : "left"]: `${before.get(id) - row}px`, [sideways ? "height" : "width"]: `${widths.get(id)}px` });
       before.delete(id);
     }
   }
@@ -267,12 +295,12 @@ function showTabs() {
   if (moved && shownOrder !== null) {
     for (const id of added) play(tabNodes.get(id).node, [{ opacity: 0, transform: `translateX(${-14 * WAY}px) scale(.95)` }, { opacity: 1, transform: "none" }], 180);
     // Slide every other tab from where it was to its new place. All are measured first, then all are moved.
-    const slides = [...before].map(([id, left]) => [tabNodes.get(id), left - startOf(tabNodes.get(id).node)]);
-    for (const [t, by] of slides) if (Math.abs(by) > 0.5) t.slide = play(t.node, [{ transform: `translateX(${by * WAY}px)` }, { transform: "none" }], 180);
+    const slides = [...before].map(([id, left]) => [tabNodes.get(id), left - edgeOf(tabNodes.get(id).node)]);
+    for (const [t, by] of slides) if (Math.abs(by) > 0.5) t.slide = play(t.node, [{ transform: shift(by) }, { transform: "none" }], 180);
   }
   shownOrder = order;
 }
-$("tabs").onwheel = e => { $("tabs").scrollLeft += e.deltaY * WAY || e.deltaX; };
+$("tabs").onwheel = e => { if (sideways) return; $("tabs").scrollLeft += e.deltaY * WAY || e.deltaX; };
 
 // Dragging a tab: it follows the mouse along the row, and leaves the window when pulled away from it.
 
@@ -293,7 +321,7 @@ function startDrag() {
 function moveDrag() {
   const { boxes, from, first, last } = drag;
   const box = boxes[from], end = boxes[last].left + boxes[last].width - box.width;
-  const left = Math.max(boxes[first].left, Math.min(end, drag.x - drag.grab - startOf($("tabs")) + scrolled()));
+  const left = Math.max(boxes[first].left, Math.min(end, drag.x - drag.grab - edgeOf($("tabs")) + scrolled()));
   // A folded group is only as wide as its name, so it takes a longer way to get past it than onto it.
   const middle = (i, way) => {
     if (!groupOf(state.tabs[i])?.folded) return boxes[i].left + boxes[i].width / 2;
@@ -308,22 +336,21 @@ function moveDrag() {
   const others = inRow().filter(t => t.id !== drag.id), own = state.tabs[from].group ?? null;
   const before = others[to - 1]?.group ?? null, after = others[to]?.group ?? null;
   const place = to > from ? boxes[to].left + boxes[to].width - box.width : boxes[to].left;
-  const lean = drag.x - drag.grab - startOf($("tabs")) + scrolled() - place;
+  const lean = drag.x - drag.grab - edgeOf($("tabs")) + scrolled() - place;
   drag.group = state.tabs[from].pinned ? null : before === after ? before : lean < -12 ? before : lean > 12 ? after : own === before || own === after ? own : null;
   const color = state.groups.find(g => g.id === drag.group)?.color;
   drag.node.classList.toggle("grouped", !!color);
   if (color) drag.node.dataset.color = color; else delete drag.node.dataset.color;
   state.tabs.forEach((t, i) => {
     const by = i === from ? left - box.left : i > from && i <= to ? -box.width - GAP : i < from && i >= to ? box.width + GAP : 0;
-    tabNodes.get(t.id).node.style.transform = by ? `translateX(${by * WAY}px)` : "";
+    tabNodes.get(t.id).node.style.transform = by ? shift(by) : "";
   });
 }
 function scrollAtEdges() {
   if (!drag?.live) return;
-  const bar = $("tabs"), left = startOf(bar), right = left + bar.offsetWidth, was = bar.scrollLeft;
-  if (drag.x < left + 30) bar.scrollLeft -= 8 * WAY;
-  if (drag.x > right - 30) bar.scrollLeft += 8 * WAY;
-  if (bar.scrollLeft !== was) moveDrag();
+  const bar = $("tabs"), left = edgeOf(bar), right = left + lengthOf(bar), was = scrolled(), by = drag.x < left + 30 ? -8 : drag.x > right - 30 ? 8 : 0;
+  if (by) bar.scrollBy(sideways ? { top: by } : { left: by * WAY });
+  if (scrolled() !== was) moveDrag();
   requestAnimationFrame(scrollAtEdges);
 }
 function endDrag() {
@@ -349,21 +376,22 @@ function endDrag() {
 addEventListener("pointermove", e => {
   if (!drag) return;
   if (!(e.buttons & 1)) return endDrag();
-  drag.x = along(e.clientX);
-  const row = $("strip").getBoundingClientRect();
+  drag.x = spotOf(e);
+  const row = $(sideways ? "side" : "strip").getBoundingClientRect();
   const alone = inRow().length === 1;
   if (!drag.live && Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 5) return;
   // Groups in the bookmarks bar take a tab too, so on its way there it stays in the window.
   const groups = !alone && !$("bookmarks").hidden && $("kept").children.length ? $("bookmarks").getBoundingClientRect() : null;
   const onto = groups && e.clientY >= groups.top ? document.elementsFromPoint(e.clientX, e.clientY).map(n => n.closest("#kept button")).find(Boolean) : null;
   if (onto !== drag.onto) { drag.onto?.classList.remove("aimed"); onto?.classList.add("aimed"); drag.onto = onto; }
-  if (alone || e.clientY < row.top - 30 || e.clientY > (groups ? groups.bottom + 8 : row.bottom + 30) || e.clientX < -30 || e.clientX > innerWidth + 30) {
-    const { id, grab, startY } = drag;
+  const off = sideways ? e.clientY < -30 || e.clientY > row.bottom + 30 || e.clientY >= row.top && (e.clientX < row.left - 30 || e.clientX > row.right + 30) : e.clientY < row.top - 30 || e.clientY > (groups ? groups.bottom + 8 : row.bottom + 30);
+  if (alone || off || e.clientX < -30 || e.clientX > innerWidth + 30) {
+    const { id, grab, startX, startY } = drag;
     drag.onto = null;
     if (drag.live) { drag.to = drag.from; drag.group = undefined; endDrag(); }
     drag = null;
     // Where the mouse will hold the new window: on its first tab.
-    send("tear_tab", { id, x: Math.round(along(8 + grab) * devicePixelRatio), y: Math.round(startY * devicePixelRatio) });
+    send("tear_tab", { id, x: Math.round((sideways ? startX : along(8 + grab)) * devicePixelRatio), y: Math.round((sideways ? row.top + grab : startY) * devicePixelRatio) });
     return;
   }
   if (!drag.live) startDrag();
@@ -373,13 +401,13 @@ addEventListener("pointerup", endDrag);
 for (const name of ["pointercancel", "blur"]) addEventListener(name, () => { drag?.onto?.classList.remove("aimed"); if (drag) drag.onto = null; endDrag(); });
 
 /** Shows where a tab from another window would go while it is held over this row. */
-function showIncoming({ x, title, icon, web }) {
+function showIncoming({ x, y, title, icon, web }) {
   const bar = $("tabs");
   let ghost = $("incoming");
   if (x === null) {
     ghost?.remove();
     bar.classList.remove("sorting");
-    bar.style.paddingInlineEnd = "";
+    bar.style.padding = "";
     for (const t of tabNodes.values()) t.node.style.transform = "";
     return;
   }
@@ -390,20 +418,21 @@ function showIncoming({ x, title, icon, web }) {
     bar.classList.add("sorting");
   }
   const boxes = boxesOf().slice(0, inRow().length);
-  const width = Math.min(200, boxes.at(-1).width), at = along(x / devicePixelRatio) - startOf(bar) + scrolled();
+  const width = Math.min(200, boxes.at(-1).width), at = spotOf({ clientX: x / devicePixelRatio, clientY: y / devicePixelRatio }) - edgeOf(bar) + scrolled();
   const pinned = state.tabs.filter(t => t.pinned).length;
   const to = Math.max(pinned, boxes.filter(b => b.left + b.width / 2 < at).length);
-  bar.style.paddingInlineEnd = `${width + 2}px`;
-  ghost.style.width = `${width}px`;
-  ghost.style.insetInlineStart = `${to < boxes.length ? boxes[to].left : boxes.at(-1).left + boxes.at(-1).width + 2}px`;
-  state.tabs.forEach((t, i) => { tabNodes.get(t.id).node.style.transform = i < to ? "" : `translateX(${(width + GAP) * WAY}px)`; });
+  bar.style[sideways ? "paddingBlockEnd" : "paddingInlineEnd"] = `${width + 2}px`;
+  ghost.style[sideways ? "height" : "width"] = `${width}px`;
+  ghost.style[sideways ? "top" : "insetInlineStart"] = `${to < boxes.length ? boxes[to].left : boxes.at(-1).left + boxes.at(-1).width + 2}px`;
+  state.tabs.forEach((t, i) => { tabNodes.get(t.id).node.style.transform = i < to ? "" : shift(width + GAP); });
 }
 
 /** A tab dropped here from another window goes where the mouse was. */
-function placeTab(id, x) {
-  const others = inRow().filter(t => t.id !== id);
-  const to = others.filter(t => { const r = tabNodes.get(t.id).node.getBoundingClientRect(); return (r.left + r.width / 2 - x) * WAY < 0; }).length;
-  const over = others.find(t => { const r = tabNodes.get(t.id).node.getBoundingClientRect(); return x >= r.left && x < r.right; });
+function placeTab(id, x, y) {
+  const others = inRow().filter(t => t.id !== id), spot = spotOf({ clientX: x, clientY: y });
+  const ends = t => { const { node } = tabNodes.get(t.id), from = edgeOf(node); return [from, from + lengthOf(node)]; };
+  const to = others.filter(t => { const [from, until] = ends(t); return (from + until) / 2 < spot; }).length;
+  const over = others.find(t => { const [from, until] = ends(t); return spot >= from && spot < until; });
   send("move_tab", { id, to, ...(over?.group != null ? { group: over.group } : {}) });
 }
 
@@ -471,9 +500,15 @@ function showBlocked() {
 // Our own pages
 
 const page = (title, ...children) => {
-  const done = button(tr("Done"), () => send("close_view"));
-  return el("section", { className: "sheet" }, el("div", { className: "head" }, el("h1", { textContent: title }), done), ...children);
+  const badge = el("span", { className: "badge icon", ariaHidden: "true", textContent: ownIcons[state.view] ?? "" });
+  return el("section", { className: "sheet" }, el("div", { className: "head" }, badge, el("h1", { textContent: title })), ...children);
 };
+/** A page of Dust's own that fills the window: its parts at the side, a search above, and the rest in the middle. */
+const wholePage = (kind, title, nav, body, find) => {
+  for (const b of nav.querySelectorAll("button")) b.title = b.textContent.slice(1);
+  return el("section", { className: `settings ${kind}` }, el("div", { className: "shell" }, el("div", { className: "brand" }, logo(), el("span", { textContent: title })), ...(find ? [el("div", { className: "find" }, find)] : []), nav, el("div", { className: "middle" }, body)));
+};
+const toTop = () => { const middle = document.querySelector(".middle"); if (middle) middle.scrollTop = 0; document.querySelector(".settings nav [aria-current=page]")?.scrollIntoView({ block: "nearest", inline: "center" }); if (state) showAddress(); };
 const choice = (type, name, label, checked, onchange) =>
   el("label", { className: "choice" }, el("input", { type, name, checked, onchange }), label);
 
@@ -488,16 +523,17 @@ const views = {
     const { look } = state, scene = look.scene in SCENES && !state.private ? look.scene : "", pictured = !!scene || look.picture && !look.scene && !state.private;
     const home = el("section", { className: `home${pictured ? " pictured" : ""}` });
     if (look.clock) home.append(el("div", { className: "clock" }), el("div", { className: "date" }));
+    else if (!state.private) home.append(el("div", { className: "hello", textContent: hello() }));
     if (state.private) home.append(el("p", { className: "private-note", textContent: tr("This is a private window. It doesn't keep history or cookies once all private windows are closed. Websites, your network and your internet provider can still see your visits, and downloaded files stay on this computer.") }));
     home.append(form, el("div", { id: "sites" }));
     send("home");
-    const air = el("div", { className: "air", ariaHidden: "true" });
+    const moves = look.moving && !state.light, air = el("div", { className: `air${pictured ? "" : " plain"}${moves ? " moves" : ""}`, ariaHidden: "true" });
     if (pictured) {
       const shade = el("div", { className: "shade" });
       shade.style.opacity = look.dim / 100;
       air.append(el("img", { className: "backdrop", alt: "", src: scene ? sceneOf(scene) : ownPicture ?? "data:," }), shade);
       if (!scene && !ownPicture) send("background");
-    } else if (look.motes) air.append(el("canvas", { id: "motes" }));
+    } else if (look.motes && !state.bare) air.append(...[0, 1, 2].slice(0, moves ? 3 : 1).map(n => { const c = el("canvas", { className: "motes" }); c.dataset.depth = moves ? n : "all"; return c; }));
     const customize = button("", () => openPanel("customize"), "customize");
     customize.append(el("span", { className: "icon", ariaHidden: "true", textContent: "\uE70F" }), tr("Customize"));
     return [air, home, customize];
@@ -519,6 +555,8 @@ const views = {
 };
 
 // Homepage
+
+const hello = () => { const hour = new Date().getHours(); return hour >= 5 && hour < 12 ? tr("Good morning") : hour >= 12 && hour < 18 ? tr("Good afternoon") : tr("Good evening"); };
 
 function tile({ entry, icon }, removable) {
   const open = button("", () => send("open", { url: entry.url }), "open");
@@ -675,7 +713,7 @@ function showHome({ sites: own, room, favorites, frequent, ideas }) {
   const urls = new Set(own.map(s => s.entry.url));
   const mine = el("div", { className: "tiles", id: "own-sites" }, ...own.map(siteTile), ...(room ? [addTile()] : []));
   sites.replaceChildren(mine, ...(!state.look.home_bookmarks ? [] : [el("h2", { textContent: tr("Bookmarks") }),
-    favorites.length ? tiles(favorites, true) : el("p", { textContent: tr("Open a site you like and click the star in the address bar to keep it here.") })]),
+    favorites.length ? tiles(favorites, true) : el("div", { className: "bring-hint" }, el("p", { textContent: tr("Open a site you like and click the star in the address bar to keep it here.") }), ...(state.private || state.profile?.id === "guest" ? [] : [button(tr("Bring them from another browser"), openBringing)]))]),
     ...(frequent.length ? [el("h2", { textContent: tr("Frequently visited") }), tiles(frequent, false)] : []));
   // Only a site that has just been added comes in with a movement.
   if (shownSites) own.forEach((s, i) => { if (!shownSites.has(s.entry.url)) play(mine.children[i], [{ opacity: 0, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], 180); });
@@ -687,33 +725,42 @@ function showClock() {
   const clock = document.querySelector(".clock");
   if (!clock) return;
   const now = new Date();
-  clock.textContent = now.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" });
-  document.querySelector(".date").textContent = now.toLocaleDateString(LOCALE, { weekday: "long", month: "long", day: "numeric" });
+  // Writing the same again would still make the page draw it again.
+  const say = (node, text) => { if (node.textContent !== text) node.textContent = text; };
+  say(clock, now.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }));
+  say(document.querySelector(".date"), now.toLocaleDateString(LOCALE, { weekday: "long", month: "long", day: "numeric" }));
 }
 setInterval(showClock, 1000);
 /** Dust in the light: drawn once, then only moved, so it costs next to nothing. */
-function drawMotes() {
-  const canvas = $("motes");
-  if (!canvas) return;
+function drawMotes() { document.querySelectorAll(".motes").forEach(drawDepth); }
+function drawDepth(canvas) {
   const { clientWidth: w, clientHeight: h } = canvas;
   canvas.width = w * devicePixelRatio;
   canvas.height = h * devicePixelRatio;
   const pen = canvas.getContext("2d");
   pen.scale(devicePixelRatio, devicePixelRatio);
   pen.fillStyle = getComputedStyle(document.documentElement).getPropertyValue("--mote");
-  let seed = 7;
+  // While they move, the small ones are far away and slow, the large ones near.
+  const depth = canvas.dataset.depth, some = depth === "all";
+  let seed = 7 + 1000 * (Number(depth) || 0);
   const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
-  for (let i = 0; i < 220; i++) {
+  for (let i = 0; i < (some ? 220 : [110, 70, 36][depth]); i++) {
     // A beam from the top right: most motes are near it, and they thin out away from it.
     const along = random(), spread = (random() + random() + random() - 1.5) * 0.75;
     const x = w * (1.02 - along * 0.75 + spread * 0.45), y = h * (along * 1.05 + spread * 0.5 - 0.05);
     pen.globalAlpha = (0.12 + random() * 0.5) * (1 - along * 0.6);
     pen.beginPath();
-    pen.arc(x, y, 0.6 + random() ** 4 * 3.6, 0, 7);
+    pen.arc(x, y, some ? 0.6 + random() ** 4 * 3.6 : [0.6, 1.1, 1.9][depth] * (1 + random() * [0.6, 0.8, 1.2][depth]), 0, 7);
     pen.fill();
   }
 }
-new ResizeObserver(drawMotes).observe($("view"));
+// While the window is pulled larger the dust is only stretched. It is drawn anew once that ends.
+let motesTimer = 0;
+new ResizeObserver(() => { clearTimeout(motesTimer); motesTimer = setTimeout(drawMotes, 120); }).observe($("view"));
+// Nobody watches a background behind another window.
+const settleAir = () => document.documentElement.classList.toggle("behind", !document.hasFocus());
+addEventListener("focus", settleAir);
+addEventListener("blur", settleAir);
 
 function showArticle({ title, byline, rtl, blocks }) {
   const article = $("article");
@@ -733,7 +780,7 @@ function library(title, kind) {
   const search = el("input", { className: "box", placeholder: label, ariaLabel: label });
   search.oninput = () => send("library", { kind, query: search.value });
   const sheet = page(title, search, list);
-  if (kind === "history") sheet.querySelector(".head").insertBefore(button(tr("Clear history"), () => send("clear_history")), sheet.querySelector(".head").lastChild);
+  if (kind === "history") sheet.querySelector(".head").append(button(tr("Clear history"), () => send("clear_history")));
   send("library", { kind, query: "" });
   return sheet;
 }
@@ -741,20 +788,31 @@ function showList({ kind, query, items }) {
   showPanelList(kind, query, items);
   const list = $("list");
   if (!list || state.view !== kind) return;
-  list.replaceChildren(...items.map(item => {
-    const open = button("", () => send("open", { url: item.url }), "open");
-    const when = kind === "history" ? new Date(item.at * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) + " · " : "";
-    open.append(el("span", { dir: "auto", textContent: item.title || item.url }), el("small", { dir: RTL && when ? "rtl" : "auto", textContent: when + address(item.url) }));
-    return el("div", { className: "row" }, open, button(tr("Remove"), () => send("remove", { kind, entry: item })));
-  }));
-  if (!items.length) list.append(el("p", { textContent: tr("Nothing here.") }));
+  const row = item => {
+    const open = button("", () => send("open", { url: item.url }), "open"), where = address(item.url), site = where.replace(/^(\w+:\/\/)?(www\.)?/, "");
+    const sign = el("span", { className: "letter", ariaHidden: "true", textContent: [...site][0]?.toUpperCase() ?? "?" });
+    sign.dataset.color = COLORS[1 + [...site.split("/")[0]].reduce((n, c) => (n * 31 + c.codePointAt(0)) % 997, 7) % (COLORS.length - 1)];
+    open.append(sign, el("span", { className: "words" }, el("span", { dir: "auto", textContent: item.title || item.url }), el("small", { dir: "auto", textContent: where })));
+    if (kind === "history") open.append(el("time", { textContent: new Date(item.at * 1000).toLocaleTimeString(LOCALE, { timeStyle: "short" }) }));
+    const remove = icon("\uE711", tr("Remove"), () => send("remove", { kind, entry: item }));
+    return el("div", { className: "row" }, open, remove);
+  };
+  const card = rows => el("div", { className: "card lines" }, ...rows);
+  if (kind !== "history") list.replaceChildren(...(items.length ? inFolders(items, rows => card(rows.map(row)), !!query) : []));
+  else {
+    const days = [];
+    for (const item of items) { const day = dayOf(item.at); if (days.at(-1)?.[0] !== day) days.push([day, []]); days.at(-1)[1].push(row(item)); }
+    list.replaceChildren(...days.flatMap(([day, rows]) => [el("div", { className: "day", textContent: day }), card(rows)]));
+  }
+  if (!items.length) list.append(el("div", { className: "empty" }, el("span", { className: "icon", textContent: query ? "\uE721" : ownIcons[kind] }), el("b", { textContent: query ? tr("Nothing matches") : tr("Nothing here.") }),
+    el("p", { textContent: query ? tr("Try another word.") : kind === "history" ? tr("Pages you visit are listed here, day by day.") : tr("Open a site you like and click the star in the address bar to keep it here.") })));
 }
 
 function showView() {
   // Rebuild only when something this view shows has changed, so typing in it is not lost.
   const { look } = state;
   const key = JSON.stringify([state.active, state.view, state.private,
-    { start: [state.favorites, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes, look.home_bookmarks, look.picture, look.scene, look.dim],
+    { start: [state.favorites, state.favorites_mark, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes && !state.bare, look.moving && !state.light, look.home_bookmarks, look.picture, look.scene, look.dim],
       insecure: state.address, failed: [state.failed, state.address], enough: state.enough, extensions: [state.extensions, state.updating, look.buttons], profiles: [state.profiles, state.start] }[state.view]]);
   if (key === shownView) { if (state.view === "downloads") showFiles(); if (state.view === "settings") followSettings(); return; }
   shownView = key;
@@ -766,7 +824,6 @@ function showView() {
   if (state.view === "downloads") showFiles();
   if (state.view === "settings") drawSection();
   if (entering && byMouse() && $("view").lastElementChild) play($("view").lastElementChild, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 180);
-  if (entering && $("motes")) $("motes").className = "settling";
 }
 
 // Messages from the program
@@ -774,7 +831,7 @@ function showView() {
 chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "list") return showList(data);
   if (data.type === "home") return showHome(data);
-  if (data.type === "guest") return $("strip").classList.toggle("guest", data.near);
+  if (data.type === "guest") return showGuest(data);
   if (data.type === "site_edit") return editSite({ ...data.entry, picture: data.picture });
   if (data.type === "site_refused") { $("site-why").textContent = data.why; $("site-url").focus(); return; }
   if (data.type === "bookmarks") { bookmarks = data.items; return state && showBookmarks(); }
@@ -785,6 +842,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "press") return pressButton(data.name);
   if (data.type === "open_menu") return $("menu").click();
   if (data.type === "article") return showArticle(data.article);
+  if (data.type === "source") return showSource(data);
   if (data.type === "tab_icon") { tabIcons.set(data.id, data.icon); if (state) showTabs(); return; }
   if (data.type === "refused") return showRefused(data.kept ? tr("Saved for later") : data.kept === false ? tr("This link can't be saved") : tr("Nothing else opens in focus mode"));
   if (data.type === "rules") { showNotices(data); return showRules(data); }
@@ -792,16 +850,25 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "key_refused") return keyRefused(data);
   if (data.type === "filters") return showFilters(data);
   if (data.type === "time") return showTime(data);
+  if (data.type === "own_at") {
+    if (data.page === "settings" && sections[data.part]) openSection(data.part, true);
+    if (data.page === "passwords" && vaultParts[data.part]) openVault(data.part);
+    if (data.page === "time" && timeParts[data.part]) openTime(data.part);
+    return;
+  }
   if (data.type === "time_at") return openTime(data.part);
   if (data.type === "passwords") return showLogins(data);
   if (["made", "checkup", "leaks", "locked"].includes(data.type)) return heardVault(data);
   if (data.type === "secret") return showSecret(data);
+  if (data.type === "paint_shortcut") return profileShortcut(data.id);
+  if (data.type === "memory") return showMemory(data);
+  if (data.type === "bring") return showBringing(data);
   if (data.type === "settings_at") return openSection(data.section, true);
   if (data.type === "incoming") return showIncoming(data);
-  if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio);
+  if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio, data.y / devicePixelRatio);
   if (data.type === "focus") { if (data.id === "profile-name") newPerson(); const box = $(data.id); box.focus(); box.select(); return; }
   state = data;
-  paint({ ...state.look.style, ...state });
+  paint({ ...state.look.style, ...state, tabs: state.look.side_tabs ? "pill" : state.look.style.tabs });
   document.documentElement.dataset.density = state.look.density;
   document.documentElement.classList.toggle("address-left", state.look.address_left);
   document.documentElement.classList.toggle("full-address", state.look.full_address);
@@ -815,6 +882,8 @@ chrome.webview.addEventListener("message", ({ data }) => {
   $("star").ariaLabel = state.favorite ? tr("Remove bookmark") : tr("Add bookmark");
   $("star").title = keyed(`${$("star").ariaLabel} (Ctrl+D)`);
   $("private").hidden = !state.private;
+  $("tab-list").hidden = !!state.focus;
+  turnTabs();
   $("new-tab").hidden = !!state.focus;
   if (!state.focus) showRefused("");
   showFocus();
@@ -838,12 +907,43 @@ chrome.webview.addEventListener("message", ({ data }) => {
   showBars();
   showView();
 });
-const sendHeight = () => send("chrome_height", { height: Math.round($("chrome").getBoundingClientRect().height * devicePixelRatio), panel: Math.round($("panel").getBoundingClientRect().width * devicePixelRatio) });
+const sendHeight = () => send("chrome_height", { height: Math.round($("chrome").getBoundingClientRect().height * devicePixelRatio), panel: Math.round($("panel").getBoundingClientRect().width * devicePixelRatio), side: Math.round($("side").getBoundingClientRect().width * devicePixelRatio) });
 const sizes = new ResizeObserver(sendHeight);
 sizes.observe($("chrome"));
 sizes.observe($("panel"));
+sizes.observe($("side"));
 addEventListener("resize", () => fitButtons());
 addEventListener("resize", sendHeight); // also when moving to a screen with different scaling
-addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#strip") && !e.target.closest("button, .tab, #people")) return send("frame_menu", at(e)); if (e.target.closest("#toolbar") && !e.target.matches("input")) send("toolbar_menu", { name: e.target.closest("[data-button]")?.dataset.button ?? null, ...at(e) }); });
+addEventListener("contextmenu", e => { if (!e.target.matches("input")) e.preventDefault(); if (e.target.closest("#strip") && !e.target.closest("button, .tab, #people") || e.target.closest("#side") && !e.target.closest("button, .tab")) return send("frame_menu", at(e)); if (e.target.closest("#toolbar") && !e.target.matches("input")) send("toolbar_menu", { name: e.target.closest("[data-button]")?.dataset.button ?? null, ...at(e) }); });
 addEventListener("dragover", e => e.preventDefault());
 addEventListener("drop", e => { if (!e.target.matches("input")) e.preventDefault(); });
+// Which formats does the graphics card leave to the processor? Asked once, a little after the window is there.
+setTimeout(async () => {
+  const kinds = { vp9: 'video/webm; codecs="vp09.00.41.08"', av1: 'video/mp4; codecs="av01.0.09M.08"' }, hard = [];
+  try {
+    for (const [name, contentType] of Object.entries(kinds)) {
+      const can = await navigator.mediaCapabilities.decodingInfo({ type: "media-source", video: { contentType, width: 1920, height: 1080, bitrate: 5e6, framerate: 60 } });
+      if (!can.powerEfficient) hard.push(name);
+    }
+    send("hard_films", { hard });
+  } catch {}
+}, 300);
+
+// How smooth a short animation of the window came out, so that Dust moves only as much as this computer can.
+let pacing = 0;
+globalThis.watchPace = () => {
+  const now = performance.now();
+  // The first moments belong to the start, where everything is busy.
+  if (!state?.paced || state.bare || document.hidden || now < 15000 || now - pacing < 2000) return;
+  pacing = now;
+  let first = 0, frames = 0;
+  const step = at => {
+    if (document.hidden) return;
+    first ||= at;
+    if (at - first < 240) { frames++; requestAnimationFrame(step); return; }
+    const rate = frames / (at - first) * 1000;
+    if (rate < 30 || rate >= 45) send("pace", { smooth: rate >= 45 });
+  };
+  requestAnimationFrame(step);
+};
+document.addEventListener("transitionrun", e => { if (e.target instanceof HTMLDialogElement || e.target.id === "panel") watchPace(); });

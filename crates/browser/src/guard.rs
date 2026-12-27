@@ -1,10 +1,11 @@
 //! Stands between a page and what it loads, opens and leads to. Also hears what Dust's own small script inside pages has to say.
 
 use crate::{engine::text, events::*};
-use browser_core::{Url, film::Film, trick, shield::{self, Own, Press, Shield, Totals, Verdict, What, same_page}};
+use browser_core::{Url, film::Film, stores::Tracking, stand::{ACT, Instead, VEIL}, trick, shield::{self, Own, Press, Shield, Totals, Verdict, What, same_page}};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::json;
-use std::{cell::RefCell, collections::{HashMap, HashSet}, sync::Arc, time::{Duration, Instant}};
+use std::{cell::RefCell, collections::{BTreeMap, HashMap, HashSet}, sync::Arc, time::{Duration, Instant}};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::core::{HSTRING, Interface, Result, w};
 
@@ -29,6 +30,19 @@ struct Watched {
     trap: Option<String>,
     /// The number that the engine gave to the script for films, and how often it was changed.
     film: (Option<String>, u32),
+    /// The script for players, with the rules for the sites that are part of this page.
+    dress: Added,
+    /// The page that these are for, and the rules of each site in it.
+    dressed: Option<Url>,
+    sites: BTreeMap<String, String>,
+}
+
+/// A script that pages of a tab get from the start.
+#[derive(Default)]
+struct Added {
+    text: String,
+    number: Option<String>,
+    turn: u32,
 }
 
 pub struct Born {
@@ -45,8 +59,10 @@ struct Guard {
     shield: Option<Arc<Shield>>,
     own: Option<Own>,
     level: u32,
+    tracking: Tracking,
     skips: bool,
-    light: bool,
+    /// Formats that YouTube does not hear of.
+    unheard: Vec<String>,
     totals: Totals,
     tabs: HashMap<TabId, Watched>,
 }
@@ -67,17 +83,25 @@ impl Guard {
     }
 
     fn works_on(&self, page: &Url) -> bool {
-        self.on && name(page).is_some_and(|n| !self.free.contains(n))
+        self.on && self.keeps_from(page)
+    }
+
+    fn keeps_from(&self, page: &Url) -> bool {
+        name(page).is_some_and(|n| !self.free.contains(n))
+    }
+
+    fn holds_trackers(&self, page: &Url) -> bool {
+        self.tracking != Tracking::Off && self.keeps_from(page)
     }
 }
 
-pub fn set(on: bool, level: u32, skips: bool, free: impl IntoIterator<Item = String>) {
-    GUARD.with_borrow_mut(|g| (g.on, g.level, g.skips, g.free) = (on, level, skips, free.into_iter().collect()));
+pub fn set(on: bool, level: u32, tracking: Tracking, skips: bool, free: impl IntoIterator<Item = String>) {
+    GUARD.with_borrow_mut(|g| (g.on, g.level, g.tracking, g.skips, g.free) = (on, level, tracking, skips, free.into_iter().collect()));
 }
 
-/// Asks YouTube only for films that nearly every graphics card can decode by itself.
-pub fn set_light(light: bool) {
-    GUARD.with_borrow_mut(|g| g.light = light);
+/// Keeps formats from YouTube that the graphics card would leave to the processor.
+pub fn set_unheard(films: Vec<String>) {
+    GUARD.with_borrow_mut(|g| g.unheard = films);
 }
 
 /// Uses the person's own rules. Gives back how many there are, and the lines that say nothing Dust knows.
@@ -136,7 +160,7 @@ pub fn stopped(tab: TabId) -> usize {
 }
 
 pub fn works_on(page: &Url) -> bool {
-    GUARD.with_borrow(|g| g.works_on(page))
+    GUARD.with_borrow(|g| g.works_on(page) || g.holds_trackers(page))
 }
 
 pub fn arrived(tab: TabId, page: &str) {
@@ -242,13 +266,31 @@ fn frame_began(core: &ICoreWebView2, about: &serde_json::Value) -> Result<()> {
     call_on(core, line, w!("Runtime.runIfWaitingForDebugger"), json!({}))
 }
 
+pub fn origin(page: &str) -> Option<String> {
+    Url::parse(page).ok().map(|u| u.origin()).filter(|o| o.is_tuple()).map(|o| o.ascii_serialization())
+}
+
+/// What comes with something that stands in for what was stopped. Any page may read it, as there is nothing in it.
+pub fn answer_headers(instead: &Instead, origin: Option<&str>) -> Vec<(&'static str, String)> {
+    let mut all = vec![("Content-Type", instead.kind.clone()), ("Cache-Control", "no-store".into()), ("Cross-Origin-Resource-Policy", "cross-origin".into()), ("Access-Control-Allow-Origin", origin.unwrap_or("*").to_owned())];
+    if origin.is_some() {
+        all.push(("Access-Control-Allow-Credentials", "true".into()));
+    }
+    all
+}
+
 fn frame_asks(core: &ICoreWebView2, tab: TabId, line: &str, about: &serde_json::Value) -> Result<()> {
     let (Some(id), Some(url)) = (about["requestId"].as_str(), about["request"]["url"].as_str()) else { return Ok(()) };
     let word = FRAME_KINDS.iter().find(|(kind, _)| about["resourceType"] == *kind).map(|(_, word)| *word);
     let page = text(|v| unsafe { core.Source(v) });
     // Whose request it is decides whether something is foreign: a player may load its own parts.
     let from = about["request"]["headers"]["Referer"].as_str().unwrap_or(&page);
-    if word.is_some_and(|word| stops_part(tab, url, from, &page, word)) {
+    if let Some(instead) = word.and_then(|word| stops_part(tab, url, from, &page, word)) {
+        if let Some(instead) = instead {
+            let origin = about["request"]["headers"]["Origin"].as_str().map(str::to_owned).or_else(|| origin(from));
+            let headers: Vec<_> = answer_headers(&instead, origin.as_deref()).into_iter().map(|(name, value)| json!({ "name": name, "value": value })).collect();
+            return call_on(core, line, w!("Fetch.fulfillRequest"), json!({ "requestId": id, "responseCode": 200, "responseHeaders": headers, "body": STANDARD.encode(&instead.bytes) }));
+        }
         return call_on(core, line, w!("Fetch.failRequest"), json!({ "requestId": id, "errorReason": "BlockedByClient" }));
     }
     call_on(core, line, w!("Fetch.continueRequest"), json!({ "requestId": id }))
@@ -267,8 +309,8 @@ pub fn watch_films(core: &ICoreWebView2, tab: TabId) {
         }
         let rules = json!({ "hosts": hosts, "cut": film.cut, "own": film.own }).to_string();
         let mut script = String::new();
-        if g.light {
-            script += &include_str!("../ui/light.js").replace("/*HOSTS*/", &json!(hosts).to_string());
+        if !g.unheard.is_empty() {
+            script += &include_str!("../ui/light.js").replace("/*HOSTS*/", &json!(hosts).to_string()).replace("/*UNHEARD*/", &json!(g.unheard).to_string());
         }
         if on {
             script += &include_str!("../ui/film.js").replace("/*RULES*/", &rules);
@@ -285,6 +327,69 @@ pub fn watch_films(core: &ICoreWebView2, tab: TabId) {
             // Changed again before the engine answered.
             let late = GUARD.with_borrow_mut(|g| match g.tabs.get_mut(&tab) {
                 Some(w) if w.film.1 == turn => { w.film.0 = Some(number.clone()); false }
+                _ => true,
+            });
+            if late {
+                let _ = own.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(number));
+            }
+            Ok(())
+        })));
+    }
+}
+
+/// More sites than this in one page get no rules of their own.
+const MOST_SITES: usize = 60;
+
+/// A visit begins, in the tab itself or in a part of its page. The scripts for that site must be there before it is.
+pub fn dress(core: &ICoreWebView2, tab: TabId, url: &Url, part: bool) {
+    if !matches!(url.scheme(), "http" | "https") {
+        return;
+    }
+    let text = GUARD.with_borrow_mut(|g| {
+        let page = if part { g.tabs.get(&tab).and_then(|w| w.dressed.clone()) } else { Some(url.clone()) };
+        let on = page.as_ref().is_some_and(|p| g.works_on(p));
+        let follow = page.as_ref().is_some_and(|p| g.holds_trackers(p));
+        let own = g.shield.as_ref().map(|s| s.page_rules(url, on, follow)).unwrap_or_default();
+        let w = g.tabs.entry(tab).or_default();
+        if !part {
+            w.sites.clear();
+            w.dressed = page;
+        }
+        if let Some(host) = url.host_str().filter(|_| !own.is_empty() && w.sites.len() < MOST_SITES) {
+            w.sites.insert(host.to_owned(), own);
+        }
+        let each: String = w.sites.iter().map(|(host, own)| format!("{}: () => {{\n{own}}},\n", json!(host))).collect();
+        let veil = if on { VEIL } else { "" };
+        match (on, each.is_empty()) {
+            (false, true) => String::new(),
+            (true, true) => format!("(() => {{\n{veil}}})();"),
+            (_, false) => format!("(() => {{\n{veil}const go = {{\n{each}}}[location.hostname];\nif (!go) return;\n{ACT}\ngo();\n}})();"),
+        }
+    });
+    add(core, tab, text);
+}
+
+/// Gives a tab a script in place of the one that it had there.
+fn add(core: &ICoreWebView2, tab: TabId, text: String) {
+    let Some((old, turn)) = GUARD.with_borrow_mut(|g| {
+        let a = &mut g.tabs.entry(tab).or_default().dress;
+        (a.text != text).then(|| {
+            a.text.clone_from(&text);
+            a.turn += 1;
+            (a.number.take(), a.turn)
+        })
+    }) else { return };
+    unsafe {
+        if let Some(old) = old {
+            let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old));
+        }
+        if text.is_empty() {
+            return;
+        }
+        let own = core.clone();
+        let _ = core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(text), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, number| {
+            let late = GUARD.with_borrow_mut(|g| match g.tabs.get_mut(&tab).map(|w| &mut w.dress) {
+                Some(a) if a.turn == turn => { a.number = Some(number.clone()); false }
                 _ => true,
             });
             if late {
@@ -314,34 +419,36 @@ pub fn forget_trap(tab: TabId) {
     GUARD.with_borrow_mut(|g| if let Some(w) = g.tabs.get_mut(&tab) { w.trap = None });
 }
 
-pub fn stops(tab: TabId, core: &ICoreWebView2, url: &str, kind: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> bool {
-    let Some((_, word)) = KINDS.iter().find(|(k, _)| *k == kind) else { return false };
+pub fn stops(tab: TabId, core: &ICoreWebView2, url: &str, kind: COREWEBVIEW2_WEB_RESOURCE_CONTEXT) -> Option<Option<Instead>> {
+    let (_, word) = KINDS.iter().find(|(k, _)| *k == kind)?;
     // The page itself, not a part of it. Whether it may open was decided when the visit started.
     if kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && GUARD.with_borrow(|g| g.tabs.get(&tab).is_none_or(|w| w.moving)) {
-        return false;
+        return None;
     }
     let page = text(|v| unsafe { core.Source(v) });
     stops_part(tab, url, &page, &page, word)
 }
 
-/// Whether something that `from` wants to load is stopped on this page.
-fn stops_part(tab: TabId, url: &str, from: &str, page: &str, word: &str) -> bool {
+/// Whether something that `from` wants to load is stopped on this page, and what it gets then. Without anything it is refused.
+fn stops_part(tab: TabId, url: &str, from: &str, page: &str, word: &str) -> Option<Option<Instead>> {
     GUARD.with_borrow_mut(|g| {
-        if !g.on {
-            return false;
+        let page = Url::parse(page).ok()?;
+        let ads = g.works_on(&page);
+        if !ads && !g.holds_trackers(&page) {
+            return None;
         }
         let what = match g.own.as_ref().and_then(|own| own.says(url, from, word)) {
-            Some(true) => return false,
-            Some(false) => Some(What::Ad),
-            None => g.shield.as_ref().and_then(|s| s.stops(url, from, word, g.level > 0)),
+            Some(true) => return None,
+            Some(false) if ads => Some((What::Ad, Instead::usual(url, word))),
+            _ => g.shield.as_ref().and_then(|s| s.stops(url, from, word, ads, g.tracking)),
         };
-        let Some(what) = what.filter(|_| Url::parse(page).is_ok_and(|p| g.works_on(&p))) else { return false };
+        let (what, instead) = what?;
         match what {
             What::Ad => g.totals.ads += 1,
             What::Tracker => g.totals.trackers += 1,
         }
         g.tabs.entry(tab).or_default().stopped += 1;
-        true
+        Some(instead)
     })
 }
 
@@ -353,8 +460,11 @@ enum Heard {
     Names { page: String, classes: Vec<String>, ids: Vec<String> },
     Press { link: Option<String>, on: String, #[serde(default)] lures: bool },
     Login { site: String, user: String, secret: String },
+    LoginName { site: String, user: String },
     Calm,
-    Field { site: String, x: f64, y: f64, w: f64, h: f64, #[serde(default)] fresh: bool },
+    Field { site: String, x: f64, y: f64, w: f64, h: f64, #[serde(default)] fresh: bool, #[serde(default)] key: String, #[serde(default)] query: String },
+    FormField { site: String, key: String, query: String, x: f64, y: f64, w: f64, h: f64 },
+    FormValues { site: String, fields: Vec<browser_core::form_fill::Value> },
     Into,
     Left,
 }
@@ -454,8 +564,11 @@ fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<
             });
         }
         Heard::Login { site, user, secret } => post(Event::Login { tab, site, user, secret }),
+        Heard::LoginName {site,user} => post(Event::LoginName {tab,site,user}),
+        Heard::FormValues {site,fields} => post(Event::FormValues {tab,site,fields}),
+        Heard::FormField {site,key,query,x,y,w,h} => post(Event::FormField {tab,context,site,key,query,place:[x,y,w,h].map(|v| v.clamp(-1e5,1e5) as i32)}),
         Heard::Calm => post(Event::Calm(tab)),
-        Heard::Field { site, x, y, w, h, fresh } => post(Event::Field { tab, context, site, fresh, place: [x, y, w, h].map(|v| v.clamp(-1e5, 1e5) as i32) }),
+        Heard::Field { site, x, y, w, h, fresh, key, query } => post(Event::Field { tab, context, site, fresh, key, query, place: [x, y, w, h].map(|v| v.clamp(-1e5, 1e5) as i32) }),
         Heard::Into => post(Event::FieldKeys),
         Heard::Left => post(Event::FieldLeft),
     }

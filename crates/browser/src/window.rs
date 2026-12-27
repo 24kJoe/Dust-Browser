@@ -9,11 +9,11 @@ use windows::Win32::{
     Graphics::{
         Dwm::{DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_DEFAULT, DWMWA_COLOR_NONE, DWMWCP_DONOTROUND, DWMWA_TRANSITIONS_FORCEDISABLED, DWMWA_USE_IMMERSIVE_DARK_MODE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmGetWindowAttribute, DwmSetWindowAttribute},
         Gdi::{
-            ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, CreateSolidBrush, RGN_OR, SetWindowRgn, DeleteObject, FillRect, GetMonitorInfoW, HDC, HMONITOR, InvalidateRect,
+            ClientToScreen, CombineRgn, CreateRectRgn, CreateRoundRectRgn, CreateSolidBrush, AC_SRC_ALPHA, AC_SRC_OVER, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, SelectObject, RGN_OR, SetWindowRgn, DeleteObject, FillRect, GetMonitorInfoW, HDC, HMONITOR, InvalidateRect,
             MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromRect, MonitorFromWindow, ScreenToClient,
         },
     },
-    System::{DataExchange::{CloseClipboard, RegisterClipboardFormatW, EmptyClipboard, GetClipboardData, GetClipboardOwner, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, RegGetValueW}},
+    System::{DataExchange::{CloseClipboard, RegisterClipboardFormatW, EmptyClipboard, GetClipboardData, GetClipboardOwner, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW}},
     UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{AL_EFFECTIVE, AT_URLPROTOCOL, ApplicationAssociationRegistration, IApplicationAssociationRegistration, Common::COMDLG_FILTERSPEC, FOLDERID_Downloads, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
@@ -21,6 +21,7 @@ use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 pub fn register_classes() -> Result<HINSTANCE> {
     unsafe {
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
+        RegisterClassExW(&WNDCLASSEXW { cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(corner_proc), hInstance: instance, lpszClassName: w!("DustCorner"), ..Default::default() });
         let class = WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32,
             lpfnWndProc: Some(window_proc),
@@ -82,6 +83,7 @@ pub fn create(id: WindowId, dark: bool, bar: &str, before: Option<Placement>) ->
         let dpi = GetDpiForWindow(hwnd) as i32;
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, id as isize);
         let _ = SetPropW(hwnd, ROOT, Some(HANDLE(ROOT_NUMBER.get() as _)));
+        let _ = SetPropW(hwnd, w!("DustStarting"), Some(HANDLE(1 as _)));
         set_look(hwnd, dark, bar);
         let mut now = RECT::default();
         GetWindowRect(hwnd, &mut now)?;
@@ -100,6 +102,21 @@ pub fn create(id: WindowId, dark: bool, bar: &str, before: Option<Placement>) ->
     }
 }
 
+/// Turns the window of a Dust that waits into an ordinary one, still unseen. The screens may have changed since it was made.
+pub fn begin_use(hwnd: HWND, dark: bool, bar: &str) {
+    unsafe {
+        let _ = RemovePropW(hwnd, WAITING);
+        set_look(hwnd, dark, bar);
+        let mut now = RECT::default();
+        if GetWindowRect(hwnd, &mut now).is_ok() {
+            let r = fit(now, monitor(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)).rcWork);
+            if r != now {
+                let _ = SetWindowPos(hwnd, None, r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOZORDER | SWP_NOACTIVATE);
+            }
+        }
+    }
+}
+
 thread_local! {
     /// The colour behind each window's interface, seen for a moment while it opens or grows.
     static BARS: RefCell<HashMap<isize, COLORREF>> = RefCell::new(HashMap::new());
@@ -113,6 +130,18 @@ pub fn set_look(hwnd: HWND, dark: bool, bar: &str) {
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &raw const value as *const c_void, 4);
         let _ = InvalidateRect(Some(hwnd), None, true);
     }
+}
+
+pub fn started(hwnd: HWND) {
+    unsafe { let _ = RemovePropW(hwnd, w!("DustStarting")); let _ = InvalidateRect(Some(hwnd), None, true); }
+}
+
+pub fn paint_now(hwnd: HWND) {
+    unsafe { let _=windows::Win32::Graphics::Gdi::UpdateWindow(hwnd); }
+}
+
+pub fn adopt(hwnd: HWND, id: WindowId) {
+    unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, id as isize); }
 }
 
 pub fn is_maximized(hwnd: HWND) -> bool {
@@ -167,9 +196,48 @@ pub fn in_background() -> bool {
 /// A number that only automated tests of debug builds can set.
 /// Whether Windows itself says that little memory is left for all programs together.
 pub fn memory_is_short() -> bool {
+    memory_used().is_some_and(|used| used >= 85)
+}
+
+/// Whether so little is left that programs may soon fail: of the memory, or of what Windows can promise to programs.
+pub fn memory_is_critical() -> bool {
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut now = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
-    unsafe { GlobalMemoryStatusEx(&mut now).is_ok() && now.dwMemoryLoad >= 85 }
+    let known = unsafe { GlobalMemoryStatusEx(&mut now).is_ok() };
+    known && (now.dwMemoryLoad >= 93 || now.ullAvailPageFile < now.ullTotalPageFile / 20)
+}
+
+/// What a process has for itself, in bytes.
+pub fn memory_of(process: u32) -> u64 {
+    use windows::Win32::System::{ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX}, Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
+    unsafe {
+        let Ok(handle) = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process) else { return 0 };
+        let mut now = PROCESS_MEMORY_COUNTERS_EX::default();
+        let size = size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+        let known = GetProcessMemoryInfo(handle, (&raw mut now).cast::<PROCESS_MEMORY_COUNTERS>(), size).is_ok();
+        let _ = windows::Win32::Foundation::CloseHandle(handle);
+        if known { now.PrivateUsage as u64 } else { 0 }
+    }
+}
+
+/// Hears from Windows itself when memory gets short, instead of only looking once a minute.
+pub fn hear_of_low_memory() {
+    use windows::Win32::System::{Memory::{CreateMemoryResourceNotification, LowMemoryResourceNotification}, Threading::{INFINITE, WaitForSingleObject}};
+    let to = crate::events::dispatcher().0 as isize;
+    std::thread::spawn(move || {
+        let Ok(low) = (unsafe { CreateMemoryResourceNotification(LowMemoryResourceNotification) }) else { return };
+        while unsafe { WaitForSingleObject(low, INFINITE) }.0 == 0 {
+            crate::events::tell_from_afar(to, crate::events::Distant::MemoryLow);
+            std::thread::sleep(std::time::Duration::from_secs(20));
+        }
+    });
+}
+
+/// How much of the memory is in use, in percent.
+pub fn memory_used() -> Option<u32> {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut now = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    unsafe { GlobalMemoryStatusEx(&mut now).ok().map(|()| now.dwMemoryLoad) }
 }
 
 pub fn test_setting(name: &str) -> Option<u64> {
@@ -194,6 +262,7 @@ pub fn show(hwnd: HWND, maximized: bool) {
 /// Asks a yes/no question; "No" is the default.
 pub fn confirm(hwnd: HWND, question: &str) -> bool {
     unsafe {
+        crate::problems::asked();
         MessageBoxW(Some(hwnd), &HSTRING::from(question), w!("Dust"), MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
     }
 }
@@ -218,6 +287,7 @@ pub fn save_dialog(hwnd: HWND, suggested: &Path, html: bool) -> Option<(String, 
             dialog.SetDefaultExtension(w!("mhtml")).ok()?;
         }
         dialog.SetFileName(&HSTRING::from(name.unwrap_or_default())).ok()?;
+        crate::problems::asked();
         dialog.Show(Some(hwnd)).ok()?; // an error also means Cancel
         let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let answer = path.to_string().ok();
@@ -241,6 +311,7 @@ pub fn choose(hwnd: HWND, title: &str, kinds: Option<(&str, &str)>) -> Option<Pa
             }
             None => dialog.SetOptions(dialog.GetOptions().ok()? | FOS_PICKFOLDERS).ok()?,
         }
+        crate::problems::asked();
         dialog.Show(Some(hwnd)).ok()?; // an error also means Cancel
         let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let answer = path.to_string().ok();
@@ -261,6 +332,7 @@ pub fn choose_new(hwnd: HWND, title: &str, name: &str, (kind, ending): (&str, &s
         dialog.SetFileTypes(&[COMDLG_FILTERSPEC { pszName: PCWSTR(kind.as_ptr()), pszSpec: PCWSTR(pattern.as_ptr()) }]).ok()?;
         dialog.SetDefaultExtension(&HSTRING::from(ending)).ok()?;
         dialog.SetFileName(&HSTRING::from(name)).ok()?;
+        crate::problems::asked();
         dialog.Show(Some(hwnd)).ok()?;
         let path = dialog.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
         let answer = path.to_string().ok();
@@ -379,6 +451,54 @@ pub fn flash(hwnd: HWND) {
     }
 }
 
+/// Rounds the corners of the pages in a window. The engine only draws rectangles, so four small pieces of the frame lie on top of each page.
+/// `color` gives the frame's colour at a distance from the left.
+pub fn round_pages(hwnd: HWND, pages: &[(RECT, bool)], radius: i32, color: impl Fn(i32) -> [u8; 3]) {
+    thread_local! { static PIECES: RefCell<HashMap<isize, Vec<HWND>>> = RefCell::new(HashMap::new()); }
+    let wanted: Vec<_> = pages.iter().filter(|(p, _)| radius > 1 && p.right - p.left > 2 * radius && p.bottom - p.top > 2 * radius).flat_map(|&(p, above)| {
+        [(true, true), (false, true), (true, false), (false, false)].into_iter().filter(move |(_, top)| above || !top)
+            .map(move |(left, top)| (if left { p.left } else { p.right - radius }, if top { p.top } else { p.bottom - radius }, left, top))
+    }).collect();
+    PIECES.with_borrow_mut(|all| unsafe {
+        all.retain(|h, _| IsWindow(Some(HWND(*h as _))).as_bool());
+        let own = all.entry(hwnd.0 as isize).or_default();
+        while own.len() < wanted.len() {
+            let instance = GetModuleHandleW(None).map(HINSTANCE::from).ok();
+            let Ok(piece) = CreateWindowExW(WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE, w!("DustCorner"), None, WS_CHILD, 0, 0, 1, 1, Some(hwnd), None, instance, None) else { return };
+            own.push(piece);
+        }
+        for (i, piece) in own.iter().enumerate() {
+            let Some(&(x, y, left, top)) = wanted.get(i) else { let _ = ShowWindow(*piece, SW_HIDE); continue };
+            let screen = CreateCompatibleDC(None);
+            let mut bits = std::ptr::null_mut();
+            let about = BITMAPINFO { bmiHeader: BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: radius, biHeight: -radius, biPlanes: 1, biBitCount: 32, ..Default::default() }, ..Default::default() };
+            if let Ok(picture) = CreateDIBSection(Some(screen), &about, DIB_RGB_COLORS, &mut bits, None, 0) {
+                let dots = std::slice::from_raw_parts_mut(bits as *mut [u8; 4], (radius * radius) as usize);
+                for (n, dot) in dots.iter_mut().enumerate() {
+                    let (px, py, r) = (n as i32 % radius, n as i32 / radius, f64::from(radius));
+                    let (dx, dy) = (if left { r - f64::from(px) - 0.5 } else { f64::from(px) + 0.5 }, if top { r - f64::from(py) - 0.5 } else { f64::from(py) + 0.5 });
+                    // How much of this dot lies outside of the round corner.
+                    let share = (dx.hypot(dy) - r + 0.5).clamp(0.0, 1.0);
+                    let [red, green, blue] = color(x + px).map(|c| (f64::from(c) * share).round() as u8);
+                    *dot = [blue, green, red, (share * 255.0).round() as u8];
+                }
+                let before = SelectObject(screen, picture.into());
+                let blend = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
+                let _ = SetWindowPos(*piece, Some(HWND_TOP), x, y, radius, radius, SWP_NOACTIVATE | SWP_SHOWWINDOW);
+                let _ = UpdateLayeredWindow(*piece, None, None, Some(&windows::Win32::Foundation::SIZE { cx: radius, cy: radius }), Some(screen), Some(&POINT::default()), COLORREF(0), Some(&blend), ULW_ALPHA);
+                SelectObject(screen, before);
+                let _ = DeleteObject(picture.into());
+            }
+            let _ = DeleteDC(screen);
+        }
+    });
+}
+
+extern "system" fn corner_proc(hwnd: HWND, message: u32, w: WPARAM, l: LPARAM) -> LRESULT {
+    // The mouse goes on to the page below.
+    if message == WM_NCHITTEST { LRESULT(HTTRANSPARENT as isize) } else { unsafe { DefWindowProcW(hwnd, message, w, l) } }
+}
+
 /// Puts one view behind the others in the same window.
 pub fn send_behind(child: HWND) {
     unsafe {
@@ -388,6 +508,7 @@ pub fn send_behind(child: HWND) {
 
 pub fn tell(hwnd: Option<HWND>, message: &str) {
     unsafe {
+        crate::problems::asked();
         MessageBoxW(hwnd, &HSTRING::from(tr(message)), w!("Dust"), MB_OK | MB_ICONERROR);
     }
 }
@@ -503,18 +624,56 @@ pub fn popup_space(owner: HWND) -> (i32, i32) {
     (area.right - area.left - margin, area.bottom - area.top - margin)
 }
 
+/// Keeps a window from being seen while it stands in its place and its page goes on drawing.
+pub fn cloak(hwnd: HWND, on: bool) {
+    let on = BOOL::from(on);
+    let _ = unsafe { DwmSetWindowAttribute(hwnd, windows::Win32::Graphics::Dwm::DWMWA_CLOAK, (&raw const on).cast(), size_of::<BOOL>() as u32) };
+}
+
 /// Shows the popup at a point inside its owner, moved as far as needed to be completely on the screen.
-pub fn place_popup(popup: HWND, owner: HWND, (x, y): (i32, i32), (width, height): (i32, i32), take_keyboard: bool) {
+pub fn place_popup(popup: HWND, owner: HWND, (x, y): (i32, i32), (width, height): (i32, i32)) {
     unsafe {
         let mut at = POINT { x, y };
         let _ = ClientToScreen(owner, &mut at);
         let wanted = RECT { left: at.x, top: at.y, right: at.x + width, bottom: at.y + height };
         let r = if in_background() { wanted } else { fit(wanted, monitor(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)).rcWork) };
         let _ = SetWindowPos(popup, Some(HWND_TOP), r.left, r.top, r.right - r.left, r.bottom - r.top, SWP_NOACTIVATE | SWP_SHOWWINDOW);
-        if take_keyboard && !in_background() {
-            let _ = SetForegroundWindow(popup);
-        }
     }
+}
+
+/// Whether no dictionary of Windows for these letters knows the word. The word stays on this computer.
+pub fn looks_wrong(word: &str) -> bool {
+    use windows::Win32::{Globalization::{ISpellCheckerFactory, SpellCheckerFactory}, System::Com::*};
+    let arabic = word.chars().any(|c| ('\u{600}'..='\u{6ff}').contains(&c));
+    if !arabic && !word.chars().all(|c| c < '\u{250}' || c == '\u{2019}') {
+        return false;
+    }
+    const LATIN: [&str; 14] = ["en", "es", "fr", "de", "it", "pt", "nl", "pl", "tr", "sv", "da", "nb", "fi", "cs"];
+    let look = || -> Result<bool> {
+        unsafe {
+            let factory: ISpellCheckerFactory = CoCreateInstance(&SpellCheckerFactory, None, CLSCTX_INPROC_SERVER)?;
+            let (all, mut next, mut asked) = (factory.SupportedLanguages()?, [windows::core::PWSTR::null()], false);
+            let mut seen: Vec<String> = Vec::new();
+            while all.Next(&mut next, None).is_ok() && !next[0].is_null() {
+                let name = next[0].to_string().unwrap_or_default();
+                CoTaskMemFree(Some(next[0].0.cast()));
+                next[0] = windows::core::PWSTR::null();
+                let short = name.split('-').next().unwrap_or_default().to_owned();
+                // One for each language is enough.
+                if seen.contains(&short) || if arabic { short != "ar" } else { !LATIN.contains(&short.as_str()) } {
+                    continue;
+                }
+                seen.push(short);
+                let mut found = None;
+                if factory.CreateSpellChecker(&HSTRING::from(name))?.Check(&HSTRING::from(word))?.Next(&mut found).is_err() || found.is_none() {
+                    return Ok(false);
+                }
+                asked = true;
+            }
+            Ok(asked)
+        }
+    };
+    look().unwrap_or(false)
 }
 
 /// What Windows would write instead of this word. The engine only says that there is something, not what.
@@ -540,7 +699,7 @@ pub fn spelling(word: &str) -> Vec<String> {
 }
 
 /// Makes a file on the desktop that starts this program. Tests put it in a folder of their own.
-pub fn desktop_link(name: &str, with: &str, folder: Option<&std::path::Path>) -> bool {
+pub fn desktop_link(name: &str, with: &str, picture: Option<&std::path::Path>, folder: Option<&std::path::Path>) -> bool {
     use windows::{core::Interface, Win32::{System::Com::*, UI::Shell::{FOLDERID_Desktop, IShellLinkW, KF_FLAG_DEFAULT, SHGetKnownFolderPath, ShellLink}}};
     let name: String = name.chars().map(|c| if c.is_control() || r#"\/:*?"<>|"#.contains(c) { ' ' } else { c }).collect();
     let make = || -> Result<()> {
@@ -558,11 +717,41 @@ pub fn desktop_link(name: &str, with: &str, folder: Option<&std::path::Path>) ->
             let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
             link.SetPath(&program)?;
             link.SetArguments(&HSTRING::from(with))?;
-            link.SetIconLocation(&program, 0)?;
+            link.SetIconLocation(&picture.map_or(program, |p| HSTRING::from(p.as_os_str())), 0)?;
             link.cast::<IPersistFile>()?.Save(&HSTRING::from(folder.join(format!("{}.lnk", name.trim())).as_os_str()), true)
         }
     };
     make().is_ok()
+}
+
+/// Where Windows keeps what it starts when someone signs in. The tests have a place of their own.
+fn sign_in_key() -> Option<HSTRING> {
+    if in_background() {
+        return std::env::var("BROWSER_TEST_SIGN_IN").ok().filter(|k| k.starts_with(r"Software\DustTest")).map(HSTRING::from);
+    }
+    Some(HSTRING::from(r"Software\Microsoft\Windows\CurrentVersion\Run"))
+}
+
+/// What Windows starts Dust with when someone signs in, if it does.
+pub fn sign_in_command() -> Option<String> {
+    let (mut text, mut size) = ([0u16; 2048], 4096);
+    unsafe {
+        RegGetValueW(HKEY_CURRENT_USER, &sign_in_key()?, w!("Dust"), RRF_RT_REG_SZ, None, Some(text.as_mut_ptr().cast()), Some(&mut size)).ok().ok()?;
+    }
+    Some(String::from_utf16_lossy(&text[..(size as usize / 2).saturating_sub(1)]))
+}
+
+pub fn set_sign_in_command(command: Option<&str>) -> bool {
+    let Some(key) = sign_in_key() else { return false };
+    unsafe {
+        match command {
+            Some(command) => {
+                let text = HSTRING::from(command);
+                RegSetKeyValueW(HKEY_CURRENT_USER, &key, w!("Dust"), REG_SZ.0, Some(text.as_ptr().cast()), (text.len() as u32 + 1) * 2).is_ok()
+            }
+            None => RegDeleteKeyValueW(HKEY_CURRENT_USER, &key, w!("Dust")).is_ok(),
+        }
+    }
 }
 
 pub fn take_keyboard(hwnd: HWND) {
@@ -594,6 +783,31 @@ pub fn mouse_around(popup: HWND, shape: &[[i32; 4]]) -> Option<(i32, bool, bool)
         let from = |r: RECT| outside(at.x, r.left, r.right).max(outside(at.y, r.top, r.bottom));
         let parts = shape.iter().map(|[left, top, right, bottom]| from(RECT { left: r.left + left, top: r.top + top, right: r.left + right, bottom: r.top + bottom }));
         Some((parts.min().unwrap_or_else(|| from(r)), pressed, ours))
+    }
+}
+
+/// While a menu is open, Windows tells about every press of the mouse, wherever it is and however short.
+/// Looking at the buttons now and then misses a quick tap on a touchpad, and a press that takes the keyboard from nobody says nothing at all.
+pub fn hear_presses(listener: HWND, on: bool) {
+    use windows::Win32::UI::Input::{RAWINPUTDEVICE, RIDEV_INPUTSINK, RIDEV_REMOVE, RegisterRawInputDevices};
+    if in_background() {
+        return;
+    }
+    let mouse = RAWINPUTDEVICE { usUsagePage: 1, usUsage: 2, dwFlags: if on { RIDEV_INPUTSINK } else { RIDEV_REMOVE }, hwndTarget: if on { listener } else { HWND::default() } };
+    unsafe {
+        let _ = RegisterRawInputDevices(&[mouse], size_of::<RAWINPUTDEVICE>() as u32);
+    }
+}
+
+/// Whether this message of the mouse is a button going down.
+pub fn is_press(message: LPARAM) -> bool {
+    use windows::Win32::UI::Input::{GetRawInputData, HRAWINPUT, RAWINPUT, RAWINPUTHEADER, RID_INPUT, RIM_TYPEMOUSE};
+    const DOWN: u16 = 0x0001 | 0x0004 | 0x0010; // left, right and middle
+    let mut input = RAWINPUT::default();
+    let mut size = size_of::<RAWINPUT>() as u32;
+    unsafe {
+        let read = GetRawInputData(HRAWINPUT(message.0 as *mut c_void), RID_INPUT, Some((&raw mut input).cast()), &mut size, size_of::<RAWINPUTHEADER>() as u32);
+        read != u32::MAX && read > 0 && input.header.dwType == RIM_TYPEMOUSE.0 && input.data.mouse.Anonymous.Anonymous.usButtonFlags & DOWN != 0
     }
 }
 
@@ -661,6 +875,7 @@ pub fn in_front(hwnd: HWND) -> bool {
 /// Every window of Dust says with this which folder of profiles it belongs to, and whether it only waits.
 const ROOT: PCWSTR = w!("DustRoot");
 const ASIDE: PCWSTR = w!("DustAside");
+const WAITING: PCWSTR = w!("DustWaiting");
 thread_local! {
     static ROOT_NUMBER: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
@@ -683,6 +898,98 @@ fn family() -> Vec<HWND> {
         last = Some(next);
     }
     found
+}
+
+const APART: PCWSTR = w!("DustApart");
+
+/// A window that was pulled away from the others only stands for its own profile.
+pub fn set_apart(hwnd: HWND, on: bool) {
+    unsafe {
+        if on {
+            let _ = SetPropW(hwnd, APART, Some(HANDLE(1 as _)));
+        } else {
+            let _ = RemovePropW(hwnd, APART);
+        }
+    }
+    tell_family();
+}
+
+pub fn is_apart(hwnd: HWND) -> bool {
+    unsafe { !GetPropW(hwnd, APART).is_invalid() }
+}
+
+/// Whether another window can be seen that still has all profiles in its row.
+pub fn others_together(hwnd: HWND) -> bool {
+    family().into_iter().any(|w| w != hwnd && !waits(w) && !is_apart(w) && unsafe { IsWindowVisible(w).as_bool() })
+}
+
+/// Lets every window look again at which profiles have a window of their own.
+pub fn tell_family() {
+    for w in family() {
+        unsafe {
+            let _ = PostMessageW(Some(w), WM_FAMILY, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+pub fn same_process(one: HWND, other: HWND) -> bool {
+    process_of(one) == process_of(other)
+}
+
+/// Whether Windows saves the battery at the moment.
+pub fn saves_battery() -> bool {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut power = SYSTEM_POWER_STATUS::default();
+    let known = unsafe { GetSystemPowerStatus(&mut power).is_ok() };
+    known && power.SystemStatusFlag == 1
+}
+
+/// How much this computer can move, by its parts alone.
+pub fn motion_guess() -> browser_core::pace::Motion {
+    use browser_core::pace::Motion;
+    if in_background() { Motion::Full } else if built().1 { Motion::Bare } else if built().0 || draws_slowly() { Motion::Less } else { Motion::Full }
+}
+
+/// Whether Dust should ask little of this computer: it has little memory or few processors, or it saves its battery.
+pub fn is_weak() -> bool {
+    built().0 || saves_battery()
+}
+
+/// Whether this computer was built weak, and whether it is one of the weakest: two threads, as before 2009, or hardly the memory for Windows.
+fn built() -> (bool, bool) {
+    static BUILT: std::sync::OnceLock<(bool, bool)> = std::sync::OnceLock::new();
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    *BUILT.get_or_init(|| {
+        let mut memory = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+        let known = unsafe { GlobalMemoryStatusEx(&mut memory).is_ok() };
+        let threads = std::thread::available_parallelism().map_or(8, |n| n.get());
+        (known && memory.ullTotalPhys < 9 << 30 || threads <= 4, known && memory.ullTotalPhys < 3 << 30 || threads <= 2)
+    })
+}
+
+static SMALL_GRAPHICS: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+
+/// Looks once, beside everything else, whether this computer has a graphics card with memory of its own.
+pub fn look_at_graphics() {
+    use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, DXGI_ADAPTER_FLAG_SOFTWARE, IDXGIFactory1};
+    std::thread::spawn(|| {
+        let largest = unsafe {
+            let Ok(factory) = CreateDXGIFactory1::<IDXGIFactory1>() else { return };
+            (0..).map_while(|i| factory.EnumAdapters1(i).ok()).filter_map(|a| a.GetDesc1().ok()).filter(|d| d.Flags & DXGI_ADAPTER_FLAG_SOFTWARE.0 as u32 == 0).map(|d| d.DedicatedVideoMemory).max()
+        };
+        let _ = SMALL_GRAPHICS.set(largest.unwrap_or(0) < 1 << 30);
+    });
+}
+
+/// Whether movement costs this computer much: a laptop, where the engine draws with the small chip even beside a large one, or no card at all.
+pub fn draws_slowly() -> bool {
+    use windows::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+    let mut power = SYSTEM_POWER_STATUS::default();
+    // 128 says that there is no battery, and 255 that Windows doesn't know.
+    let laptop = unsafe { GetSystemPowerStatus(&mut power).is_ok() } && power.BatteryFlag & 128 == 0;
+    // Over the network every movement is sent as pictures.
+    let far = unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0;
+    laptop || far || SMALL_GRAPHICS.get().copied().unwrap_or(false)
 }
 
 fn waits(hwnd: HWND) -> bool {
@@ -735,6 +1042,8 @@ pub fn show_instead(hwnd: HWND, maximized: bool, from: isize) {
             let _ = SetForegroundWindow(hwnd);
         }
     });
+    let from = HWND(from as _);
+    set_apart(hwnd, is_of_dust(from) && is_apart(from));
 }
 
 /// Tells a window of another profile that what it wanted is showing.
@@ -763,16 +1072,59 @@ pub fn show_beside(hwnd: HWND, from: isize, (x, y): (i32, i32)) {
             let _ = SetForegroundWindow(hwnd);
         }
     }
+    set_apart(hwnd, true);
 }
 
 /// Moves a window to where it was let go.
 pub fn put_at(hwnd: HWND, at: (i32, i32)) {
+    let apart = is_apart(hwnd);
     show_beside(hwnd, hwnd.0 as isize, at);
+    set_apart(hwnd, apart);
 }
 
 /// The window of another profile whose row of tabs is right behind this one.
 pub fn relative_behind(hwnd: HWND, mouse: POINT) -> Option<HWND> {
     tabs_behind(hwnd, mouse).map(|(behind, _)| behind).filter(|w| is_of_dust(*w) && !is_ours(*w) && !waits(*w))
+}
+
+/// The window of another profile that shows at a point on the screen, anywhere in it.
+pub fn relative_at(hwnd: HWND, mouse: POINT) -> Option<HWND> {
+    let fits = |w: &HWND| is_of_dust(*w) && !is_ours(*w) && !waits(*w);
+    behind(hwnd, mouse).map(|(behind, _)| behind).filter(fits).or_else(|| {
+        // It may as well lie above this one.
+        let mut next = hwnd;
+        while let Ok(above) = unsafe { GetWindow(next, GW_HWNDPREV) } {
+            if fits(&above) && covers(above, mouse) && unsafe { IsWindowVisible(above).as_bool() && !IsIconic(above).as_bool() } {
+                return Some(above);
+            }
+            next = above;
+        }
+        None
+    })
+}
+
+pub fn covers(hwnd: HWND, mouse: POINT) -> bool {
+    let mut rect = RECT::default();
+    unsafe { GetWindowRect(hwnd, &mut rect).is_ok() && (rect.left..rect.right).contains(&mouse.x) && (rect.top..rect.bottom).contains(&mouse.y) }
+}
+
+fn process_of(hwnd: HWND) -> u32 {
+    let mut process = 0;
+    unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process)) };
+    process
+}
+
+/// The window that the Dust with this dispatcher shows, if there is one.
+pub fn seen_of(dispatcher: HWND) -> Option<HWND> {
+    let process = process_of(dispatcher);
+    family().into_iter().find(|w| process_of(*w) == process && !waits(*w) && unsafe { IsWindowVisible(*w).as_bool() })
+}
+
+/// Asks the window of another profile to go behind this one.
+pub fn call_behind(relative: HWND, hwnd: HWND) {
+    unsafe {
+        let _ = PostMessageW(Some(relative), WM_GO_BEHIND, WPARAM(0), LPARAM(hwnd.0 as isize));
+    }
 }
 
 /// A window of another profile that can be seen, the nearest to the front first.
@@ -784,9 +1136,9 @@ pub fn others_wait() -> bool {
     family().into_iter().any(|w| waits(w) && !is_ours(w))
 }
 
-pub fn say_near(relative: HWND, near: bool) {
+pub fn say_near(relative: HWND, hwnd: HWND, near: bool) {
     unsafe {
-        let _ = PostMessageW(Some(relative), WM_GUEST_NEAR, WPARAM(near.into()), LPARAM(0));
+        let _ = PostMessageW(Some(relative), WM_GUEST_NEAR, WPARAM(near.into()), LPARAM(hwnd.0 as isize));
     }
 }
 
@@ -795,6 +1147,7 @@ pub fn step_aside(hwnd: HWND) {
         let _ = SetPropW(hwnd, ASIDE, Some(HANDLE(1 as _)));
         let _ = ShowWindow(hwnd, SW_HIDE);
     });
+    set_apart(hwnd, false);
 }
 
 pub fn step_forward(hwnd: HWND) {
@@ -802,6 +1155,7 @@ pub fn step_forward(hwnd: HWND) {
         let _ = RemovePropW(hwnd, ASIDE);
         let _ = ShowWindow(hwnd, if in_background() { SW_SHOWNOACTIVATE } else { SW_SHOW });
     }
+    tell_family();
 }
 
 /// The next window that comes to the front may be another program's, as the person asked for it here.
@@ -822,15 +1176,21 @@ pub fn call_back() {
 }
 
 /// Closes the Dust that this dispatcher belongs to, if nobody sees it.
+/// Marks a window that only stands for a Dust without windows.
+pub fn mark_waiting(hwnd: HWND) {
+    unsafe {
+        let _ = SetPropW(hwnd, WAITING, Some(HANDLE(1 as _)));
+    }
+}
+
+pub fn quit() {
+    unsafe { PostQuitMessage(0) };
+}
+
 pub fn close_unseen(dispatcher: HWND) -> bool {
-    let process_of = |hwnd| {
-        let mut process = 0;
-        unsafe { GetWindowThreadProcessId(hwnd, Some(&mut process)) };
-        process
-    };
     let process = process_of(dispatcher);
     let windows: Vec<HWND> = family().into_iter().filter(|w| process_of(*w) == process).collect();
-    if windows.is_empty() || !windows.iter().all(|w| waits(*w)) {
+    if windows.is_empty() || !windows.iter().all(|w| waits(*w) || unsafe { !GetPropW(*w, WAITING).is_invalid() }) {
         return false;
     }
     windows.into_iter().all(|w| unsafe { PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() })
@@ -861,6 +1221,15 @@ unsafe extern "system" fn notices_proc(hwnd: HWND, message: u32, wparam: WPARAM,
 
 unsafe extern "system" fn popup_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match message {
+        // Whatever Windows shows of it before its page does has the colour of the menu.
+        WM_ERASEBKGND if BARS.with_borrow(|b| b.contains_key(&(hwnd.0 as isize))) => unsafe {
+            let mut rect = RECT::default();
+            let _ = GetClientRect(hwnd, &mut rect);
+            let brush = CreateSolidBrush(BARS.with_borrow(|b| b[&(hwnd.0 as isize)]));
+            FillRect(HDC(wparam.0 as _), &rect, brush);
+            let _ = DeleteObject(brush.into());
+            return LRESULT(1);
+        },
         WM_ACTIVATE if wparam.0 & 0xffff == WA_INACTIVE as usize => crate::popup::deliver(PopupCommand::Left),
         WM_CLOSE => {
             crate::popup::deliver(PopupCommand::Close);
@@ -959,6 +1328,10 @@ pub fn behind(hwnd: HWND, mouse: POINT) -> Option<(HWND, POINT)> {
             let above = if is_ours(next) { scaled(next, 20) } else { 0 };
             let covers = (rect.left..rect.right).contains(&mouse.x) && (rect.top - above..rect.bottom).contains(&mouse.y);
             let see_through = GetWindowLongPtrW(next, GWL_EXSTYLE) as u32 & WS_EX_TRANSPARENT.0 != 0;
+            // Tests run below everything else on the screen, and must not find the windows that the person has open.
+            if in_background() && !is_of_dust(next) {
+                continue;
+            }
             if covers && !see_through && IsWindowVisible(next).as_bool() && !IsIconic(next).as_bool() && !is_cloaked(next) {
                 break;
             }
@@ -1111,6 +1484,18 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 let brush = CreateSolidBrush(BARS.with_borrow(|b| b.get(&(hwnd.0 as isize)).copied().unwrap_or(COLORREF(0xe0e4e7))));
                 FillRect(HDC(wparam.0 as _), &rect, brush);
                 let _ = DeleteObject(brush.into());
+                if !GetPropW(hwnd, w!("DustStarting")).is_invalid() {
+                    let base = BARS.with_borrow(|b| b.get(&(hwnd.0 as isize)).copied().unwrap_or(COLORREF(0xe0e4e7))).0;
+                    let channels = base.to_le_bytes();
+                    let light = u16::from(channels[0]) + u16::from(channels[1]) + u16::from(channels[2]) > 384;
+                    let tint = |c: u8| if light { c.saturating_sub(18) } else { c.saturating_add(22) };
+                    let brush = CreateSolidBrush(COLORREF(u32::from_le_bytes([tint(channels[0]),tint(channels[1]),tint(channels[2]),0])));
+                    let (w,h) = (rect.right,rect.bottom);
+                    for r in [RECT{left:scaled(hwnd,18),top:scaled(hwnd,12),right:w/3,bottom:scaled(hwnd,38)},RECT{left:w/5,top:scaled(hwnd,53),right:w*4/5,bottom:scaled(hwnd,85)},RECT{left:w/3,top:h/3,right:w*2/3,bottom:h/3+scaled(hwnd,36)},RECT{left:w/4,top:h/3+scaled(hwnd,64),right:w*3/4,bottom:h/3+scaled(hwnd,124)}] {
+                        FillRect(HDC(wparam.0 as _), &r, brush);
+                    }
+                    let _ = DeleteObject(brush.into());
+                }
                 return LRESULT(1);
             }
             WM_GETMINMAXINFO => {
@@ -1140,11 +1525,24 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
                 return LRESULT(0);
             }
             WM_GUEST_NEAR if id != 0 => {
-                post(Event::GuestNear(id, wparam.0 == 1));
+                post(Event::GuestNear(id, wparam.0 == 1, lparam.0));
                 return LRESULT(0);
             }
+            WM_FAMILY => {
+                post(Event::Family);
+                return LRESULT(0);
+            }
+            WM_DESTROY => tell_family(),
             WM_MOVING if id != 0 => CARRIED.set(true),
             WM_ENTERSIZEMOVE if id != 0 => CARRIED.set(false),
+            WM_GO_BEHIND if id != 0 => {
+                let front = HWND(lparam.0 as *mut _);
+                // Other programs can send this too, and nothing may hide for them.
+                if is_of_dust(front) && !is_ours(front) && !waits(front) {
+                    post(Event::GoBehind(id, front));
+                }
+                return LRESULT(0);
+            }
             WM_COME_BACK if id != 0 => {
                 post(Event::ComeBack(id));
                 return LRESULT(0);
@@ -1170,6 +1568,8 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
             // Alt alone would open an invisible menu here, and every page would wait for it. Alt+Space still works.
             WM_SYSCOMMAND if is_bare_alt(wparam, lparam) => return LRESULT(0),
             WM_SETTINGCHANGE if id != 0 => post(Event::ThemeChanged),
+            // The battery is being saved now, or no longer.
+            WM_POWERBROADCAST if id != 0 && wparam.0 == PBT_APMPOWERSTATUSCHANGE as usize => post(Event::ThemeChanged),
             WM_CLOSE => {
                 post(Event::CloseWindow(id));
                 return LRESULT(0);

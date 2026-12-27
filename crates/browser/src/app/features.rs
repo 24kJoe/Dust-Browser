@@ -86,7 +86,8 @@ impl App {
 
     /// The bar and the panel show pictures, which are too large to send with every change of state.
     pub(super) fn send_bookmarks(&self) {
-        let items: Vec<_> = self.favorites.search("").into_iter().map(|p| json!({ "entry": p, "icon": self.icon_for(&p.url) })).collect();
+        let items: Vec<_> = self.favorites.search("").into_iter().enumerate()
+            .map(|(i, p)| json!({ "entry": p, "icon": if i < 300 { self.icon_for(&p.url) } else { None } })).collect();
         let message = json!({ "type": "bookmarks", "items": items });
         self.windows.iter().for_each(|w| w.send(&message));
     }
@@ -379,8 +380,8 @@ impl App {
 
     // The whole profile
 
-    pub(super) fn keeps(&self, private: bool) -> engine::Keeps {
-        engine::Keeps { autofill: !private && self.settings.autofill() }
+    pub(super) fn keeps(&self, _private: bool) -> engine::Keeps {
+        engine::Keeps
     }
 
     pub(super) fn apply_keeps(&mut self) {
@@ -901,11 +902,27 @@ impl App {
         }
     }
 
+    /// The interface paints the profile's sign, and then asks for the shortcut.
+    pub(super) fn paint_shortcut(&mut self, window: WindowId, id: &str) {
+        if let Some(w) = self.window(window) {
+            w.send(&json!({ "type": "paint_shortcut", "id": id }));
+        }
+    }
+
     /// Puts an icon on the desktop that opens Dust with this profile.
-    pub(super) fn profile_shortcut(&mut self, window: WindowId, id: &str) {
+    pub(super) fn profile_shortcut(&mut self, window: WindowId, id: &str, pictures: &[String]) {
         self.reload_profiles();
         let Some(name) = self.profiles.get(id).map(|p| p.name.clone()) else { return };
-        let made = window::desktop_link(&format!("Dust - {name}"), &format!("--data-dir \"{}\" --profile {id}", self.root.display()), window::in_background().then_some(&self.root));
+        let sizes: Vec<Vec<u8>> = pictures.iter().take(8).filter_map(|p| STANDARD.decode(p.strip_prefix("data:image/png;base64,")?).ok()).collect();
+        // Windows remembers a picture by the name of its file, so another look needs another name.
+        let picture = icon_file(&sizes).and_then(|file| {
+            let folder = self.root.join("Shortcuts");
+            let mut look = std::hash::DefaultHasher::new();
+            std::hash::Hash::hash(&file, &mut look);
+            let path = folder.join(format!("{id}-{:08x}.ico", std::hash::Hasher::finish(&look) as u32));
+            std::fs::create_dir_all(&folder).and_then(|()| std::fs::write(&path, file)).ok().map(|()| path)
+        });
+        let made = window::desktop_link(&format!("Dust - {name}"), &format!("--data-dir \"{}\" --profile {id}", self.root.display()), picture.as_deref(), window::in_background().then_some(&self.root));
         self.notice(window, &if made { say!("\"{0}\" is on your desktop now.", format!("Dust - {name}")) } else { tr("The shortcut couldn't be made.") });
     }
 
@@ -935,4 +952,25 @@ impl App {
             w.focus_page();
         }
     }
+}
+
+/// A file for Windows with the same picture in several sizes, each a PNG.
+fn icon_file(pictures: &[Vec<u8>]) -> Option<Vec<u8>> {
+    // The size is written in the first part of every PNG.
+    let size = |p: &[u8]| p.starts_with(b"\x89PNG\r\n\x1a\n").then(|| p.get(16..24)).flatten().map(|s| u32::from_be_bytes([s[0], s[1], s[2], s[3]])).filter(|s| (1..=256).contains(s));
+    if pictures.is_empty() {
+        return None;
+    }
+    let mut file = [0u16, 1, pictures.len() as u16].iter().flat_map(|n| n.to_le_bytes()).collect::<Vec<u8>>();
+    let mut at = 6 + 16 * pictures.len() as u32;
+    for picture in pictures {
+        // 256 is written as 0.
+        let side = size(picture)? as u8;
+        file.extend([side, side, 0, 0, 1, 0, 32, 0]);
+        file.extend((picture.len() as u32).to_le_bytes());
+        file.extend(at.to_le_bytes());
+        at += picture.len() as u32;
+    }
+    pictures.iter().for_each(|p| file.extend(p));
+    Some(file)
 }

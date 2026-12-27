@@ -1,10 +1,12 @@
 //! All browser state, and what happens for each event.
 
+mod brought;
 mod features;
 mod frame;
 mod home;
 mod gate;
 mod keeper;
+mod forms;
 mod kept;
 mod others;
 mod page_menu;
@@ -18,8 +20,10 @@ mod site;
 mod time;
 mod work;
 
+pub use brought::Wanted;
 pub use keeper::Typed;
 pub use page_menu::PageMenu;
+use crate::problems::{self, What};
 use crate::{downloads::{Download, describe_logged}, engine::{self, OwnPage, Profile}, events::*, popup::{Anchor, Kind, Popup, Side, from_right}, shortcuts::{Given, Shortcut}, tab::*, tools::{EDGE, HEAD, Place, Tools, ToolsSide}, window};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use browser_core::connection::Connection;
@@ -29,7 +33,7 @@ use browser_core::{
     closed_tabs::ClosedTabs,
     download_log::DownloadLog,
     download_risk::is_risky,
-    groups::{Group, after_move},
+    groups::{GROUP_COLORS, Group, after_move},
     https_policy::HttpsPolicy,
     passwords::Passwords,
     json_file,
@@ -40,6 +44,7 @@ use browser_core::{
     site_rules::SiteRules,
     stores::*,
     extension::power,
+    pace::Motion,
     say,
     suggest::{self, Found, Source},
     words::{self, Language, tr},
@@ -57,6 +62,7 @@ const ENGINES: [(&str, &str); 4] = [
     ("DuckDuckGo", "https://duckduckgo.com/?q="),
 ];
 const LIST_LIMIT: usize = 300;
+const HOME_BOOKMARKS: usize = 40;
 const SUGGESTIONS: usize = 7;
 /// How long a page must have been out of sight before it is closed when memory is short.
 const HURRIED: Duration = Duration::from_secs(5 * 60);
@@ -77,6 +83,7 @@ pub struct Data {
     settings: SettingsStore,
     rules: SiteRules,
     passwords: Passwords,
+    forms: browser_core::form_fill::Forms,
     screen: browser_core::screen::ScreenTime,
     icons: IconStore,
     sites: SitesStore,
@@ -87,6 +94,17 @@ pub struct Data {
 }
 
 impl Data {
+    pub fn opening(&self, private: bool) -> Result<HWND> {
+        window::set_root(crate::number_of(&self.root));
+        let dark = private || match self.settings.theme() {
+            Theme::Dark => true, Theme::Light => false, Theme::System => window::windows_is_dark(),
+        };
+        let colors = if private { browser_core::look::private_palette() } else { browser_core::look::palette(&self.look.style,dark) };
+        let hwnd=window::create(0,dark,&colors["strip"],self.placement)?;
+        window::show(hwnd,self.placement.is_some_and(|p| p.maximized));
+        window::paint_now(hwnd);
+        Ok(hwnd)
+    }
     pub fn open(dir: &std::path::Path, root: PathBuf, person: String) -> std::io::Result<Self> {
         let sessions = SessionStore::open(dir);
         Ok(Self {
@@ -101,6 +119,7 @@ impl Data {
             settings: SettingsStore::open(dir)?,
             rules: SiteRules::open(dir)?,
             passwords: { crate::shortcuts::load(dir)?; Passwords::open(dir)? },
+            forms: browser_core::form_fill::Forms::open(dir)?,
             screen: browser_core::screen::ScreenTime::open(dir)?,
             icons: IconStore::open(dir)?,
             sites: SitesStore::open(dir)?,
@@ -130,6 +149,9 @@ struct Window {
     panel: Option<Panel>,
     /// As wide as the interface says it is, in screen pixels.
     panel_width: i32,
+    side_width: i32,
+    /// It was pulled away from the others, and only stands for its own profile.
+    alone: bool,
     tabs: Vec<Tab>,
     groups: Vec<(usize, Group)>,
     active: TabId,
@@ -164,7 +186,34 @@ struct Window {
     parts: Vec<parts::Part>,
 }
 
+/// Choices in the list of tabs that are not a tab. No tab gets a number this high.
+const TURN_TABS: usize = 1 << 40;
+const GROUP_TABS: usize = TURN_TABS + 1;
+const CLOSE_TWICE: usize = TURN_TABS + 2;
+const CLOSED_TABS: usize = TURN_TABS + 100;
+
 impl Window {
+    /// Tabs whose page another tab has as well. The one in front, pinned ones and those with sound are not among them.
+    fn twice(&self) -> Vec<TabId> {
+        let page = |t: &Tab| t.page().map(|u| u.to_string());
+        let mut seen: HashSet<String> = self.tabs.iter().filter(|t| t.id == self.active || t.pinned || t.playing).filter_map(page).collect();
+        self.tabs.iter().filter(|t| t.id != self.active && !t.pinned && !t.playing && !self.is_away(t)).filter(|t| page(t).is_some_and(|p| !seen.insert(p))).map(|t| t.id).collect()
+    }
+
+    /// Sites with at least two tabs that are in no group yet, with those tabs.
+    fn of_one_site(&self) -> Vec<(String, Vec<TabId>)> {
+        let mut sites: Vec<(String, Vec<TabId>)> = Vec::new();
+        for t in self.tabs.iter().filter(|t| !t.pinned && t.group.is_none()) {
+            let Some(site) = t.page().map(|u| display_host(&u)).filter(|h| !h.is_empty()) else { continue };
+            match sites.iter_mut().find(|(s, _)| *s == site) {
+                Some((_, tabs)) => tabs.push(t.id),
+                None => sites.push((site, vec![t.id])),
+            }
+        }
+        sites.retain(|(_, tabs)| tabs.len() > 1);
+        sites
+    }
+
     fn tab(&mut self) -> Option<&mut Tab> {
         let active = self.active;
         self.tabs.iter_mut().find(|t| t.id == active)
@@ -221,23 +270,42 @@ impl Window {
 }
 
 pub struct App {
+    opening: Option<HWND>,
     /// The window that waits for another profile to take its place.
     leaving: Option<others::Leaving>,
     /// What this Dust was started with: the window whose place it takes, and a page to open.
     arriving: Option<Arrival>,
+    /// Since when every window of this profile waits behind another profile's.
+    unused: Option<Instant>,
+    /// Without a window, but ready to open one at once.
+    waiting: Option<others::Waiting>,
+    /// A window that was made for later and was never seen.
+    unshown: Option<WindowId>,
+    /// Profiles that were asked to get ready, and when.
+    warmed: Vec<(String, Instant)>,
+    /// Whether the profile used last was got ready already.
+    warmed_usual: bool,
+    /// Windows starts Dust when someone signs in, to wait without a window.
+    with_windows: bool,
+    /// The next time no window is left, Dust ends at once.
+    leaves: bool,
     /// How often in a row nothing of any profile was to be seen.
     unseen: u32,
     /// The window being moved by its only tab.
     carried: Option<WindowId>,
     /// The window that shows where the carried tab would go.
-    offering: Option<(WindowId, i32)>,
+    offering: Option<(WindowId, (i32, i32))>,
     /// The window at whose edge the carried tab is held.
     edging: Option<(WindowId, parts::Edge)>,
+    /// The other profiles that have a window of their own.
+    elsewhere: Vec<String>,
     /// The window of another profile that a window is carried over, to go back behind it.
     relative: Option<(WindowId, HWND)>,
     popup: Popup,
     environment: ICoreWebView2Environment,
     engine_version: String,
+    /// When Dust started, until its first window was ready.
+    pub began: Option<u64>,
     history: HistoryStore,
     favorites: FavoritesStore,
     settings: SettingsStore,
@@ -245,6 +313,7 @@ pub struct App {
     screen: browser_core::screen::ScreenTime,
     watch: time::Watch,
     passwords: Passwords,
+    forms: browser_core::form_fill::Forms,
     /// When Windows last made sure who is there, and what was wanted then.
     sure: Option<Instant>,
     wished: Option<(WindowId, keeper::Wish)>,
@@ -271,6 +340,7 @@ pub struct App {
     sessions: SessionStore,
     saved_session: Session,
     saved_groups: SavedGroups,
+    bringing: brought::Bringing,
     closed: ClosedTabs,
     windows: Vec<Window>,
     next_id: usize,
@@ -300,30 +370,45 @@ pub struct App {
     placement: Option<window::Placement>,
     windows_dark: bool,
     started: Instant,
+    /// Until when sleeping pages are closed at once, because somebody asked for it.
+    freeing: Option<Instant>,
+    /// A question to the engine about the memory is on its way.
+    weighing: Option<Instant>,
 }
 
 impl App {
-    pub fn new(data: Data, arriving: Option<Arrival>) -> webview2_com::Result<Self> {
-        let environment = engine::create_environment(&data.dir)?;
+    pub fn new(data: Data, arriving: Option<Arrival>, opening: Option<HWND>) -> webview2_com::Result<Self> {
+        let environment = engine::create_environment(&data.dir, data.settings.motion(window::motion_guess(), site::now()) == Motion::Bare)?;
         engine::ask_where(data.settings.ask_download());
         words::set(data.settings.language().unwrap_or_else(window::ui_language));
         window::set_root(crate::number_of(&data.root));
         let mut app = Self {
+            opening,
             leaving: None,
             arriving,
+            unused: None,
+            waiting: None,
+            unshown: None,
+            warmed: Vec::new(),
+            warmed_usual: false,
+            with_windows: false,
+            leaves: false,
             unseen: 0,
             carried: None,
             offering: None,
             edging: None,
             relative: None,
-            popup: Popup::new(&environment)?,
-            engine_version: engine::text(|v| unsafe { environment.BrowserVersionString(v) }),
+            elsewhere: Vec::new(),
+            popup: Popup::new()?,
+            engine_version: { let version = engine::text(|v| unsafe { environment.BrowserVersionString(v) }); problems::engine_is(&version); version },
+            began: None,
             environment,
             history: data.history,
             favorites: data.favorites,
             settings: data.settings,
             rules: data.rules,
             passwords: data.passwords,
+            forms: data.forms,
             sure: None,
             wished: None,
             locked: None,
@@ -341,6 +426,7 @@ impl App {
             typing: search::Typing::default(),
             saved_session: data.session,
             saved_groups: data.groups,
+            bringing: Default::default(),
             sessions: data.sessions,
             tools: Place::load(&data.dir),
             tools_for: None,
@@ -365,9 +451,12 @@ impl App {
             finishing: Vec::new(),
             windows_dark: window::windows_is_dark(),
             started: Instant::now(),
+            freeing: None,
+            weighing: None,
             renewal: Default::default(),
             keeps_tabs: crate::update::brings_tabs_back(),
         };
+        app.look_at_sign_in();
         app.start_renewal();
         app.start_guard();
         app.prepare_shield(false);
@@ -389,10 +478,30 @@ impl App {
     }
 
     pub fn open_window(&mut self, private: bool) -> Result<()> {
+        self.make_window(private, false)
+    }
+
+    /// Makes the window with everything in it but the pages, and shows it only when this profile is wanted.
+    pub fn open_behind(&mut self) -> Result<()> {
+        self.make_window(false, true)
+    }
+
+    fn make_window(&mut self, private: bool, behind: bool) -> Result<()> {
         let id = self.id();
         // A second window starts empty and takes its own place.
         let first = !private && !self.windows.iter().any(|w| !w.private);
-        let hwnd = window::create(id, self.dark(private), &self.colors(private)["strip"], self.placement.filter(|_| first))?;
+        // What waited for this moment has its interface already.
+        let next = if private || behind { None } else { self.waiting.take() };
+        let id = next.as_ref().map_or(id, |n| n.id);
+        let hwnd = match (self.opening.take(), &next) {
+            (Some(hwnd), _) => { window::adopt(hwnd,id); hwnd },
+            (None, Some(next)) => {
+                self.popup.rest(false);
+                window::begin_use(next.hwnd, self.dark(private), &self.colors(private)["strip"]);
+                next.hwnd
+            }
+            (None, None) => window::create(id, self.dark(private), &self.colors(private)["strip"], self.placement.filter(|_| first))?,
+        };
         let taken = self.arriving.as_ref().filter(|_| first).and_then(|a| window::copy_place(hwnd, a.from));
         let policy = HttpsPolicy::default();
         let mut urls: Vec<(Url, Option<usize>)> = Vec::new();
@@ -402,10 +511,10 @@ impl App {
             selected = self.saved_session.active;
             groups = self.saved_session.groups.clone().into_iter().map(|g| (self.id(), g)).collect();
             urls = self.saved_session.urls.iter().zip(&self.saved_session.grouped).filter_map(|(u, g)| Some((Url::parse(u).ok()?, *g)))
-                .filter(|(u, _)| matches!(u.scheme(), "http" | "https") || u.as_str() == HOME).collect();
+                .filter(|(u, _)| matches!(u.scheme(), "http" | "https") || u.as_str() == HOME || u.scheme() == "dust" && address::own_page(u.as_str()).is_some()).collect();
         }
         let mut tabs: Vec<Tab> = urls.into_iter().map(|(u, group)| {
-            let mut tab = Tab::new(self.id(), Some(u).filter(|u| u.as_str() != HOME), policy.for_another_tab());
+            let mut tab = Tab::restore(self.id(), u, policy.for_another_tab());
             tab.group = group.and_then(|g| groups.get(g)).map(|(id, _)| *id);
             tab
         }).collect();
@@ -417,7 +526,7 @@ impl App {
         }
         let active = tabs[selected.min(tabs.len() - 1)].id;
         self.windows.push(Window {
-            id, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: 0, panel: None, panel_width: 0, groups, tabs, active, policy, focus: None,
+            id, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: 0, panel: None, panel_width: 0, side_width: 0, alone: false, groups, tabs, active, policy, focus: None,
             maximize: taken.unwrap_or(first && self.placement.is_some_and(|p| p.maximized)),
             bad_hosts: HashSet::new(), find: None, notice: String::new(), name: String::new(), fullscreen: None, wants_fullscreen: false, only: None, work: None, aside: false, last_state: String::new(),
             last_layout: None, tools: None, splits: Vec::new(), edge: None, room: None, parts: Vec::new(),
@@ -428,7 +537,35 @@ impl App {
         if first {
             self.bring_focus_back(id);
         }
-        engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result)))
+        match next {
+            Some(others::Waiting { ui: Some((ui, ui_window)), loaded, .. }) => {
+                if let Some(w) = self.window(id) {
+                    (w.ui, w.ui_window) = (Some(ui), ui_window);
+                }
+                if loaded.is_some() {
+                    post(Event::Ui(id, Command::Ready));
+                }
+            }
+            // It is on its way.
+            Some(others::Waiting { coming: true, .. }) => {}
+            _ => engine::create_view(&self.environment, hwnd, Profile::Interface, move |result| post(Event::UiReady(id, result)))?,
+        }
+        if behind {
+            self.unshown = Some(id);
+            if let Some(w) = self.window(id) {
+                w.aside = true;
+            }
+            window::step_aside(hwnd);
+            return Ok(());
+        }
+        self.note_use();
+        // The page begins while the interface is still loading, and the window is there before both.
+        self.wake(id, active);
+        if self.arriving.is_none() {
+            let maximize = self.window(id).is_some_and(|w| w.maximize);
+            window::show(hwnd, maximize);
+        }
+        Ok(())
     }
 
     /// Gives a tab that was pulled out of the row its own window, and lets the mouse carry that window.
@@ -444,7 +581,7 @@ impl App {
         let hwnd = window::create(new, self.dark(private), &self.colors(private)["strip"], window::placement(old))?;
         let Some(w) = self.window(window) else { return Ok(()) };
         let window_like_it = Window {
-            id: new, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: w.chrome_height, panel: None, panel_width: 0, groups: Vec::new(), tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
+            id: new, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: w.chrome_height, panel: None, panel_width: 0, side_width: w.side_width, alone: w.alone, groups: Vec::new(), tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
             focus: None, maximize: false, bad_hosts: HashSet::new(), find: None, notice: String::new(), name: String::new(), fullscreen: None, wants_fullscreen: false,
             only: None, work: None, aside: false, last_state: String::new(), last_layout: None, tools: None, splits: Vec::new(), edge: None, room: None, parts: Vec::new(),
         };
@@ -520,29 +657,31 @@ impl App {
             }
             return;
         }
-        let Some((to, x)) = target else { return };
+        let Some((to, (x, y))) = target else { return };
         let Some(tab) = self.window(id).map(|w| w.active) else { return };
         self.hand_over(tab, to);
         self.close_window(id);
         self.refresh();
         if let Some(w) = self.window(to) {
-            w.send(&json!({ "type": "place_tab", "id": tab, "x": x }));
+            w.send(&json!({ "type": "place_tab", "id": tab, "x": x, "y": y }));
             unsafe {
                 let _ = SetForegroundWindow(w.hwnd);
             }
         }
     }
 
-    /// The window whose tabs a carried window is over, if it can join them, and how far along the row.
-    fn row_under(&self, id: WindowId, mouse: POINT) -> Option<(WindowId, i32)> {
+    /// The window whose tabs a carried window is over, if it can join them, and where in the window that is.
+    fn row_under(&self, id: WindowId, mouse: POINT) -> Option<(WindowId, (i32, i32))> {
         let carried = self.windows.iter().find(|w| w.id == id && w.in_row() == 1)?;
-        let (behind, x) = window::tabs_behind(carried.hwnd, mouse)?;
+        let (behind, at) = window::behind(carried.hwnd, mouse)?;
+        let in_row = window::tabs_behind(carried.hwnd, mouse).is_some();
         let target = self.windows.iter().find(|w| w.hwnd == behind && w.private == carried.private && w.ready && w.fullscreen.is_none() && w.only.is_none())?;
-        Some((target.id, x))
+        let across = if from_right() { window::client_size(behind).0 - at.x } else { at.x };
+        (in_row || target.side_width > 0 && across < target.side_width + window::scaled(behind, 16)).then_some((target.id, (at.x, at.y)))
     }
 
     /// Opens a gap for the carried tab in the row it is over, and closes it when it moves on.
-    fn offer_place(&mut self, id: WindowId, target: Option<(WindowId, i32)>) {
+    fn offer_place(&mut self, id: WindowId, target: Option<(WindowId, (i32, i32))>) {
         let (before, now) = (self.offering.map(|(to, _)| to), target.map(|(to, _)| to));
         self.offering = target;
         if before != now {
@@ -553,9 +692,9 @@ impl App {
                 window::see_through(w.hwnd, now.is_some());
             }
         }
-        let Some((to, x)) = target else { return };
+        let Some((to, (x, y))) = target else { return };
         let Some(t) = self.window(id).and_then(Window::tab) else { return };
-        let message = json!({ "type": "incoming", "x": x, "title": t.label(), "icon": t.icon().filter(|_| t.is_web()), "web": t.is_web() });
+        let message = json!({ "type": "incoming", "x": x, "y": y, "title": t.label(), "icon": t.icon().filter(|_| t.is_web()), "web": t.is_web() });
         if let Some(w) = self.window(to) {
             w.send(&message);
         }
@@ -575,6 +714,7 @@ impl App {
 
     pub fn handle(&mut self, event: Event) {
         match event {
+            Event::WarmProfiles => self.warm_usual(),
             Event::FrameMenu(id, at) => if let Some(hwnd) = self.window(id).map(|w| w.hwnd) {
                 let (x, y) = window::from_screen(hwnd, at);
                 self.frame_menu(id, x, y);
@@ -614,11 +754,16 @@ impl App {
             Event::Popup(command) => self.popup(command),
             Event::PageMenu { tab, request, items, under, x, y } => self.page_menu(tab, request, &items, under, x, y),
             Event::Article { tab, article, show } => self.article(tab, article, show),
+            Event::SourceReady {window,url,text} => self.source_ready(window,url,text),
             Event::Nap => {
                 self.nap();
                 self.notices_later();
                 self.rest_notices();
                 self.look_around();
+                self.look_at_family();
+                self.rest_behind();
+                self.waited();
+                self.warm_usual();
                 self.freshen_shield();
                 self.renew_sometimes();
                 self.save_totals();
@@ -628,12 +773,18 @@ impl App {
             Event::OthersGone => self.others_gone(),
             Event::Copied => self.copied(),
             Event::ComeBack(id) => self.come_back(id),
+            Event::GoBehind(id, front) => self.join_relative(id, front),
             Event::MenuTick => return self.popup.look(),
+            Event::Pressed => return self.popup.pressed(),
             Event::Slept(tab) => {
                 if let Some(t) = self.find_tab(tab).filter(|t| t.hidden.is_some()) {
                     t.asleep = true;
                 }
+                if self.freeing.is_some() {
+                    self.close_sleeping();
+                }
             }
+            Event::Weighed(weights) => self.weighed(&weights),
             Event::CanGo { tab, place } => {
                 if let Some(t) = self.find_tab(tab) {
                     t.can_go = place.filter(|_| t.hidden.is_some());
@@ -664,7 +815,16 @@ impl App {
                 // Another profile may have changed them meanwhile.
                 self.reload_profiles();
             }
-            Event::CloseWindow(id) => self.close_window(id),
+            Event::CloseWindow(id) if self.waiting.as_ref().is_some_and(|w| w.id == id) => window::quit(),
+            Event::CloseWindow(0) => if let Some(id)=self.windows.first().map(|w|w.id) { self.close_window(id); },
+            // Take the snapshot before the window is removed.  This matters when Windows
+            // ends the process or closes several profile windows in quick succession:
+            // waiting for the next refresh would otherwise persist only the last window
+            // that happened to survive long enough to be observed.
+            Event::CloseWindow(id) => {
+                self.save_session();
+                self.close_window(id)
+            },
             Event::Shortcut(id, shortcut) => self.shortcut(id, shortcut),
             Event::TabShortcut(tab, shortcut) => {
                 if let Some(id) = self.window_of(tab).map(|w| w.id) {
@@ -684,11 +844,24 @@ impl App {
                 self.carried_near(window, mouse);
             },
             Event::PageEntered(tab) => self.part_entered(tab),
-            Event::GuestNear(id, near) => if let Some(w) = self.window(id) {
-                w.send(&json!({ "type": "guest", "near": near }));
-            },
+            Event::GuestNear(id, near, from) => {
+                let message = json!({ "type": "guest", "near": near, "person": self.person_of(from) });
+                if let Some(w) = self.window(id) {
+                    w.send(&message);
+                }
+            }
+            Event::Family => if !self.look_at_family() { return },
             Event::UiReady(id, result) => self.ui_ready(id, result),
             Event::UiCrashed(id) => {
+                problems::tell(What::Window, "window", 0);
+                if let Some(next) = self.waiting.as_mut().filter(|n| n.id == id) {
+                    (next.loaded, next.rests) = (None, false);
+                    if let Some(((_, core), _)) = &next.ui {
+                        unsafe {
+                            let _ = core.Reload();
+                        }
+                    }
+                }
                 if let Some(w) = self.window(id) {
                     w.ready = false;
                     if let Some((_, core)) = &w.ui {
@@ -701,6 +874,7 @@ impl App {
             Event::Ui(id, command) => self.command(id, command),
             Event::TabReady(id, result) => self.tab_ready(id, result),
             Event::Started { tab, id, url } => {
+                self.dismiss_fields(tab);
                 if let Some(t) = self.find_tab(tab) {
                     t.loading = true;
                     t.prompts.retain(|(_, p)| matches!(p, Prompt::Dialog(d) if d.kind == DialogKind::Leave));
@@ -812,8 +986,11 @@ impl App {
             Event::DownloadPlace { tab, request } => self.place_download(tab, request, false),
             Event::Astray { tab, url, ask } => self.astray(tab, url, ask),
             Event::Login { tab, site, user, secret } => self.signed_in(tab, site, user, secret),
+            Event::LoginName {tab,site,user} => self.login_name(tab,site,user),
             Event::Calm(tab) => self.calmed(tab),
-            Event::Field { tab, context, site, place, fresh } => self.field_clicked(tab, context, site, place, fresh),
+            Event::Field { tab, context, site, place, fresh, key, query } => self.field_clicked(tab, context, site, place, fresh, key, query),
+            Event::FormField {tab, context, site, key, query, place} => self.form_field(tab, context, site, key, query, place),
+            Event::FormValues {tab, site, fields} => self.form_values(tab, &site, fields),
             Event::FieldKeys => self.popup.enter(),
             Event::FieldLeft => self.field_left(),
             // Without its opener the page is told that nothing opened.
@@ -827,9 +1004,10 @@ impl App {
                     _ => {}
                 }
             }
-            Event::PopupBlocked { tab, .. } if self.window_of(tab).is_some_and(|w| w.only.is_some()) => {}
+            Event::PopupBlocked { tab, .. } if self.window_of(tab).is_some_and(|w| w.only.is_some()) => self.ask_on(tab),
             Event::NewWindow { tab, opener, behind } => self.window_wanted(tab, opener, behind),
             Event::PopupBlocked { tab, url } => {
+                self.ask_on(tab);
                 let id = self.id();
                 match self.popup_right(tab) {
                     Some(false) => return,
@@ -898,13 +1076,19 @@ impl App {
                 });
             }
             Event::PageCrashed(tab) => {
+                problems::tell(What::Page, "page", 0);
                 if let Some(t) = self.find_tab(tab) {
                     t.loading = false;
                     t.prompts.clear();
                     t.view = View::Crashed;
                 }
             }
-            Event::EngineExited => self.restart(),
+            // Without its engine a waiting Dust is ready for nothing.
+            Event::EngineExited if self.waiting.is_some() => window::quit(),
+            Event::EngineExited => {
+                problems::tell(What::Engine, "engine", 0);
+                self.restart();
+            }
             Event::FindChanged => {}
             Event::HelperReady(result) => self.helper_ready(result),
             Event::Cleared { ok, what } => self.cleared(ok, what),
@@ -920,6 +1104,10 @@ impl App {
             Event::Distant(Distant::Fetched(result)) => self.fetched(result),
             Event::Distant(Distant::Leaked(found)) => self.leaks_known(found),
             Event::Distant(Distant::Owner(answer)) => self.owner_known(answer),
+            Event::Distant(Distant::Browsers(found)) => self.browsers_found(found),
+            Event::Distant(Distant::Loads { loads, apart }) => self.loads_came(loads, apart),
+            Event::Distant(Distant::MemoryLow) => self.nap(),
+            Event::Distant(Distant::MenuLate(number)) => engine::menu_ready(number, None),
             Event::Distant(Distant::Shield { shield, at }) => {
                 self.shield_busy = false;
                 self.shield_at = at.or(self.shield_at);
@@ -928,6 +1116,7 @@ impl App {
                     self.films_changed();
                 }
             }
+            Event::Distant(Distant::ProblemSent) => self.problem_sent(),
             Event::Distant(Distant::Update(news)) => self.update_known(news),
             Event::Distant(Distant::Guessed { prefix, text, words }) => self.guessed(&prefix, text, words),
             Event::ToolsOpened(hwnd) => self.tools_opened(hwnd),
@@ -944,7 +1133,8 @@ impl App {
 
     fn ui_ready(&mut self, id: WindowId, result: Result<ICoreWebView2Controller>) {
         let environment = self.environment.clone();
-        let Some(w) = self.window(id) else {
+        let next = self.waiting.as_ref().filter(|n| n.id == id).map(|n| n.hwnd);
+        let Some(hwnd) = next.or_else(|| self.window(id).map(|w| w.hwnd)) else {
             if let Ok(controller) = result {
                 unsafe {
                     let _ = controller.Close();
@@ -952,19 +1142,35 @@ impl App {
             }
             return;
         };
-        match result.and_then(|c| engine::setup_interface(&environment, &c, OwnPage::Window(id)).map(|core| (c, core))) {
-            Ok(ui) => {
-                // Behind the websites, so that a side panel can show next to them.
-                const UNUSUAL: (i32, i32) = (37, 23);
+        let made = result.and_then(|c| engine::setup_interface(&environment, &c, OwnPage::Window(id)).map(|core| (c, core))).map(|ui| {
+            // Behind the websites, so that a side panel can show next to them.
+            const UNUSUAL: (i32, i32) = (37, 23);
+            unsafe {
+                let _ = ui.0.SetBounds(RECT { left: 0, top: 0, right: UNUSUAL.0, bottom: UNUSUAL.1 });
+            }
+            (ui, window::child_of_size(hwnd, UNUSUAL))
+        });
+        if let Some(waiting) = self.waiting.as_mut().filter(|n| n.id == id) {
+            (waiting.ui, waiting.coming) = (made.ok(), false);
+            if let Some(((controller, _), _)) = &waiting.ui {
+                let (width, height) = window::client_size(hwnd);
                 unsafe {
-                    let _ = ui.0.SetBounds(RECT { left: 0, top: 0, right: UNUSUAL.0, bottom: UNUSUAL.1 });
+                    let _ = controller.SetBounds(RECT { left: 0, top: 0, right: width, bottom: height });
                 }
-                w.ui_window = window::child_of_size(w.hwnd, UNUSUAL);
+            }
+            return;
+        }
+        let Some(w) = self.window(id) else { return };
+        match made {
+            Ok((ui, ui_window)) => {
+                w.ui_window = ui_window;
                 w.last_layout = None;
                 w.ui = Some(ui);
+                self.popup.prepare(&environment);
             }
             Err(error) => {
                 window::tell(Some(w.hwnd), &say!("The browser window couldn't be opened. {0}", error.message()));
+                self.leaves = true;
                 self.close_window(id);
             }
         }
@@ -983,8 +1189,8 @@ impl App {
         let (window, private, hwnd) = (w.id, w.private, w.hwnd);
         w.last_layout = None;
         let Some((policy, opened)) = w.tabs.iter().find(|t| t.id == id).map(|t| (t.policy.clone(), t.opener.is_some())) else { return };
-        let (keeps, blocks_ads) = (self.keeps(private), self.settings.block_ads());
-        let (tracking, folder, zoom) = (self.settings.tracking(), self.download_folder(), self.settings.zoom());
+        let (keeps, watches) = (self.keeps(private), self.settings.watches());
+        let (folder, zoom) = (self.download_folder(), self.settings.zoom());
         let unchecked = if private { None } else { self.unchecked_extensions() };
         let result = result.and_then(|controller| {
             // The tab may have moved to another window while its view was starting.
@@ -995,8 +1201,8 @@ impl App {
                     controller.SetParentWindow(hwnd)?;
                 }
             }
-            let core = engine::setup_site(&environment, &controller, id, policy, keeps, blocks_ads, opened)?;
-            engine::set_profile(&core, tracking, folder.as_deref())?;
+            let core = engine::setup_site(&environment, &controller, id, policy, keeps, watches, opened)?;
+            engine::set_profile(&core, folder.as_deref())?;
             if zoom != 100 {
                 unsafe {
                     let _ = controller.SetZoomFactor(f64::from(zoom) / 100.0);
@@ -1016,6 +1222,9 @@ impl App {
                     if let Some(opener) = t.opener.take() {
                         let _ = opener.args.SetNewWindow(&core);
                     } else if let Some(url) = &t.pending {
+                        if let Some(script) = t.put_away.as_ref().and_then(crate::events::Place::script) {
+                            let _ = engine::before_next(&core, &script);
+                        }
                         crate::guard::asked(id, url);
                         let _ = core.Navigate(&HSTRING::from(url.as_str()));
                     }
@@ -1024,11 +1233,13 @@ impl App {
                 },
                 Err(_) => {
                     t.opener = None;
-                    t.view = View::Crashed;
+                    if t.is_web() {
+                        t.view = View::Crashed;
+                    }
                 }
             }
         }
-        if let Some(w) = self.window(window).filter(|w| w.active == id) {
+        if let Some(w) = self.window(window).filter(|w| w.active == id && w.tabs.iter().any(|t| t.id == id && t.is_web())) {
             w.focus_page();
         }
     }
@@ -1064,8 +1275,8 @@ impl App {
             let title = t.title.clone();
             // The same visit goes on, so it is not a new one.
             let again = t.put_away.take();
-            if let (Some(place), Some(core)) = (again, &t.core) {
-                let _ = engine::scroll_to(core, place);
+            if let (Some(place), Some(core)) = (&again, &t.core) {
+                let _ = engine::scroll_to(core, place.at);
             }
             let Some(w) = self.window_of(tab) else { return };
             let private = w.private;
@@ -1121,6 +1332,7 @@ impl App {
     }
 
     fn select(&mut self, window: WindowId, tab: TabId) {
+        if self.popup.open().is_some_and(|p| p.window == window && matches!(p.kind, Kind::Accounts { .. } | Kind::FormFill { .. } | Kind::SavePassword { .. })) { self.popup.close(); }
         let Some(w) = self.window(window) else { return };
         if w.only.is_some_and(|only| only != tab) {
             self.refuses(window);
@@ -1143,6 +1355,10 @@ impl App {
     fn wake(&mut self, window: WindowId, tab: TabId) {
         let environment = self.environment.clone();
         let Some(w) = self.window(window) else { return };
+        // Nobody has asked for the pages of a profile that is only getting ready.
+        if w.aside {
+            return;
+        }
         let (hwnd, private) = (w.hwnd, w.private);
         let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab) else { return };
         if t.is_web() && t.core.is_none() && !t.creating {
@@ -1153,6 +1369,41 @@ impl App {
                 t.creating = false;
                 t.view = View::Crashed;
             }
+        }
+    }
+
+    /// Makes the page of a new tab while its address is still being typed, so that it only has to load then.
+    fn prepare_page(&mut self, window: WindowId, tab: TabId) {
+        let environment = self.environment.clone();
+        // One at a time: each takes memory, and only the newest is likely to be typed in.
+        let Some(w) = self.window(window).filter(|w| !w.aside && !w.tabs.iter().any(|t| t.id != tab && matches!(t.view, View::Start) && (t.core.is_some() || t.creating))) else { return };
+        let (hwnd, profile) = (w.hwnd, if w.private { Profile::Private } else { Profile::Normal });
+        if let Some(t) = w.tabs.iter_mut().find(|t| t.id == tab && t.core.is_none() && !t.creating) {
+            t.creating = engine::create_view(&environment, hwnd, profile, move |r| post(Event::TabReady(tab, r))).is_ok();
+        }
+    }
+
+    /// Whether to go easy on this computer.
+    fn light(&self) -> bool {
+        match self.settings.power() {
+            Power::Light | Power::Bare => true,
+            Power::Full => false,
+            Power::Fitting => !window::in_background() && (window::is_weak() || self.motion() == Motion::Bare),
+        }
+    }
+
+    /// How much moves. A computer can have plenty of memory and still a small graphics chip.
+    fn motion(&self) -> Motion {
+        let fits = self.settings.motion(window::motion_guess(), site::now());
+        if self.settings.power() == Power::Fitting && !window::in_background() && window::saves_battery() { fits.max(Motion::Less) } else { fits }
+    }
+
+    /// The window told how one of its animations came out.
+    fn paced(&mut self, smooth: bool) {
+        match self.settings.hear_pace(smooth, window::motion_guess(), site::now()) {
+            Ok(true) => self.apply_theme(),
+            Ok(false) => {}
+            Err(e) => self.check(Err(e)),
         }
     }
 
@@ -1175,7 +1426,10 @@ impl App {
         let frequent = if private || !self.settings.show_frequent() { Vec::new() } else { self.history.frequent(8, &hosts) };
         let tile = |p: &PageEntry| json!({ "entry": p, "icon": self.icon_for(&p.url) });
         let sites: Vec<_> = self.sites.all().iter().map(|s| json!({ "entry": { "url": s.url, "title": s.name }, "picture": s.picture, "icon": if s.picture.is_empty() { self.icon_for(&s.url) } else { Some(s.picture.clone()) } })).collect();
-        let message = json!({ "type": "home", "sites": sites, "room": self.sites.all().len() < SITES_LIMIT, "favorites": favorites.iter().map(tile).collect::<Vec<_>>(), "ideas": self.home_ideas(window),
+        // Those in no folder were chosen most deliberately. With hundreds the homepage would be a list.
+        let (loose, filed): (Vec<_>, Vec<_>) = favorites.iter().partition(|p| p.folder.is_empty());
+        let favorites: Vec<_> = loose.into_iter().chain(filed).take(HOME_BOOKMARKS).collect();
+        let message = json!({ "type": "home", "sites": sites, "room": self.sites.all().len() < SITES_LIMIT, "favorites": favorites.into_iter().map(tile).collect::<Vec<_>>(), "ideas": self.home_ideas(window),
             "frequent": frequent.iter().map(tile).collect::<Vec<_>>() });
         if let Some(w) = self.window(window) {
             w.send(&message);
@@ -1369,8 +1623,12 @@ impl App {
         }
         let id = self.id();
         if let Some(w) = self.window(window) {
+            let blank = url.is_none();
             w.tabs.push(Tab::new(id, url, w.policy.for_another_tab()));
             self.select(window, id);
+            if blank && !self.light() {
+                self.prepare_page(window, id);
+            }
         }
     }
 
@@ -1401,7 +1659,7 @@ impl App {
         crate::guard::forget(id);
         Self::drop_tools(&mut tab);
         if let (false, Some(url)) = (private, tab.page()) {
-            self.closed.push(url.to_string());
+            self.closed.push(url.to_string(), tab.label());
         }
         if let Some(controller) = tab.controller.take() {
             unsafe {
@@ -1452,7 +1710,8 @@ impl App {
         }
         // Files stay; the window's list of them does not.
         self.downloads.retain(|d| d.window != id);
-        if !private && !window::in_background() && let Some(now) = window::placement(hwnd) {
+        let unseen = self.unshown.take_if(|w| *w == id).is_some();
+        if !private && !unseen && !window::in_background() && let Some(now) = window::placement(hwnd) {
             self.placement = Some(now);
             let _ = json_file::save(&self.data_dir.join("window.json"), &self.placement);
         }
@@ -1506,13 +1765,58 @@ impl App {
     }
 
     fn show(&mut self, window: WindowId, view: View) {
+        if view.is_own() {
+            self.make_room_for(window, &view);
+        }
         if let Some(w) = self.window(window) {
             w.notice.clear();
             Self::close_find(w);
             if let Some(t) = w.tab() {
+                if !view.is_own() {
+                    t.came_from = None;
+                }
                 t.view = view;
             }
             w.focus_ui("");
+        }
+    }
+
+    /// The homepage and Dust's own pages give their place to another one. A website keeps its tab, and Dust's page gets one beside it.
+    fn make_room_for(&mut self, window: WindowId, view: &View) {
+        let asked: Vec<TabId> = self.held.iter().map(|h| h.tab).collect();
+        let Some(w) = self.window(window).filter(|w| w.only.is_none()) else { return };
+        let from = w.active;
+        // The empty tab of a download that waits for an answer closes with that answer, so nothing else goes into it.
+        if w.tab().is_none_or(|t| (t.view == View::Start && !asked.contains(&t.id)) || t.is_own()) {
+            return;
+        }
+        // The one that is open already is enough.
+        if let Some(there) = w.tabs.iter().find(|t| t.view == *view).map(|t| t.id) {
+            return self.select(window, there);
+        }
+        self.new_tab(window, None);
+        if let Some(t) = self.window(window).and_then(Window::tab).filter(|t| t.id != from) {
+            t.came_from = Some(from);
+        }
+    }
+
+    /// Opens a page of Dust's own by its address.
+    fn open_own(&mut self, window: WindowId, page: &str, part: &str) {
+        let view = match page {
+            "settings" => View::Settings,
+            "history" => View::History,
+            "bookmarks" => View::Favorites,
+            "downloads" => View::Downloads,
+            "extensions" => View::Extensions,
+            "profiles" => View::Profiles,
+            "passwords" => View::Passwords,
+            "time" => View::Time,
+            "shortcuts" => View::Shortcuts,
+            _ => View::Start,
+        };
+        self.show(window, view);
+        if let Some(w) = self.window(window).filter(|_| !part.is_empty()) {
+            w.send(&json!({ "type": "own_at", "page": page, "part": part }));
         }
     }
 
@@ -1521,6 +1825,13 @@ impl App {
         let Some(w) = self.window(window) else { return };
         w.notice.clear();
         let id = w.active;
+        // A tab that was only there for this page goes with it.
+        if let Some(from) = w.tab().filter(|t| t.is_own() && t.committed.is_none() && t.pending.is_none()).and_then(|t| t.came_from).filter(|_| w.in_row() > 1) {
+            let there = w.tabs.iter().any(|t| t.id == from);
+            self.close_tab(id);
+            return if there { self.select(window, from) };
+        }
+        let Some(w) = self.window(window) else { return };
         if let Some(t) = w.tab() {
             t.view = if t.committed.is_some() || t.pending.is_some() { View::Web } else { View::Start };
         }
@@ -1535,9 +1846,9 @@ impl App {
         if let Some(t) = self.window(window).and_then(Window::tab).filter(|t| t.core.is_some() && !matches!(t.view, View::Failed { .. })) {
             t.view = View::Web;
         }
-        self.page(window, |_, core| unsafe {
-            let _ = if back { core.GoBack() } else { core.GoForward() };
-        });
+        if let Some(t) = self.window(window).and_then(Window::tab) {
+            t.step(back);
+        }
     }
 
     fn shortcut(&mut self, id: WindowId, shortcut: Shortcut) {
@@ -1581,7 +1892,7 @@ impl App {
             Shortcut::MoveTabRight => self.command(id, Command::MoveTab { id: ids[at], to: at + 1, group: None }),
             Shortcut::NewWindow => self.report(|app| app.open_window(false)),
             Shortcut::CloseWindow => self.close_window(id),
-            Shortcut::SearchTabs => self.search_tabs(id),
+            Shortcut::SearchTabs => self.search_tabs(id, None),
             Shortcut::SplitView => self.split_or_not(id),
             // The page of the toolbar knows where its button is.
             Shortcut::Menu => w.send(&json!({ "type": "open_menu" })),
@@ -1691,15 +2002,46 @@ impl App {
 
     fn popup(&mut self, command: PopupCommand) {
         match command {
-            PopupCommand::Ready => self.popup.loaded(),
+            PopupCommand::Ready => {
+                self.popup.loaded();
+                if self.waiting.is_some() { self.popup.rest(true); }
+                if self.waiting.is_some() {
+                    self.popup.rest(true);
+                }
+            }
+            PopupCommand::Drawn { turn } => self.popup.drawn(turn),
             PopupCommand::Size { turn, width, height, shape } => self.popup.measured(turn, width.clamp(1, 4000), height.clamp(1, 4000), shape),
             PopupCommand::Left => self.popup.left(),
             PopupCommand::Close => {
                 self.popup.close();
             }
+            PopupCommand::CloseTab { turn, id } => {
+                let Some((window, anchor)) = self.popup.current(turn).filter(|o| matches!(o.kind, Kind::Tabs(_))).map(|o| (o.window, o.anchor)) else { return };
+                let last = self.window(window).is_some_and(|w| w.in_row() == 1 && w.tabs.iter().any(|t| t.id == id));
+                self.close_tab(id);
+                if !last {
+                    self.search_tabs(window, Some(anchor));
+                }
+            }
             PopupCommand::File { turn, id, act } => self.file_pressed(turn, id, &act),
-            PopupCommand::Crashed => self.popup.start_again(),
+            PopupCommand::Crashed => {
+                problems::tell(What::Window, "popup", 0);
+                self.popup.start_again();
+            }
+            PopupCommand::Problem { place, ms } => problems::from_page(&place, ms),
             PopupCommand::Edit { turn, name, color } => self.edited(turn, name, color),
+            PopupCommand::FormRemove {turn,id} => self.form_remove(turn,id),
+            PopupCommand::SavePassword { turn, user, allow, never } => {
+                if let Some(open) = self.popup.chosen(turn) {
+                    if let Kind::SavePassword {tab, prompt, mut typed} = open.kind {
+                        let Some(t) = self.find_tab(tab) else { return };
+                        if !t.prompts.iter().any(|(id, _)| *id == prompt) { return; }
+                        t.prompts.retain(|(id, _)| *id != prompt);
+                        typed.user = user.chars().take(200).collect();
+                        self.keep_password(open.window, typed, allow, never);
+                    }
+                }
+            }
             PopupCommand::Focus { turn, goal, minutes, stay, hush, plain, rounds } => {
                 if let Some(open) = self.popup.chosen(turn).filter(|o| matches!(o.kind, Kind::Focus)) {
                     self.start_focus(open.window, &goal, minutes, stay, hush, plain, rounds);
@@ -1755,8 +2097,10 @@ impl App {
                         self.leave_focus(open.window);
                     },
                     Kind::Accounts { tab, context, site } => self.account_chosen(open.window, tab, context, &site, id),
+                    Kind::FormFill {tab, context, site, key} => self.form_chosen(tab, context, &site, &key, id),
+                    Kind::SavePassword { .. } => {},
                     Kind::Suggestions(typed, found) => self.pick(open.window, &typed, &found, id),
-                    Kind::Tabs => self.go_to_tab(id),
+                    Kind::Tabs(closed) => self.tab_list_chosen(open.window, &closed, id),
                     Kind::Question => {}
                     Kind::Frame => self.frame_chosen(open.window, id, open.anchor),
                     Kind::WindowName => {}
@@ -1779,6 +2123,9 @@ impl App {
         content["colors"] = json!(self.colors(private));
         content["hints"] = crate::shortcuts::describe()["hints"].clone();
         content["corners"] = self.look.style.corners.into();
+        let motion = self.motion();
+        content["light"] = (motion != Motion::Full).into();
+        content["bare"] = (motion == Motion::Bare).into();
         content["font"] = self.look.style.font.as_str().into();
     }
 
@@ -1803,14 +2150,52 @@ impl App {
         self.windows.iter().filter(|other| other.private == w.private && w.only.is_none()).flat_map(|w| &w.tabs).collect()
     }
 
-    fn search_tabs(&mut self, window: WindowId) {
+    fn search_tabs(&mut self, window: WindowId, below: Option<Anchor>) {
         let Some(w) = self.windows.iter().find(|w| w.id == window) else { return };
-        let anchor = Anchor { x: window::client_size(w.hwnd).0 / 2, y: w.chrome_height + window::top_strip(w.hwnd) + window::scaled(w.hwnd, 8), side: Side::Center };
+        let anchor = below.unwrap_or(Anchor { x: window::client_size(w.hwnd).0 / 2, y: w.chrome_height + window::top_strip(w.hwnd) + window::scaled(w.hwnd, 8), side: Side::Center });
         let active = w.active;
         let tabs: Vec<_> = self.tabs_for(window).into_iter().map(|t| json!({
             "id": t.id, "title": t.label(), "detail": t.page().map(display_host), "image": t.icon(), "active": t.id == active,
         })).collect();
-        self.open_popup(window, anchor, Kind::Tabs, json!({ "type": "tabs", "tabs": tabs }));
+        let closed: Vec<_> = if w.private || w.only.is_some() { Vec::new() } else { self.closed.newest().take(8).collect() };
+        let rows: Vec<_> = closed.iter().map(|c| json!({ "title": c.title, "image": self.icon_for(&c.url), "detail": Url::parse(&c.url).map(|u| display_host(&u)).unwrap_or_default(),
+            "at": c.at.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs()) })).collect();
+        let urls = closed.iter().map(|c| c.url.clone()).collect();
+        let content = json!({ "type": "tabs", "tabs": tabs, "closed": rows, "side": self.look.side_tabs, "twice": w.twice().len(), "sites": w.of_one_site().len(), "tidy": w.only.is_none() });
+        self.open_popup(window, anchor, Kind::Tabs(urls), content);
+    }
+
+    fn tab_list_chosen(&mut self, window: WindowId, closed: &[String], id: usize) {
+        match id {
+            TURN_TABS => {
+                self.look.side_tabs = !self.look.side_tabs;
+                self.save_look();
+            }
+            GROUP_TABS => self.group_by_site(window),
+            CLOSE_TWICE => {
+                let twice = self.window(window).map(|w| w.twice()).unwrap_or_default();
+                twice.into_iter().for_each(|tab| self.close_tab(tab));
+            }
+            CLOSED_TABS.. => if let Some(url) = closed.get(id - CLOSED_TABS) && !self.refuses(window) && let Ok(page) = Url::parse(url) {
+                self.closed.take(url);
+                self.new_tab(window, Some(page));
+            },
+            tab => self.go_to_tab(tab),
+        }
+    }
+
+    /// Puts tabs of the same site into a group with its name.
+    fn group_by_site(&mut self, window: WindowId) {
+        for (site, tabs) in self.window(window).map(|w| w.of_one_site()).unwrap_or_default() {
+            let new = self.id();
+            let Some(w) = self.window(window) else { return };
+            let group = w.groups.iter().find(|(_, g)| g.name == site).map(|(id, _)| *id).unwrap_or_else(|| {
+                let color = GROUP_COLORS.iter().skip(1).find(|c| !w.groups.iter().any(|(_, g)| g.color == **c)).unwrap_or(&GROUP_COLORS[0]);
+                w.groups.push((new, Group::new(&site, color)));
+                new
+            });
+            tabs.into_iter().for_each(|tab| self.set_group(tab, Some(group)));
+        }
     }
 
     /// Puts tabs to sleep that nobody has used for a while. Pinned ones, and ones with sound or a download, stay awake.
@@ -1818,7 +2203,7 @@ impl App {
         if !self.settings.sleep_tabs() {
             return;
         }
-        let after = window::test_setting("BROWSER_TEST_SLEEP_MS").map_or(Duration::from_secs(u64::from(self.settings.sleep_after()) * 60), Duration::from_millis);
+        let after = self.rests().0;
         // A page that sleeps cannot tell anything.
         let awake = self.waiting_for_news();
         for t in self.windows.iter().flat_map(|w| &w.tabs) {
@@ -1829,19 +2214,73 @@ impl App {
                 let _ = engine::sleep(core, t.id);
             }
         }
-        // A sleeping page still keeps nearly all of its memory. After a long time, or when there is little left, it is closed,
-        // but only if nothing is lost: nothing typed, no way back or forward, and no other page that talks to it.
-        let after = window::test_setting("BROWSER_TEST_PUT_AWAY_MS").map(Duration::from_millis).unwrap_or(if !window::in_background() && window::memory_is_short() { HURRIED } else { PUT_AWAY_AFTER });
-        // The engine forgets a private visit as soon as no page of it is left, so private ones stay.
-        for t in self.windows.iter_mut().filter(|w| !w.private).flat_map(|w| &mut w.tabs) {
-            if t.asleep && t.can_go.is_some() && t.is_web() && !t.pinned && !t.heard && !t.muted && !t.from_page && !t.error_page && t.tools.is_none() && t.prompts.is_empty()
-                && t.hidden.is_some_and(|since| since.elapsed() >= after) && !t.can_back() && !t.can_forward()
-                && t.committed.as_ref().is_some_and(|u| matches!(u.scheme(), "http" | "https"))
-                && !self.downloads.iter().any(|d| d.tab == t.id && d.active())
-            {
-                t.put_away();
+        self.close_sleeping();
+    }
+
+    /// How long a page is out of sight before it sleeps, and before it is closed. The less memory there is, the sooner.
+    fn rests(&self) -> (Duration, Duration) {
+        // Somebody pressed the button. The pages need a moment to fall asleep.
+        if self.freeing.is_some_and(|since| since.elapsed() < Duration::from_secs(15)) {
+            return (Duration::ZERO, Duration::ZERO);
+        }
+        let minutes = |n: u64| Duration::from_secs(n * 60);
+        let chosen = minutes(self.settings.sleep_after().into());
+        let (sleep, away) = match self.motion() {
+            Motion::Bare => (chosen.min(minutes(1)), minutes(2)),
+            _ if self.light() => (chosen.min(minutes(3)), minutes(8)),
+            _ if self.settings.power() == Power::Full => (chosen, minutes(120)),
+            _ => (chosen, PUT_AWAY_AFTER),
+        };
+        // Behind another profile none of the tabs is about to be opened.
+        let sleep = if self.is_behind() { sleep.min(minutes(1)) } else { sleep };
+        let (sleep, away) = match () {
+            _ if window::in_background() => (sleep, away),
+            _ if window::memory_is_critical() => (sleep.min(Duration::from_secs(20)), away.min(Duration::from_secs(30))),
+            _ if window::memory_is_short() => (sleep.min(minutes(1)), away.min(HURRIED)),
+            _ => (sleep, away),
+        };
+        (window::test_setting("BROWSER_TEST_SLEEP_MS").map_or(sleep, Duration::from_millis), window::test_setting("BROWSER_TEST_PUT_AWAY_MS").map_or(away, Duration::from_millis))
+    }
+
+    /// The tabs whose pages may be closed now. A sleeping page still keeps nearly all of its memory, so after a while it goes,
+    /// but only if nothing is lost by it. The engine forgets a private visit as soon as no page of it is left, so private ones stay.
+    fn leaving_pages(&self) -> Vec<TabId> {
+        let after = self.rests().1;
+        self.windows.iter().filter(|w| !w.private).flat_map(|w| &w.tabs)
+            .filter(|t| !t.pinned && t.loses_nothing() && t.hidden.is_some_and(|since| since.elapsed() >= after) && !self.downloads.iter().any(|d| d.tab == t.id && d.active()))
+            .map(|t| t.id).collect()
+    }
+
+    /// Closes pages that slept for long, once the engine has said how much each of them takes.
+    fn close_sleeping(&mut self) {
+        if self.weighing.is_some_and(|since| since.elapsed() < Duration::from_secs(10)) || self.leaving_pages().is_empty() {
+            return;
+        }
+        self.weighing = Some(Instant::now());
+        if engine::weigh(&self.environment, |weights| post(Event::Weighed(weights))).is_err() {
+            self.weighed(&Weights::default());
+        }
+    }
+
+    fn weighed(&mut self, weights: &Weights) {
+        self.weighing = None;
+        // One may have been opened meanwhile, so they are looked for again.
+        for tab in self.leaving_pages() {
+            if let Some(t) = self.find_tab(tab) {
+                t.put_away(weights);
             }
         }
+    }
+
+    /// Tells the settings how much memory Dust takes, and how much its closed pages freed.
+    fn say_memory(&mut self, window: WindowId) {
+        let Some(core) = self.window(window).and_then(|w| w.ui.as_ref().map(|(_, core)| core.clone())) else { return };
+        let away: Vec<u64> = self.windows.iter().flat_map(|w| &w.tabs).filter(|t| t.put_away.is_some()).map(|t| t.freed).collect();
+        let (closed, freed) = (away.len(), away.iter().sum::<u64>());
+        let _ = engine::weigh(&self.environment, move |weights| {
+            let said = json!({ "type": "memory", "used": weights.all >> 20, "closed": closed, "freed": freed >> 20 });
+            let _ = unsafe { core.PostWebMessageAsJson(&HSTRING::from(said.to_string())) };
+        });
     }
 
     fn article(&mut self, tab: TabId, article: Option<Article>, show: bool) {
@@ -1861,19 +2300,37 @@ impl App {
         if let Command::Answer { id: held, allow, .. } = command && self.held.iter().any(|h| h.id == held) {
             return self.answer_held(held, allow);
         }
+        if let Some(next) = self.waiting.as_mut().filter(|n| n.id == id) {
+            if matches!(command, Command::Ready) {
+                next.loaded = Some(Instant::now());
+                if let Some(((controller, _), _)) = &next.ui {
+                    unsafe {
+                        let _ = controller.SetIsVisible(false);
+                    }
+                }
+            }
+            return;
+        }
         let Some(w) = self.window(id) else { return };
         let hwnd = w.hwnd;
         match command {
+            Command::Problem { place, ms } => problems::from_page(&place, ms),
             Command::Ready => {
                 // The page starts again when the language changes. The window itself stays as it is then.
                 crate::update::started();
+                if let Some(began) = self.began.take() {
+                    problems::started(began);
+                }
+                let Some(w) = self.window(id) else { return };
                 let again = std::mem::replace(&mut w.ready, true);
+                window::started(hwnd);
                 w.last_state.clear();
                 w.last_layout = None;
                 let (active, maximize) = (w.active, w.maximize);
                 let tabs: Vec<TabId> = w.tabs.iter().map(|t| t.id).collect();
                 self.refresh();
                 tabs.into_iter().for_each(|tab| self.send_icon(tab));
+                self.popup.prepare(&environment);
                 self.send_bookmarks();
                 self.window(id).into_iter().for_each(|w| w.send(&crate::shortcuts::describe()));
                 self.send_extension_pictures();
@@ -1882,16 +2339,27 @@ impl App {
                     match &arrival {
                         Some(Arrival { beside: Some(at), from, .. }) => window::show_beside(hwnd, *from, *at),
                         Some(a) => window::show_instead(hwnd, maximize, a.from),
-                        None => window::show(hwnd, maximize),
+                        // Without another profile's window to replace, it has been showing since it was made.
+                        None => {}
                     }
                     self.select(id, active);
                     if let Some(a) = arrival {
                         self.open_arrived(id, a.url);
                         window::say_taken(a.from, a.beside.is_some());
                     }
+                    self.show_news_once(id);
+                    // The housekeeping timer runs once a minute. Prepare the most
+                    // recently used profile as soon as the first interface is ready,
+                    // while still respecting stay-ready and memory limits.
+                    crate::warm_profiles_soon();
                 }
             }
-            Command::ChromeHeight { height, panel } => {
+            Command::TabList { x, y } => if !self.popup.just_left() {
+                self.search_tabs(id, Some(Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start }));
+            },
+            Command::ProfileCarry { x, y } => self.carry_profile(id, x, y),
+            Command::ChromeHeight { height, panel, side } => {
+                w.side_width = side.clamp(0, 1000);
                 w.chrome_height = height.clamp(0, 1000);
                 w.panel_width = panel.clamp(0, 4000);
             }
@@ -1972,10 +2440,15 @@ impl App {
             }
             Command::Keys => w.send(&crate::shortcuts::describe()),
             Command::Passwords => self.send_passwords(id),
+            Command::PasswordReview => self.review_password(id),
             Command::PasswordShow { id: login } => self.wish(id, keeper::Wish::Show(login)),
             Command::PasswordCopy { id: login } => self.wish(id, keeper::Wish::Copy(login)),
             Command::PasswordRemove { id: login } => self.forget_password(id, login),
             Command::PasswordsImport => self.import_passwords(id),
+            Command::BringLook => self.bring_look(),
+            Command::Bring(wanted) => self.bring_in_from(wanted),
+            Command::BringFile => self.bring_file(id),
+            Command::BringUndo { at, from } => self.bring_undo(id, at, &from),
             Command::PasswordUser { id: login } => if let Some(user) = self.passwords.get(login).map(|l| l.user.clone()) {
                 if window::copy_text(hwnd, &user) {
                     self.notice(id, "Name copied.");
@@ -2015,7 +2488,9 @@ impl App {
             }
             Command::ForgetAutofill => {
                 if self.ask(hwnd, "Delete the names, addresses and other form entries Dust has saved? This can't be undone.", "Delete entries") {
-                    self.forget(Cleared::Autofill);
+                    let result = self.forms.clear();
+                    if result.is_ok() { self.forget(Cleared::Autofill); }
+                    self.check(result);
                 }
             }
             Command::ExtensionAdd { folder } => self.add_extension(id, folder),
@@ -2074,6 +2549,7 @@ impl App {
                 self.fill_taskbar();
             }
             Command::ProfileTear { id: person, x, y } => self.tear_profile(id, &person, x, y),
+            Command::ProfileOver { id: person, at } => self.profile_over(id, &person, at),
             Command::ProfileCopy { from, parts } => self.copy_from_profile(id, &from, &parts),
             Command::NoticeTry => self.try_notice(),
             Command::FilesMenu { x, y, asked } => self.files_menu(id, Anchor { x, y: y + window::top_strip(hwnd), side: Side::End }, asked),
@@ -2085,13 +2561,21 @@ impl App {
             }
             Command::PersonMenu { id: person, x, y } => self.person_menu(id, &person, Anchor { x, y: y + window::top_strip(hwnd), side: Side::Start }),
             Command::ProfileStart { id: person } => self.start_with(person),
-            Command::ProfileShortcut { id: person } => self.profile_shortcut(id, &person),
+            Command::ProfileShortcut { id: person, pictures } => self.profile_shortcut(id, &person, &pictures),
+            Command::ProfileWarm { id: person } => self.warm(&person),
+            Command::WithWindows { on } => self.start_with_windows(id, on),
             Command::ProfileDelete { id: person } => self.delete_profile(id, &person),
             Command::Go { new_tab: true, .. } if w.only.is_some() => {
                 self.refuses(id);
             }
             Command::Go { text, new_tab } => {
                 let private = w.private;
+                if let Some((page, part)) = address::own_page(&text) {
+                    if new_tab {
+                        self.new_tab(id, None);
+                    }
+                    return self.open_own(id, page, &part);
+                }
                 let (url, fallback) = address::resolve_typed(&text, self.search_prefix(private));
                 if new_tab {
                     self.new_tab(id, None);
@@ -2143,6 +2627,13 @@ impl App {
             }
             Command::Rules { change } => self.change_rules(id, change),
             Command::Choose { choice } => self.choose(choice),
+            Command::Memory => self.say_memory(id),
+            Command::FreeMemory => {
+                self.freeing = Some(Instant::now());
+                self.nap();
+            }
+            Command::Pace { smooth } => self.paced(smooth),
+            Command::HardFilms { hard } => self.hard_films(&hard),
             Command::DownloadFolder { change } => self.choose_download_folder(id, change),
             Command::ClearSome { what } => self.clear_some(id, what),
             Command::ResetSettings => self.reset_settings(id),
@@ -2208,6 +2699,10 @@ impl App {
                     w.send(&json!({ "type": "article", "article": article }));
                 }
             }
+            Command::Source => {
+                let content=w.tab().and_then(|t|t.source.as_ref()).map(|(url,text)|json!({"type":"source","url":url,"text":text}));
+                if let Some(content)=content { w.send(&content); }
+            }
             Command::SetSleep { on } => {
                 let saved = self.settings.set_sleep_tabs(on);
                 self.check(saved);
@@ -2267,11 +2762,9 @@ impl App {
                     if !can {
                         t.committed = None;
                     }
-                    self.page(id, |_, core| unsafe {
-                        if can {
-                            let _ = core.GoBack();
-                        }
-                    });
+                    if can {
+                        t.step(true);
+                    }
                 } else {
                     self.close_view(id);
                 }
@@ -2353,7 +2846,7 @@ impl App {
                     ListKind::History => self.history.search(&query),
                     ListKind::Favorites => self.favorites.search(&query),
                 };
-                items.truncate(LIST_LIMIT);
+                items.truncate(if kind == ListKind::History { LIST_LIMIT } else { 5000 });
                 let message = json!({ "type": "list", "kind": kind, "query": query, "items": items });
                 if let Some(w) = self.window(id) {
                     w.send(&message);
@@ -2503,21 +2996,25 @@ impl App {
         for i in 0..self.windows.len() {
             let private = self.windows[i].private;
             let (dark, colors) = (self.dark(private), self.colors(private));
-            self.layout(i, engine::color(&colors["page"]));
+            self.layout(i, &colors);
             self.send_state(i, dark, &colors);
             self.windows[i].move_focus();
         }
         self.save_session();
         if self.windows.is_empty() {
-            unsafe { PostQuitMessage(0) };
+            self.wait_or_leave();
+        } else {
+            self.stop_waiting();
         }
         self.follow_files();
         self.settle_notices();
         self.notices_later();
     }
 
-    fn layout(&mut self, i: usize, color: COREWEBVIEW2_COLOR) {
-        let place = self.tools;
+    fn layout(&mut self, i: usize, colors: &browser_core::look::Palette) {
+        let (color, place) = (engine::color(&colors["page"]), self.tools);
+        let light = self.light();
+        let (floats, joined, corners) = (self.look.style.frame == "float", self.look.style.tabs == "joined", i32::from(self.look.style.corners));
         let w = &mut self.windows[i];
         // Nobody sees a minimized window, so its page may rest too. Sound goes on.
         if w.aside || window::is_minimized(w.hwnd) {
@@ -2541,33 +3038,41 @@ impl App {
             _ => {}
         }
         let (width, height) = window::client_size(w.hwnd);
-        let web = w.tab().is_some_and(|t| t.is_web());
+        // A page that is faster than the interface waits until there is a toolbar above it.
+        let web = w.tab().is_some_and(|t| t.is_web()) && (w.chrome_height > 0 || w.fullscreen.is_some());
         let (top, chrome) = if w.fullscreen.is_some() { (0, 0) } else { (window::top_strip(w.hwnd), w.chrome_height) };
         let split = (top + chrome).min(height);
         // The interface needs the whole window until it has measured its own toolbar.
         let panel = if w.panel.is_some() && w.fullscreen.is_none() { w.panel_width.min(width / 2) } else { 0 };
         // The panel is at the end of the lines, so at the left in Arabic.
-        let (from, until) = if from_right() { (panel, width) } else { (0, width - panel) };
+        // In a frame that floats the page has some of it around, see `#middle` in ui.css.
+        let gap = if floats && w.fullscreen.is_none() { window::scaled(w.hwnd, 8) } else { 0 };
+        let beside = if panel > 0 { panel + 2 * gap } else { gap };
+        // Tabs at the side are at the start of the lines.
+        let side = if w.fullscreen.is_none() { w.side_width.min(width / 2) } else { 0 };
+        let before = if side > 0 { side + 2 * gap } else { gap };
+        let (from, until) = if from_right() { (beside, width - before) } else { (before, width - beside) };
+        let bottom = height - gap;
         let docked = web && w.fullscreen.is_none() && w.tab().and_then(|t| t.tools.as_ref()).is_some_and(Tools::is_docked);
         // The page always keeps some room of its own.
         let tools = docked.then(|| match place.side {
             ToolsSide::Bottom => {
-                let size = window::scaled(w.hwnd, place.height).min(height - split - window::scaled(w.hwnd, 120)).max(window::scaled(w.hwnd, 120));
-                RECT { left: from, top: (height - size).max(split), right: until, bottom: height }
+                let size = window::scaled(w.hwnd, place.height).min(bottom - split - window::scaled(w.hwnd, 120)).max(window::scaled(w.hwnd, 120));
+                RECT { left: from, top: (bottom - size).max(split), right: until, bottom }
             }
             _ => {
-                let size = window::scaled(w.hwnd, place.width).min(width - panel - window::scaled(w.hwnd, 220)).max(window::scaled(w.hwnd, 200));
-                RECT { left: (until - size).max(from), top: split, right: until, bottom: height }
+                let size = window::scaled(w.hwnd, place.width).min(width - panel - side - window::scaled(w.hwnd, 220)).max(window::scaled(w.hwnd, 200));
+                RECT { left: (until - size).max(from), top: split, right: until, bottom }
             }
         });
         // It lies behind the website, so with a side panel or tools it can fill the window.
         let divided = w.fullscreen.is_none() && (w.split().is_some() || w.edge.is_some());
-        let ui_bottom = if web && w.chrome_height > 0 && panel == 0 && tools.is_none() && !divided { split } else { height };
+        let ui_bottom = if web && w.chrome_height > 0 && panel == 0 && side == 0 && tools.is_none() && !divided && gap == 0 { split } else { height };
         let ui = RECT { left: 0, top, right: width, bottom: ui_bottom };
         let site = match (tools, place.side) {
             (Some(t), ToolsSide::Bottom) => RECT { left: from, top: split, right: until, bottom: t.top },
-            (Some(t), _) => RECT { left: from, top: split, right: t.left, bottom: height },
-            _ => RECT { left: from, top: split, right: until, bottom: height },
+            (Some(t), _) => RECT { left: from, top: split, right: t.left, bottom },
+            _ => RECT { left: from, top: split, right: until, bottom },
         };
         // Narrower than its room, the page stands in the middle of it.
         let site = match w.tab().and_then(|t| t.page_width).map(|width| window::scaled(w.hwnd, width)).filter(|width| tools.is_some() && *width < site.right - site.left) {
@@ -2582,6 +3087,9 @@ impl App {
         if w.last_layout == Some(layout) && w.parts == parts || width == 0 {
             return;
         }
+        // Pages beside each other have a line of ours above them, and joined tabs have the toolbar.
+        let rounded: Vec<_> = if gap == 0 || !web { Vec::new() } else if parts.is_empty() { vec![(site, !joined && tools.is_none())] } else { parts.iter().map(|p| (p.page, false)).collect() };
+        let ends = [&colors["strip"], &colors["strip-end"]].map(|c| { let c = engine::color(c); [c.R, c.G, c.B] });
         w.parts = parts;
         w.last_layout = Some(layout);
         unsafe {
@@ -2610,6 +3118,9 @@ impl App {
                         let _ = controller.SetBounds(part.unwrap_or(site));
                     }
                     let _ = controller.SetIsVisible(front);
+                    if light && let Some(core) = &t.core {
+                        engine::keep_less(core, !front);
+                    }
                     // Showing a sleeping page wakes it.
                     t.hidden = if front { None } else { t.hidden.or_else(|| Some(Instant::now())) };
                     t.asleep &= !front;
@@ -2619,11 +3130,17 @@ impl App {
                 }
             }
         }
+        let (hwnd, flip) = (w.hwnd, from_right());
+        window::round_pages(hwnd, &rounded, window::scaled(hwnd, corners * 13 / 10), |x| {
+            let share = f64::from(if flip { width - x } else { x }) / f64::from(width.max(1));
+            std::array::from_fn(|i| (f64::from(ends[0][i]) + (f64::from(ends[1][i]) - f64::from(ends[0][i])) * share).round() as u8)
+        });
     }
 
     fn send_state(&mut self, i: usize, dark: bool, colors: &browser_core::look::Palette) {
         let w = &self.windows[i];
         let Some(t) = w.tabs.iter().find(|t| t.id == w.active) else { return };
+        let motion = self.motion();
         let url = t.url();
         let security = site::security(w, t);
         // Shown in place of the host, and only on a connection that is known to lead to the search engine.
@@ -2681,13 +3198,15 @@ impl App {
             "later": work.later.len(), "strayed": work.strayed.as_ref().map(display_host) }));
         let blank = if t.is_web() && t.from_page { "about:blank" } else { "" };
         let engine = search::engine_name(self.search_prefix(w.private));
+        // Only the first of them go along. The number says when any of them changed.
+        let favorites_mark = self.favorites.search("").iter().fold(0u32, |sum, p| p.url.bytes().chain(p.title.bytes()).fold(sum, |sum, b| (sum ^ u32::from(b)).wrapping_mul(0x0100_0193)));
         let state = json!({
             "type": "state", "private": w.private, "dark": dark, "maximized": window::is_maximized(w.hwnd),
             "fullscreen": w.fullscreen.is_some(), "active": w.active, "view": t.view_name(),
             "focus": focus, "enough": self.enough(t), "panel": w.panel, "colors": colors, "look": self.look,
             "groups": w.groups.iter().filter(|_| w.only.is_none()).map(|(id, g)| json!({ "id": id, "name": g.name, "color": g.color, "folded": g.hidden(), "away": g.away })).collect::<Vec<_>>(),
             "saved": if w.private || w.only.is_some() { Vec::new() } else { self.describe_groups(w) },
-            "profile": self.me(), "profiles": self.profiles.list, "start": self.profiles.start,
+            "profile": self.me(), "profiles": self.profiles.list, "row": self.row_of(w), "light": motion != Motion::Full, "bare": motion == Motion::Bare, "paced": self.settings.power() == Power::Fitting && !window::in_background(), "start": self.profiles.start,
             "failed": match t.view { View::Failed { why, http } => Some(json!({ "why": why, "http": http, "name": t.error_name })), _ => None },
             "tools": w.tools.map(|r| json!({ "side": self.tools.side, "left": r.left, "top": r.top, "width": r.right - r.left, "height": r.bottom - r.top, "page": t.page_width })),
             "split": (!w.parts.is_empty()).then(|| {
@@ -2706,7 +3225,7 @@ impl App {
             "host": url.map_or(blank.to_owned(), display_host),
             "search": search, "security": security, "loading": t.loading, "can_back": t.can_back() || !matches!(t.view, View::Web | View::Start | View::Failed { .. }) || (t.view == View::Start && t.committed.is_some()),
             "can_forward": t.can_forward(), "prompt": prompt, "find": find, "notice": w.notice, "readable": t.view == View::Reader || t.is_web() && t.readable,
-            "favorites": self.favorites.search(""), "blocked": t.committed.as_ref().filter(|_| t.is_web()).and_then(address::blocked_search),
+            "favorites": self.favorites.search("").into_iter().take(100).collect::<Vec<_>>(), "favorites_mark": favorites_mark, "blocked": t.committed.as_ref().filter(|_| t.is_web()).and_then(address::blocked_search),
             "trap": crate::guard::trap(t.id).filter(|_| t.is_web()).map(|text| text.chars().take(300).collect::<String>()),
             "favorite": t.is_web() && t.page().is_some_and(|u| self.favorites.contains(u.as_str())),
             "can_favorite": t.is_web() && t.page().is_some(),
@@ -2716,7 +3235,7 @@ impl App {
                 "language": self.settings.language(), "restore": self.settings.restore_tabs(), "frequent": self.settings.show_frequent(), "sleep": self.settings.sleep_tabs(), "passwords": self.settings.save_passwords(), "fill_asks": self.settings.fill_asks(), "autofill": self.settings.autofill(),
                 "tracking": self.settings.tracking(), "folder": self.download_folder(), "own_folder": self.settings.download_folder().is_some(), "ask_download": self.settings.ask_download(),
                 "sleep_after": self.settings.sleep_after(), "notice_sound": self.settings.notice_sound(), "notice_top": self.settings.notice_top(), "notice_text": self.settings.notice_text(), "zoom": self.settings.zoom(), "focus_minutes": self.settings.focus_minutes(), "focus_stay": self.settings.focus_stay(), "focus_hush": self.settings.focus_hush(), "focus_plain": self.settings.focus_plain(), "focus_tell": self.settings.focus_tell(), "focus_rounds": self.settings.focus_rounds(), "focus_rest": self.settings.focus_rest(), "focus_sound": self.settings.focus_sound(), "count_time": self.settings.count_time(),
-                "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "light_films": self.settings.light_films(), "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
+                "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "films": self.settings.films(), "films_left_out": self.settings.films_left_out(), "power": self.settings.power(), "stay_ready": self.settings.stay_ready(), "with_windows": self.with_windows, "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
                 "swatches": SWATCHES, "buttons": BUTTONS, "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
         });
         let text = state.to_string();
@@ -2759,7 +3278,9 @@ impl App {
         };
         if session != self.saved_session {
             let saved = self.sessions.save(&session);
-            self.saved_session = session;
+            if saved.is_ok() {
+                self.saved_session = session;
+            }
             self.check(saved);
         }
     }
@@ -2767,7 +3288,10 @@ impl App {
 
 /// What to remember of a tab for the next start: its page, or that it shows the homepage.
 fn kept_as(tab: &Tab) -> Option<String> {
-    if tab.view == View::Start { Some(HOME.to_owned()) } else { tab.page().map(Url::to_string) }
+    if tab.view == View::Source { None }
+    else if tab.view == View::Start { Some(HOME.to_owned()) }
+    else if tab.view.is_own() { Some(format!("dust://{}", tab.view_name())) }
+    else { tab.pending.as_ref().or_else(|| tab.page()).or_else(||tab.url()).filter(|u| matches!(u.scheme(), "http" | "https")).map(Url::to_string) }
 }
 
 /// How many tabs are pinned; they always come first.
@@ -2813,5 +3337,5 @@ fn hosts(pages: &[PageEntry]) -> Vec<String> {
 
 fn entry(url: &Url, title: String) -> PageEntry {
     let at = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    PageEntry { url: url.to_string(), title, at }
+    PageEntry { url: url.to_string(), title, at, ..Default::default() }
 }

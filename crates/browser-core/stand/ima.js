@@ -1,0 +1,24 @@
+// Players ask this for advertisements before a film. It answers that there are none, and they go on.
+(() => {
+  if (window.google?.ima?.VERSION) return;
+  const nothing = () => {}, ima = {};
+  class Ears { constructor() { this.ears = new Map; } addEventListener(types, f, _, on) { for (const t of [types].flat()) { if (!this.ears.has(t)) this.ears.set(t, new Set); this.ears.get(t).add(on ? f.bind(on) : f); } } removeEventListener(types, f) { for (const t of [types].flat()) this.ears.get(t)?.delete(f); } tell(e) { for (const f of this.ears.get(e.type) ?? []) try { f(e); } catch (x) { console.error(x); } } }
+  const loose = own => new Proxy(class { constructor() { return new Proxy(Object.assign(this, own), { get: (t, k) => k in t ? t[k] : typeof k === "string" && k !== "then" ? /^(get|is)/.test(k) ? () => undefined : nothing : undefined }); } }, {});
+  class AdError extends Error { constructor() { super("The VAST response document is empty."); this.name = "AdError"; } getErrorCode() { return 1009; } getInnerError() { return null; } getMessage() { return this.message; } getType() { return "adLoadError"; } getVastErrorCode() { return 303; } toString() { return "AdError 1009: " + this.message; } }
+  AdError.ErrorCode = { UNKNOWN_ERROR: 900, VAST_EMPTY_RESPONSE: 1009, VAST_NO_ADS_AFTER_WRAPPER: 303 }; AdError.Type = { AD_LOAD: "adLoadError", AD_PLAY: "adPlayError" };
+  class AdErrorEvent { constructor(error, about) { this.type = "adError"; this.error = error; this.about = about; } getError() { return this.error; } getUserRequestContext() { return this.about; } } AdErrorEvent.Type = { AD_ERROR: "adError" };
+  const names = ["ad_break_ready", "adBuffering", "ad_canceled", "ad_metadata", "allAdsCompleted", "click", "complete", "contentPauseRequested", "contentResumeRequested", "durationChange", "expandedChanged", "firstquartile", "impression", "interaction", "linearChange", "loaded", "log", "midpoint", "pause", "resume", "skip", "skippableStateChanged", "start", "thirdquartile", "userClose", "videoClicked", "videoIconClicked", "viewable_impression", "volumeChange", "mute"];
+  class AdEvent { constructor(type) { this.type = type; } getAd() { return null; } getAdData() { return {}; } }
+  AdEvent.Type = Object.fromEntries([...names.map(n => [n.replace(/([a-z])([A-Z])/g, "$1_$2").toUpperCase(), n]), ["AD_BREAK_READY", "adBreakReady"], ["AD_CAN_PLAY", "adCanPlay"], ["AD_METADATA", "adMetadata"], ["AD_PROGRESS", "adProgress"], ["FIRST_QUARTILE", "firstquartile"], ["THIRD_QUARTILE", "thirdquartile"], ["STARTED", "start"], ["PAUSED", "pause"], ["RESUMED", "resume"], ["SKIPPED", "skip"], ["VOLUME_CHANGED", "volumeChange"], ["VOLUME_MUTED", "mute"], ["VIDEO_CLICKED", "videoClicked"], ["USER_CLOSE", "userClose"]]);
+  class AdsManagerLoadedEvent { constructor(type) { this.type = type; } } AdsManagerLoadedEvent.Type = { ADS_MANAGER_LOADED: "adsManagerLoaded" };
+  const settings = loose({ getLocale: () => "", setLocale: nothing });
+  class AdsLoader extends Ears { constructor() { super(); this.own = new settings; } contentComplete() {} destroy() {} getSettings() { return this.own; } getVersion() { return ima.VERSION; } requestAds(_, about) { setTimeout(() => this.tell(new AdErrorEvent(new AdError, about)), 1); } }
+  class AdsManager extends Ears { init() {} start() {} stop() {} pause() {} resume() {} skip() {} destroy() {} resize() {} collapse() {} expand() {} discardAdBreak() {} getCuePoints() { return []; } getRemainingTime() { return 0; } getVolume() { return 1; } setVolume() {} getAdSkippableState() { return false; } isCustomClickTrackingUsed() { return false; } isCustomPlaybackUsed() { return false; } updateAdsRenderingSettings() {} }
+  class AdDisplayContainer { initialize() {} destroy() {} }
+  Object.assign(ima, {
+    VERSION: "3.700.0", AdDisplayContainer, AdError, AdErrorEvent, AdEvent, AdsLoader, AdsManager, AdsManagerLoadedEvent, settings: new settings, ImaSdkSettings: Object.assign(settings, { CompanionBackfillMode: { ALWAYS: "always", ON_MASTER_AD: "on_master_ad" }, VpaidMode: { DISABLED: 0, ENABLED: 1, INSECURE: 2 } }),
+    AdsRequest: class { setAdWillAutoPlay() {} setAdWillPlayMuted() {} setContinuousPlayback() {} }, AdsRenderingSettings: class {}, CompanionAdSelectionSettings: Object.assign(class {}, { CreativeType: { ALL: "All", FLASH: "Flash", IMAGE: "Image" }, ResourceType: { ALL: "All", HTML: "Html", IFRAME: "IFrame", STATIC: "Static" }, SizeCriteria: { IGNORE: "IgnoreSize", SELECT_EXACT_MATCH: "SelectExactMatch", SELECT_NEAR_MATCH: "SelectNearMatch" } }),
+    ViewMode: { FULLSCREEN: "fullscreen", NORMAL: "normal" }, UiElements: { AD_ATTRIBUTION: "adAttribution", COUNTDOWN: "countdown" }, OmidAccessMode: { DOMAIN: "domain", FULL: "full", LIMITED: "limited" }, OmidVerificationVendor: {}, AdCuePoints: class {}, UniversalAdIdInfo: class {}, AdPodInfo: class {}, Ad: class {},
+  });
+  (window.google ??= {}).ima = ima;
+})();
