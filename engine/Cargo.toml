@@ -1,0 +1,32 @@
+# Dust View: Dust's own rendering engine.
+# A workspace of its own, so that building Dust Browser never touches it and the other way round.
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace.dependencies]
+dust-memory = { path = "crates/dust-memory" }
+dust-js = { path = "crates/dust-js" }
+dust-html = { path = "crates/dust-html" }
+dust-css = { path = "crates/dust-css" }
+dust-layout = { path = "crates/dust-layout" }
+dust-svg = { path = "crates/dust-svg" }
+dust-render = { path = "crates/dust-render" }
+dust-net = { path = "crates/dust-net" }
+dust-media = { path = "crates/dust-media" }
+windows = "0.62.2"
+windows-numerics = "0.3.1"
+# What `implement` of `windows` refers to; part of it anyway.
+windows-core = "0.62.2"
+
+[profile.release]
+lto = "thin"
+
+# Without this, a page nested as deep as is allowed needs most of a main thread's stack.
+[profile.dev]
+opt-level = 1

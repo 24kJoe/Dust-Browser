@@ -1,0 +1,8 @@
+[package]
+name = "dust-html"
+description = "HTML tokenizer, tree builder and DOM of Dust View"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]

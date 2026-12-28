@@ -1,0 +1,9 @@
+[package]
+name = "dust-css"
+description = "CSS parser, selectors, cascade and computed styles of Dust View"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+dust-html.workspace = true

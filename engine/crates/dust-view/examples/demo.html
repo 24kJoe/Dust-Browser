@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dust View demo</title>
+<style>
+  :root { --ink: #1f2430; --quiet: #667085; --accent: #0f766e; --line: #e3e6eb; --card: #fff }
+  * { box-sizing: border-box }
+  body { margin: 0; font: 16px/1.55 "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #f5f6f8 }
+  a { color: var(--accent) }
+  a:hover { color: #b45309 }
+  header { background: linear-gradient(120deg, #134e4a, #0f766e 55%, #65a30d); color: white; padding: 40px 32px }
+  header h1 { margin: 0 0 8px; font-size: clamp(28px, 5vw, 44px); letter-spacing: -0.5px }
+  header p { margin: 0; max-width: 56ch; opacity: .9 }
+  nav { display: flex; gap: 20px; align-items: center; padding: 12px 32px; background: var(--card); border-bottom: 1px solid var(--line) }
+  nav .push { margin-left: auto; color: var(--quiet) }
+  main { max-width: 1040px; margin: 0 auto; padding: 32px }
+  h2 { margin: 32px 0 12px; font-size: 22px }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 18px; box-shadow: 0 2px 8px rgba(16, 24, 40, .08) }
+  .card:hover { border-color: var(--accent); background: #f0fdfa }
+  .card h3 { margin: 0 0 6px; font-size: 17px }
+  .card p { margin: 0; color: var(--quiet); font-size: 14px }
+  .note { float: right; width: 230px; margin: 4px 0 12px 20px; padding: 12px 16px; background: #fef3c7; border-left: 4px solid #f59e0b; font-size: 14px }
+  .initial { float: left; margin: 4px 10px 0 0; font: 700 52px/46px Georgia, serif; color: var(--accent) }
+  .row { display: flex; flex-wrap: wrap; gap: 10px }
+  .tag { padding: 4px 12px; border-radius: 999px; background: #ccfbf1; color: #115e59; font-size: 13px }
+  table { border-collapse: collapse; width: 100%; background: var(--card) }
+  th, td { border: 1px solid var(--line); padding: 8px 12px; text-align: left }
+  tr:nth-child(even) td { background: #fafbfc }
+  .scroll { height: 130px; overflow: auto; border: 1px solid var(--line); background: var(--card); padding: 0 16px }
+  .borders { display: flex; gap: 16px; flex-wrap: wrap }
+  .borders div { width: 120px; padding: 14px; background: var(--card); text-align: center; font-size: 13px }
+  .badge { position: relative }
+  .badge::after { content: "new"; position: absolute; top: -8px; right: -8px; background: #dc2626; color: white; font-size: 11px; padding: 1px 7px; border-radius: 9px }
+  pre { background: #1f2430; color: #d7dce5; padding: 16px; border-radius: 8px; overflow: auto; font: 14px/1.5 Consolas, monospace }
+  form { display: flex; flex-wrap: wrap; gap: 10px; align-items: center }
+  #what, select, button { font: inherit; padding: 6px 10px; border: 1px solid #c3c9d4; border-radius: 6px }
+  select { padding-right: 26px }
+  button { background: var(--accent); color: white; border-color: var(--accent); cursor: pointer }
+  button:hover { background: #115e59 }
+  #list .done { color: var(--quiet); text-decoration: line-through }
+  footer { padding: 24px 32px; color: var(--quiet); border-top: 1px solid var(--line) }
+  @media (max-width: 600px) { main { padding: 16px } nav { padding: 12px 16px } }
+</style>
+</head>
+<body>
+<header>
+  <h1>Drawn by Dust View</h1>
+  <p>This page is parsed, styled, laid out and drawn by an engine written from scratch in Rust.</p>
+</header>
+<nav><a href="#layout">Layout</a> <a href="#text">Text</a> <a href="#script">Forms and scripts</a> <a href="#more">More</a> <a href="https://example.com">example.com</a> <span class="push">Try selecting text</span></nav>
+<main>
+  <h2 id="layout">Layout</h2>
+  <div class="grid">
+    <div class="card"><h3>Block and inline</h3><p>Margins collapse, lines wrap, and <b>bold</b> sits beside <i>italic</i> on one baseline.</p></div>
+    <div class="card badge"><h3>Flexbox</h3><p>Growing, shrinking, wrapping, gaps, and automatic margins.</p></div>
+    <div class="card"><h3>Grid</h3><p>These cards sit in as many columns as fit. Make the window narrower.</p></div>
+    <div class="card"><h3>Position</h3><p>The red badge is placed relative to its card.</p></div>
+  </div>
+
+  <h2>Floats</h2>
+  <div class="note">This box floats on the right, and the text makes room for it. Below its end, lines are as wide as the page again.</div>
+  <p><span class="initial">F</span>loats came before flexbox and grid, and many pages still stand on them: pictures inside of articles, side bars, whole columns. The first letter of this paragraph is one too, and three lines begin beside it.</p>
+  <p>A paragraph that begins next to a float does not know about it. Only its lines get shorter, one after the other, for as long as there is something in their way. After that they reach from one edge to the other, as this one may do in a window that is wide enough for it.</p>
+
+  <h2 id="text" style="clear: both">Text</h2>
+  <p>Accents such as café and naïve, other scripts such as Ελληνικά, Кириллица, 日本語 and العربية, and emoji 🎉 come from the fonts of Windows. Text can be <u>underlined</u>, <s>struck out</s>, <mark>marked</mark>, <small>small</small>, or <code>code</code>, with H<sub>2</sub>O and x<sup>2</sup>.</p>
+  <div class="row"><span class="tag">html</span><span class="tag">css</span><span class="tag">layout</span><span class="tag">render</span><span class="tag">net</span></div>
+  <ol><li>One thing<ul><li>with a part</li><li>and another</li></ul></li><li>And a second</li></ol>
+  <pre>let view = DustView::new(window, bounds)?;
+view.navigate("https://example.com");</pre>
+
+  <h2 id="more">More</h2>
+  <div class="borders">
+    <div style="border: 3px solid #0f766e">solid</div>
+    <div style="border: 3px dashed #b45309">dashed</div>
+    <div style="border: 3px dotted #7c3aed">dotted</div>
+    <div style="border: 6px double #be123c">double</div>
+    <div style="border-left: 8px solid #0369a1; border-top: 8px solid #f59e0b">mixed</div>
+    <div style="border-radius: 30px 0; background: radial-gradient(#fde68a, #f59e0b)">radial</div>
+  </div>
+  <h2>Drawings</h2>
+  <svg width="420" height="100" viewBox="0 0 420 100">
+    <defs>
+      <linearGradient id="sky"><stop stop-color="#0f766e"/><stop offset="1" stop-color="#7c3aed"/></linearGradient>
+      <mask id="moon"><circle cx="50" cy="50" r="40" fill="white"/><circle cx="68" cy="40" r="34" fill="black"/></mask>
+      <path id="star" d="M0-20l6 13h14l-11 9 4 15-13-9-13 9 4-15-11-9h14z"/>
+    </defs>
+    <rect width="420" height="100" rx="14" fill="url(#sky)"/>
+    <rect width="100" height="100" fill="#fde68a" mask="url(#moon)"/>
+    <use href="#star" x="130" y="50" fill="#fff"/>
+    <use href="#star" transform="translate(180 50) rotate(20)" fill="none" stroke="#fff" stroke-width="2"/>
+    <text x="310" y="60" text-anchor="middle" font-size="26" fill="#fff">SVG, always sharp</text>
+  </svg>
+  <h2 id="script">Forms and scripts</h2>
+  <div class="card">
+    <form id="add">
+      <input id="what" placeholder="Something to do" size="28">
+      <select id="when"><option>today</option><option>tomorrow</option><option>some day</option></select>
+      <label><input type="checkbox" id="important"> important</label>
+      <button>Add</button>
+    </form>
+    <ul id="list"></ul>
+    <p id="count"></p>
+  </div>
+  <script>
+    // Runs in dust-js, the interpreter of this engine.
+    const list = document.getElementById('list'), count = document.getElementById('count');
+    const things = [{ text: 'Read this page', when: 'today', done: true }, { text: 'Click on one of these lines', when: 'today' }];
+    function show() {
+      list.replaceChildren(...things.map((thing) => {
+        const line = document.createElement('li');
+        line.textContent = `${thing.text} (${thing.when})`;
+        line.className = thing.done ? 'done' : '';
+        line.style.fontWeight = thing.important ? 'bold' : '';
+        line.addEventListener('click', () => { thing.done = !thing.done; show(); });
+        return line;
+      }));
+      count.textContent = `${things.filter((thing) => !thing.done).length} of ${things.length} left. It is ${new Date().toLocaleTimeString()}.`;
+    }
+    document.getElementById('add').addEventListener('submit', (event) => {
+      event.preventDefault();
+      const what = document.getElementById('what');
+      if (!what.value.trim()) return what.focus();
+      things.push({ text: what.value.trim(), when: document.getElementById('when').value, important: document.getElementById('important').checked });
+      event.target.reset();
+      show();
+    });
+    show();
+    setInterval(show, 1000);
+  </script>
+  <h2>Table</h2>
+  <table>
+    <tr><th>Crate</th><th>What it does</th></tr>
+    <tr><td>dust-html</td><td>Reads HTML into a document</td></tr>
+    <tr><td>dust-css</td><td>Reads CSS and works out styles</td></tr>
+    <tr><td>dust-layout</td><td>Gives everything a place</td></tr>
+    <tr><td>dust-svg</td><td>Reads drawings</td></tr>
+    <tr><td>dust-js</td><td>Runs scripts</td></tr>
+  </table>
+  <h2>A box that scrolls by itself</h2>
+  <div class="scroll"><p>First line.</p><p>Second line.</p><p>Third line.</p><p>Fourth line.</p><p>Fifth line.</p><p>The end.</p></div>
+</main>
+<footer>Made from nothing but text. <a href="mailto:someone@example.com">A link to an address for mail</a> is left to the program.</footer>
+</body>
+</html>

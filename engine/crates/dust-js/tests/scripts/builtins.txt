@@ -1,0 +1,119 @@
+()=>[[3,1,10,2].sort(),[3,1,10,2].sort((a,b)=>a-b),['b',,'a',undefined].sort(),[1,2,3].reverse(),[1,2,3,4].slice(-2),[1,2,3].concat(4,[5,[6]])] => [[1,10,2,3],[1,2,3,10],["a","b",undefined,<hole>],[3,2,1],[3,4],[1,2,3,4,5,[6]]]
+()=>{ let a=[1,2,3,4,5]; let r=a.splice(1,2,'x','y','z'); return [a,r,a.splice(-1),a,a.splice(1),a] } => [[1],[2,3],[5],[1],["x","y","z",4],[1]]
+()=>[[1,[2,[3,[4]]]].flat(),[1,[2,[3,[4]]]].flat(Infinity),[1,2].flatMap(x=>[x,x*2]),Array.from({length:3},(_, i)=>i*i),Array.of(7),Array(3),new Array => [[1,2,[3,[4]]],[1,2,3,4],[1,2,2,4],[0,1,4],[7],[<hole>,<hole>,<hole>],[2,3]]
+()=>[[1,2,3].indexOf(2),[NaN].indexOf(NaN),[NaN].includes(NaN),[1,2,1].lastIndexOf(1),[1,2,3].find(x=>x>1),[1,2,3].findLast(x=>x<3),[1,2].findIndex(x= => [1,-1,true,2,2,2,-1,3]
+()=>[[1,2,3].reduce((a,b)=>a+b),[1,2,3].reduceRight((a,b)=>a+'-'+b),[1,2].every(x=>x),[0].some(x=>x),[1,2,3].fill(0,1),[1,2,3,4,5].copyWithin(0,3),[1, => [6,"3-2-1",true,false,[1,0,0],[4,5,3,4,5],"1-2-3",",,1"]
+()=>[].reduce((a,b)=>a) => throws TypeError
+()=>{ let a=[1,2,3]; a.length=1; a[3]=4; return [a,a.length,2 in a] } => [[1,<hole>,<hole>,4],4,false]
+()=>{ let a=[]; a.length=-1 } => throws RangeError
+()=>{ let a=[1]; a.foo=2; a['1']=5; return [Object.keys(a),a.length] } => [["0","1","foo"],2]
+()=>[[3,1,2].toSorted(),[1,2,3].toReversed(),[1,2,3].toSpliced(1,1,9,9),[1,2,3].with(1,8),[...[1,2].entries()],[...[5].keys()],[...['q'].values()]] => [[1,2,3],[3,2,1],[1,9,9,3],[1,8,3],[[0,1],[1,2]],[0],["q"]]
+()=>[Array.isArray([]),Array.isArray({}),[1,2]+'',[[]]+'',String([1,[2,3]]),[1,2,3].toString()] => [true,false,"1,2","","1,2,3","1,2,3"]
+()=>{ let a=[1,2]; a[2]=a; return a.join() } => 1,2,
+()=>{ let r=[]; [1,,3].forEach((v,i)=>r.push(i)); return [r,[1,,3].map(x=>x*2),Object.keys([1,,3])] } => [[0,2],[2,<hole>,6],["0","2"]]
+()=>Array.prototype.map.call('abc',x=>x+x) => ["aa","bb","cc"]
+()=>Array.prototype.push.call({length:1},5) => 2
+()=>{ let o={length:0}; Array.prototype.push.call(o,'a','b'); return [o,Array.prototype.slice.call(o,1),Array.prototype.join.call(o,'+')] } => [{0:"a",1:"b",length:2},["b"],"a+b"]
+()=>{ let a=[5,1,4].sort(()=>0); let big=Array.from({length:100},(_, i)=>({k:i%3,i})); big.sort((x,y)=>x.k-y.k); return [a,big.slice(0,40).map(x=>x.i) => [[5,1,4],[0,3,6,9,12,15,18,21,24,27,30,33,36,39,42,45,48,51,54,57,60,63,66,69,72,75,78,81,84,87,90,93,96,99,1,4,7,10,13,16]]
+()=>[...new Map([[1,2],['a',{b:1}]])] => [[1,2],["a",{b:1}]]
+()=>{ let m=new Map([[NaN,1],[0,2]]); m.set(-0,3); return [m.get(NaN),m.get(0),m.size,m.delete(0),m.has(0),[...m.keys()],Object.is([...new Set([-0])][ => [1,3,2,true,false,[NaN],true]
+()=>{ let m=new Map([[1,1],[2,2],[3,3]]); let r=[]; for (let [k] of m){ r.push(k); if(k==1){ m.delete(2); m.set(4,4) } } return r } => [1,3,4]
+()=>{ let s=new Set([1,2,3]); let r=[]; s.forEach((v,k,q)=>{ r.push(v===k&&q===s); s.delete(3) }); return r } => [true,true]
+()=>[new Set([1,2,3]).union(new Set([4])),new Set([1,2,3]).intersection(new Set([2,3,9])),new Set([1,2]).difference(new Set([2])),new Set([1,2]).symme => [Set[1,2,3,4],Set[2,3],Set[1],Set[1,3],true]
+()=>{ let w=new WeakMap,k={}; w.set(k,1); return [w.get(k),w.has({}),w.delete(k),w.has(k)] } => [1,false,true,false]
+()=>new WeakMap().set(1,1) => throws TypeError
+()=>Map() => throws TypeError
+()=>new Map([1]) => throws TypeError
+()=>Object.groupBy([1,2,3],x=>x%2?'odd':'even') => {odd:[1,3],even:[2]}
+()=>Map.groupBy([1,2,3],x=>x%2) => Map[[1,[1,3]],[0,[2]]]
+()=>Object.fromEntries([['a',1],['b',2]]) => {a:1,b:2}
+()=>Object.entries({a:1,b:[2]}) => [["a",1],["b",[2]]]
+()=>Object.assign({a:1},{b:2},null,{a:3}) => {a:3,b:2}
+()=>Object.getOwnPropertyNames('ab') => ["0","1","length"]
+()=>Object.getOwnPropertyDescriptor([1],'length') => {value:1,writable:true,enumerable:false,configurable:false}
+()=>Object.create({a:1},{b:{value:2,enumerable:true}}).b => 2
+()=>[Object.isFrozen(Object.freeze({a:1})),Object.isSealed(Object.seal({a:1})),Object.isFrozen('a'),Object.isExtensible(Object.preventExtensions({}))] => [true,true,true,false]
+()=>[Object.is(NaN,NaN),Object.is(0,-0)] => [true,false]
+()=>['abc'.at(-1),'abc'.charAt(1),'abc'.charCodeAt(1),'abc'.charCodeAt(9),'😀'.codePointAt(0),'abc'[1],'abc'[5],'abcabc'.indexOf('c',3),'abcabc'.lastI => ["c","b",98,NaN,128512,"b",undefined,5,3,true]
+()=>['abc'.slice(-2),'abc'.substring(2,0),'abc'.substr(-2,1),' a b '.trim()+'|',' a'.trimStart(),'a '.trimEnd()+'|','5'.padStart(3,'0'),'5'.padEnd(3,' => ["bc","ab","b","a b|","a","a|","005","5ab","ababab","aXXbX","a1b3"]
+()=>['a,b,c'.split(',',2),'abc'.split(''),'abc'.split(),''.split(','),''.split(''),'a1b2'.split(/\d/),'a1b2'.split(/(\d)/),'abc'.split(/(?:)/)] => [["a","b"],["a","b","c"],["abc"],[""],[],["a","b",""],["a","1","b","2",""],["a","b","c"]]
+()=>['ABC'.toLowerCase(),'straße'.toUpperCase(),'İ'.toLowerCase().length,'abc'.localeCompare('abd'),'a'.localeCompare('B'),'a'.localeCompare('A'),'é'. => ["abc","STRASSE",2,-1,-1,-1,2,1]
+()=>'abc'.repeat(-1) => throws RangeError
+()=>String(Symbol('x')) => Symbol(x)
+()=>Symbol('x')+'' => throws TypeError
+()=>[Symbol.for('a')===Symbol.for('a'),Symbol.keyFor(Symbol.for('a')),Symbol('d').description,Symbol().description] => [true,"a","d",undefined]
+()=>[String.fromCharCode(72,105),String.fromCodePoint(128512),String.raw`a\n${1}`,'a-b_c'.replace(/[-_](.)/g,(_, c)=>c.toUpperCase())] => ["Hi","😀","a\\n1","aBC"]
+()=>['x'.concat(1,null),'abc'.startsWith('b',1),'abc'.endsWith('b',2),'a\nb'.match(/^b$/m).index,'aBc'.search(/[A-Z]/),'test'.match(/t/g),'test'.match => ["x1null",true,true,2,1,["t","t"],null,["es","e","s"]]
+()=>[...'a1b22'.matchAll(/([a-z])(\d+)/g)].map(m=>[m[0],m[1],m[2],m.index]) => [["a1","a","1",0],["b22","b","22",2]]
+()=>'2020-01-02'.replace(/(?<y>\d+)-(?<m>\d+)-(?<d>\d+)/,'$<d>/$<m>/$<y> $1 $4 $$') => 02/01/2020 2020 $4 $
+()=>{ let r=/a/g; return [r.test('aa'),r.lastIndex,r.test('aa'),r.lastIndex,r.test('aa'),r.lastIndex] } => [true,1,true,2,false,0]
+()=>{ let r=/a/y; return [r.test('ba'),r.exec('ab').index,r.lastIndex] } => [false,0,1]
+()=>/(?:)/.source+new RegExp('').source+new RegExp('/').source+new RegExp('\n').source => (?:)(?:)\/\n
+()=>[/[\u4e00-\u9fa5]/.test('中'),/\u{1F600}/u.test('😀'),/^\p{L}+$/u.test('héß'),/\bfoo\b/i.test('a FOO b'),/(a)|(b)/.exec('b'),/(?=a)*/.exec('')[0],/ => [true,true,true,true,["b",undefined,"b"],"","\\/","[/]","gimsuy"]
+()=>new RegExp('[') => throws SyntaxError
+()=>new RegExp('a','zz') => throws SyntaxError
+()=>RegExp(/a/g).flags+new RegExp(/a/g,'i').flags => gi
+()=>'aaa'.replace(/a/g,(m,o,s)=>o+s.length) => 345
+()=>'abc'.replace(/(?<x>b)/,(...a)=>JSON.stringify(a.at(-1))) => a{"x":"b"}c
+()=>/(\d+)(?:px|em)(?!\w)/.exec('a 12em')[1] => 12
+()=>/(?<!a)b/.exec('abcb').index => 3
+()=>/a.c/s.test('a\nc') => true
+()=>{ let m=/(?<a>b)(c)?/d.exec('abd'); return [m.indices,m.indices.groups] } => [[[1,2],[1,2],undefined],{a:[1,2]}]
+()=>[(25).toString(2),(255).toString(16),(0.5).toString(2),(-255).toString(36),(1.005).toFixed(2),(1e21).toFixed(2),(123.456).toFixed(1),(0).toFixed(2 => ["11001","ff","0.1","-73","1.00","1e+21","123.5","0.00","1.23e+3","0.00001","123.5","-2","3"]
+()=>[parseInt('12px'),parseInt('0x1f'),parseInt('101',2),parseInt(''),parseInt('z',36),parseFloat('3.14abc'),parseFloat('.5'),parseFloat('-Infinityx') => [12,31,5,NaN,35,3.14,0.5,-Infinity,0,NaN,0,1,NaN,5,0,5]
+()=>[Number.isInteger(5.0),Number.isSafeInteger(2**53),Number.MAX_SAFE_INTEGER,Number.EPSILON>0,Number.MIN_VALUE,isNaN('a'),isFinite('5'),(5).construc => [true,false,9007199254740991,true,5e-324,true,true,"Number"]
+()=>(5).toString(1) => throws RangeError
+()=>(1.23).toFixed(101) => throws RangeError
+()=>[Math.round(-0.5),Math.round(2.5),Math.round(-2.5),Math.sign(-3),Math.trunc(-4.7),Math.hypot(3,4),Math.cbrt(27),Math.clz32(1),Math.fround(5.5),Mat => [-0,3,-2,-1,-4,5,3,31,5.5,-5,-Infinity,Infinity,NaN,-0,3,0.7853981633974483,1,NaN]
+()=>[2n**64n,-7n/2n,-7n%2n,5n&3n,-1n>>1n,1n<<10n,BigInt('0xff'),BigInt(10),BigInt.asIntN(8,255n),BigInt.asUintN(8,-1n),10n>5,2n==2,1n<1.5,typeof(1n*2n => [18446744073709551616n,-3n,-1n,1n,-1n,1024n,255n,10n,-1n,255n,true,true,true,"bigint",2,5n,"7b"]
+()=>1n+1 => throws TypeError
+()=>BigInt(1.5) => throws RangeError
+()=>1n/0n => throws RangeError
+()=>+1n => throws TypeError
+()=>BigInt('x') => throws SyntaxError
+()=>JSON.stringify({a:[1,'x',null,undefined,()=>1],b:undefined,c:new Date(0),d:{toJSON(){return 'j'}},e:NaN,f:'\u2028"\n\ud800'}) => {"a":[1,"x",null,null,null],"c":"1970-01-01T00:00:00.000Z","d":"j","e":null,"f":" \"\n\ud800"}
+()=>JSON.stringify([1,{a:2}],null,2) => [
+  1,
+  {
+    "a": 2
+  }
+]
+()=>JSON.stringify({a:1,b:{a:2,c:3}},['a','b']) => {"a":1,"b":{"a":2}}
+()=>JSON.stringify({a:1,b:'x'},(k,v)=>typeof v==='number'?v+1:v,'--') => {
+--"a": 2,
+--"b": "x"
+}
+()=>JSON.stringify(undefined) => undefined
+()=>JSON.stringify([],null,2)+JSON.stringify({},null,2) => []{}
+()=>{ let a={}; a.a=a; JSON.stringify(a) } => throws TypeError
+()=>JSON.stringify(1n) => throws TypeError
+()=>JSON.stringify(Object(1))+JSON.stringify('a')+JSON.stringify(null) => 1"a"null
+()=>JSON.parse('{"a":[1,2,{"b":null}],"c":"\\u0041\\n","d":-1.5e2,"__proto__":1}') => {a:[1,2,{b:null}],c:"A\n",d:-150,__proto__:1}
+()=>JSON.parse('[1,2]',function(k,v){ return Array.isArray(v)?v:v*2 }) => [2,4]
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>JSON.parse(s) => throws SyntaxError
+()=>[encodeURIComponent('a b&ü😀/'),encodeURI('http://x/ä?a=b c#d'),decodeURIComponent('%C3%BC%20'),decodeURI('%2F%20'),escape('ü a'),unescape('%FC%u0 => ["a%20b%26%C3%BC%F0%9F%98%80%2F","http://x/%C3%A4?a=b%20c#d","ü ","%2F ","%FC%20a","üA"]
+()=>decodeURIComponent('%') => throws URIError
+()=>encodeURIComponent('\ud800') => throws URIError
+()=>decodeURIComponent('%C0%80') => throws URIError
+()=>{ let d=new Date(Date.UTC(2024,0,31,12,30,45,123)); d.setUTCMonth(1); return [d.toISOString(),d.getUTCDay(),d.toJSON(),Date.UTC(99,0),+new Date('2 => ["2024-03-02T12:30:45.123Z",6,"2024-03-02T12:30:45.123Z",915148800000,1709251200000,1704060000000,1704067200000,"Sat, 02 Mar 2024 12:30:45 GMT"]
+()=>[+new Date(NaN),String(new Date(NaN)),+new Date('Tue, 05 Mar 2024 10:20:30 GMT'),+new Date('Mar 5, 2024 10:20 UTC'),+new Date('5 March 2024 GMT+01 => [NaN,"Invalid Date",1709634030000,1709634000000,1709593200000,-1,"-000001-01-01T00:00:00.000Z",NaN,"1969-12-31T23:59:59.999Z"]
+()=>new Date(NaN).toISOString() => throws RangeError
+()=>{ let r=[]; for (let y=1890;y<2110;y+=7) for (let m=0;m<12;m+=5) { let d=new Date(Date.UTC(y,m,28+m)); r.push(d.getUTCFullYear()*10000+d.getUTCMon => 18900030,18900607,18901109,18970032,18970609,18971111,19040032,19040603,19041112,19110034,19110604,19111113,19180029,19180606,19181108,19250031,19250608,19251110,19320032,19320603,19321112,19390034,19390604,19391113,19460029,19460606,19461108,19530031,19530608,19531110,19600032,19600603,19601112,19670034,19670604,19671113,19740029,19740606,19741108,19810031,19810608,19811110,19880032,19880603,19881112,19950034,19950604,19951113,20020029,20020606,20021108,20090031,20090608,20091110,20160032,20160603,20161112,20230034,20230604,20231113,20300029,20300606,20301108,20370031,20370608,20371110,20440032,20440603,20441112,20510034,20510604,20511113,20580029,20580606,20581108,20650031,20650608,20651110,20720032,20720603,20721112,20790034,20790604,20791113,20860029,20860606,20861108,20930031,20930608,20931110,21000032,21000609,21001111,21070033,21070603,21071112
+()=>[new Uint8Array([1,2,300]),new Uint8ClampedArray([300,-5,1.5,2.5]),new Int16Array(2),new Float32Array([1.1])[0],new Uint8Array(new Uint16Array([1, => [Uint8Array[1,2,44],Uint8ClampedArray[255,0,2,2],Int16Array[0,0],1.100000023841858,Uint8Array[1,0,2,1],Uint8Array[1,2,3],2,Uint8Array[1,2,3],true]
+()=>{ let b=new ArrayBuffer(8),d=new DataView(b); d.setInt16(0,-2); d.setFloat32(4,1.5,true); return [d.getUint8(0),d.getInt16(0),d.getUint16(0,true), => [255,-2,65279,1.5,2]
+()=>new DataView(new ArrayBuffer(1)).getInt16(0) => throws RangeError
+()=>new Uint16Array(new ArrayBuffer(3)) => throws RangeError
+()=>{ let a=new Uint8Array(4); a.set([1,2],1); a[9]=1; return [a,a[9],Object.keys(a),a.map(x=>x*2),a.slice(1,3),a.fill(7,3),a+'',a.join('-'),[...a.ent => [Uint8Array[0,1,2,7],undefined,["0","1","2","3"],Uint8Array[0,2,4,0],Uint8Array[1,2],Uint8Array[0,1,2,7],"0,1,2,7","0-1-2-7",[[0,0],[1,1],[2,2],[3,7]],true]
+()=>new Uint8Array(2).set([1,2,3]) => throws RangeError
+()=>new BigInt64Array([1n,-1n]) => BigInt64Array[1n,-1n]

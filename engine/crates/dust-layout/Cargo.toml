@@ -1,0 +1,10 @@
+[package]
+name = "dust-layout"
+description = "Block, inline, flex and grid layout of Dust View"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+dust-html.workspace = true
+dust-css.workspace = true

@@ -1,0 +1,94 @@
+()=>{ function* g(){ yield 1; yield 2; return 3 } return [[...g()],Array.from(g()),(()=>{let [a]=g(); return a})()] } => [[1,2],[1,2],1]
+()=>{ let log=[]; function* g(){ try { yield 1; yield 2 } finally { log.push('c') } } for (let x of g()) break; let [a]=g(); return log } => ["c","c"]
+()=>{ function* a(){ let r=yield* b(); yield r } function* b(){ let x=yield 1; return x*2 } let i=a(); return [i.next(),i.next(4),i.next()] } => [{value:1,done:false},{value:8,done:false},{value:undefined,done:true}]
+()=>{ function* a(){ try { yield 1 } catch(e){ yield 'c'+e } } let i=a(); i.next(); return [i.throw(5),i.next(),(()=>{try{i.throw(6)}catch(e){return e => [{value:"c5",done:false},{value:undefined,done:true},6]
+()=>{ function* a(){ yield* [1,2]; yield* 'ab' } return [...a()] } => [1,2,"a","b"]
+()=>{ function* g(){ yield this.x } return [...g.call({x:4})] } => [4]
+()=>{ function* g(){} new g } => throws TypeError
+()=>{ let i=(function*(){ i.next() })(); i.next() } => throws TypeError
+()=>{ function* a(){ try { yield 1 } finally { yield 2 } } let i=a(); i.next(); return [i.return(9),i.next(),i.next()] } => [{value:2,done:false},{value:9,done:true},{value:undefined,done:true}]
+()=>{ function* in_(){ try { yield 1 } finally { L.push('x') } } let L=[]; function* o(){ yield* in_() } let i=o(); i.next(); return [i.return(3),L] } => [{value:3,done:true},["x"]]
+()=>{ let i={from:1,to:3,[Symbol.iterator](){ let c=this.from,t=this.to; return {next:()=>c<=t?{done:false,value:c++}:{done:true},return(){ i.closed=1 => [[1,2,3],1]
+()=>{ let it=[1,2,3][Symbol.iterator](); it.next(); return [...it] } => [2,3]
+()=>{ let it=new Map([[1,2]]).entries(); return [it[Symbol.toStringTag]!==undefined,it.next(),it.next()] } => [true,{value:[1,2],done:false},{value:undefined,done:true}]
+()=>{ let it=[1,2,3].values(); for (let x of it) break; return it.next() } => {value:2,done:false}
+()=>Iterator.from([1,2,3,4]).filter(x=>x%2).map(x=>x*2).toArray() => [2,6]
+()=>[1,2,3].values().take(2).toArray() => [1,2]
+()=>[1,2,3].values().drop(1).reduce((a,b)=>a+b) => 5
+()=>[[1,2],[3]].values().flatMap(x=>x).toArray() => [1,2,3]
+()=>new Set([1,2]).values().some(x=>x>1) => true
+()=>{ let p=new Proxy({a:1},{get:(t,k,r)=>k in t?t[k]:'no '+String(k),has:()=>true,set(t,k,v){t[k]=v*2;return true},deleteProperty(t,k){delete t[k];re => [1,"no b",true,8,["a","z"],{a:1,z:"no z"}]
+()=>{ let p=new Proxy(function(a){return a},{apply:(t,th,a)=>t(...a)+1,construct:(t,a)=>({n:a[0]})}); return [p(1),new p(5),typeof p,p.call(null,2)] } => [2,{n:5},"function",3]
+()=>{ let {proxy,revoke}=Proxy.revocable({},{}); revoke(); proxy.a } => throws TypeError
+()=>{ 'use strict'; new Proxy({},{set:()=>false}).a=1 } => throws TypeError
+()=>Array.isArray(new Proxy([],{})) => true
+()=>new Proxy([1,2,3],{}).map(x=>x+1) => [2,3,4]
+()=>JSON.stringify(new Proxy({a:[1]},{})) => {"a":[1]}
+()=>[Reflect.ownKeys({b:1,1:1,[Symbol.iterator]:1}),Reflect.has({a:1},'a'),Reflect.apply(Math.max,null,[1,2]),Reflect.construct(Date,[0]).getTime(),Re => [["1","b",Symbol(Symbol.iterator)],true,2,0,true,false]
+()=>Reflect.construct(function(){ this.t=new.target===Array },[],Array).t => true
+()=>[Object.prototype.toString.call(null),Object.prototype.toString.call([]),Object.prototype.toString.call(function(){}),Object.prototype.toString.ca => ["[object Null]","[object Array]","[object Function]","[object Date]","[object Map]","[object Math]","[object Generator]","[object Promise]"]
+()=>[new Number(5)+1,new String('ab').length,new String('ab')[1],Object('a') instanceof String,typeof Object(1n),new Boolean(false)?1:2,Object.keys(ne => [6,2,"b",true,"object",1,["0","1"]]
+()=>{ 'use strict'; 'abc'.length=1 } => throws TypeError
+()=>{ 'use strict'; 'abc'.foo=1 } => throws TypeError
+()=>{ 'abc'.foo=1; return 'ok' } => ok
+()=>{ let e=new Error('m',{cause:5}); return [e.message,e.cause,Object.keys(e),e.toString(),typeof e.stack,new AggregateError([1],'z').errors,RangeErr => ["m",5,[],"Error: m","string",[1],"RangeError",true,"x"]
+()=>[isNaN.name,Array.prototype.map.length,Array.prototype.map.name,(class{static a(){}}).a.name,Object.getOwnPropertyDescriptor(class{get x(){return  => ["isNaN",1,"map","a","get x","Symbol(Symbol.iterator)",true,"function forEach() { [native code] }"]
+()=>new ([].map) => throws TypeError
+()=>Object.getOwnPropertyNames(class{static x=1;static y(){}}) => ["length","name","prototype","y","x"]
+()=>Object.getOwnPropertyNames(function(a){}).filter(x=>x!=='arguments'&&x!=='caller') => ["length","name","prototype"]
+()=>[new Intl.NumberFormat('en-US').format(1234.5),(0.256).toLocaleString('en-US',{style:'percent'}),(1234.5).toLocaleString('en-US',{style:'currency' => ["1,234.5","26%","€1,234.50","5.00","1.005","-1,234","1.2K","12M","123,000","one","two","a, b, and c","yesterday","in 3 hours"]
+()=>{ let d=new Date(Date.UTC(2024,2,5,15,4,9)), z={timeZone:'UTC'}; return [d.toLocaleDateString('en-US',z),d.toLocaleTimeString('en-US',z).replace(/ => ["3/5/2024","3:04:09 PM","3/5/2024, 3:04:09 PM","March 5, 2024","Tue, Mar 5","03/05/2024","15:04","Mar 5, 2024","March","Tuesday, March 5, 2024"]
+()=>['z10','z2','Ä','a','B'].sort(new Intl.Collator('en',{numeric:true}).compare) => ["a","Ä","B","z2","z10"]
+()=>['b','a','C','ä','Z','z'].sort((a,b)=>a.localeCompare(b)) => ["a","ä","b","C","z","Z"]
+()=>structuredCloneMissing => throws ReferenceError
+   sync 1
+   a1
+   true true 2
+()=>Promise() => throws TypeError
+()=>new Promise() => throws TypeError
+   sync end
+busy 3
+   p1 1
+   a2
+   empty []
+   t TypeError
+   f
+   wr 8
+   second 1
+   m1
+   caught e
+   a3
+   settled [{status:"fulfilled",value:1},{status:"rejected",reason:2}]
+   any 2
+   AggregateError [1]
+   race 3
+   all no
+   ag 1
+   m2
+busy 1
+busy 4
+busy 5
+busy 6
+busy 7
+   fin
+   ret
+   thenable
+   inner
+   m3
+   0.1.2.
+   ag 2
+   m4
+busy 8
+   ag closed
+busy 2
+   after undefined
+   thenable 5
+   ag closed
+   {value:1,done:false} {value:"r",done:true} {value:undefined,done:true}
+   ag closed
+   [{value:1,done:false},{value:2,done:false},{value:3,done:false},{value:undefined,done:true}]
+   s
+   t
+   rej bad
+   ag closed
+   [1,2,3]

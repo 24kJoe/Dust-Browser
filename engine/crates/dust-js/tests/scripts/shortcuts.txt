@@ -1,0 +1,39 @@
+0|2|3|1|1|got undefined|far|ice|fixed|proxy x|up|undefined|undefined|undefined|undefined|undefined|undefined|TypeError|TypeError|undefined|undefined|undefined|undefined|undefined|undefined
+n0|n0|n0|n0|n0|got n0|n0|ice|fixed|proxy x|n0|n0|n0|undefined|undefined|n0|n0|TypeError|TypeError|n0|n0|n0|n0|n0|undefined
+s0|s0|s0|s0|s0|got s0|s0|TypeError|TypeError|proxy x|s0|s0|s0|TypeError|TypeError|s0|s0|TypeError|TypeError|s0|s0|s0|s0|s0|TypeError
+undefined|undefined|undefined|undefined|undefined|undefined|undefined|undefined|undefined|proxy length|undefined|undefined|0|4|undefined|0|0|TypeError|TypeError|undefined|3|undefined|undefined|undefined|undefined
+s0|s0|s0|s0|s0|got s0|s0|ice|fixed|proxy x|s0|s0|s0|undefined|undefined|s0|s0|TypeError|TypeError|s0|s0|s0|s0|s0|undefined
+n1|n1|n1|n1|n1|got n1|n1|ice|fixed|proxy x|n1|n1|n1|undefined|undefined|n1|n1|TypeError|TypeError|n1|n1|n1|n1|n1|undefined
+s1|s1|s1|s1|s1|got s1|s1|TypeError|TypeError|proxy x|s1|s1|s1|TypeError|TypeError|s1|s1|TypeError|TypeError|s1|s1|s1|s1|s1|TypeError
+undefined|undefined|undefined|undefined|undefined|undefined|undefined|undefined|undefined|proxy length|undefined|undefined|0|4|undefined|0|0|TypeError|TypeError|undefined|3|undefined|undefined|undefined|undefined
+undefined
+base
+true true 4 z
+undefined 5 z,x
+TypeError 1
+late late late late
+undefined
+{"q":2}
+undefined 3
+9 a,b,x
+s1 undefined 290 21
+hole true false
+undefined false false true false false
+2 undefined undefined undefined 2 b undefined 7 one TypeError
+z 2
+16 4 2 1 16
+2,2,3
+97 99 NaN NaN 97 98 98 97 97 97 113 NaN NaN
+50 97,98 TypeError
+mine
+97
+objecta s 5 1,2 [object Object]
+1 1 3
+b1 string
+no
+yes
+false true false true true true true true
+number string object undefined function object symbol bigint boolean undefined
+0 -2147483648 1661992960 -Infinity bcde a 1,2,3 ab
+{"n0":10,"n1":10,"n2":10,"n3":10}
+1,2,11,12,0,2,2

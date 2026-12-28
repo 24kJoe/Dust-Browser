@@ -2,6 +2,7 @@
 
 A simple web browser for Windows 11, written in Rust on top of Microsoft Edge WebView2.
 
+- `crates/dust-view`: reusable Windows WebView2 host component, with its own navigation and sizing API. See its README for integration.
 - `crates/browser-core`: address parsing, HTTPS-first, permission and download rules, storage
 - `crates/browser`: the window, tabs and engine setup; `ui/` is the interface page
 - `crates/setup`: the installer and the uninstaller, one program with its own window

@@ -113,6 +113,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "dust-view"
+version = "0.1.0"
+dependencies = [
+ "loader",
+ "webview2-com",
+ "windows",
+]
+
+[[package]]
 name = "either"
 version = "1.19.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"

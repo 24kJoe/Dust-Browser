@@ -1,0 +1,9 @@
+[package]
+name = "dust-js"
+description = "JavaScript: parser, bytecode and interpreter"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dev-dependencies]
+dust-memory.workspace = true

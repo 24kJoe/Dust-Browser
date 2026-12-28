@@ -1,0 +1,6 @@
+[package]
+name = "dust-memory"
+description = "Quick memory for many small things"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true

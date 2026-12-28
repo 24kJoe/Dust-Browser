@@ -1,0 +1,79 @@
+/* How elements look when a page says nothing. */
+slot { display: contents }
+svg { overflow: hidden }
+area, base, datalist, head, link, meta, noembed, noframes, param, script, source, style, template, title, track, dialog:not([open]), [hidden] { display: none }
+html, body, address, article, aside, blockquote, center, dd, details, dialog, dir, div, dl, dt, fieldset, figcaption, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hgroup, hr, legend, main, menu, nav, ol, optgroup, option, p, pre, search, section, summary, ul, xmp { display: block }
+body { margin: 8px }
+[popover] { position: fixed; inset: 0; width: fit-content; height: fit-content; margin: auto; padding: 0.25em; border: solid; overflow: auto; color: black; background-color: white }
+[popover]:popover-open { z-index: 2147483647 }
+[popover]:not(:popover-open):not(dialog[open]) { display: none }
+p, dl, blockquote, figure, pre, ul, ol, menu, dir { margin-block: 1em }
+blockquote, figure { margin-inline: 40px }
+dd { margin-inline-start: 40px }
+ul, ol, menu, dir { padding-inline-start: 40px }
+ul ul, ul ol, ol ul, ol ol { margin-block: 0 }
+ol { list-style-type: decimal }
+ul ul, ol ul { list-style-type: circle }
+ul ul ul, ol ul ul, ul ol ul, ol ol ul { list-style-type: square }
+li { display: list-item }
+summary { display: list-item; list-style: "▸ " inside }
+details[open] > summary { list-style: "▾ " inside }
+details:not([open]) > :not(summary) { display: none }
+h1 { font-size: 2em; margin-block: 0.67em }
+h2 { font-size: 1.5em; margin-block: 0.83em }
+h3 { font-size: 1.17em; margin-block: 1em }
+h4 { margin-block: 1.33em }
+h5 { font-size: 0.83em; margin-block: 1.67em }
+h6 { font-size: 0.67em; margin-block: 2.33em }
+h1, h2, h3, h4, h5, h6, b, strong, th { font-weight: bold }
+i, em, cite, var, dfn, address { font-style: italic }
+code, kbd, samp, tt, pre, xmp { font-family: monospace; font-size: 0.8125em }
+pre code, pre kbd, pre samp, pre tt { font-size: 1em }
+pre, xmp, textarea { white-space: pre-wrap }
+pre, xmp { white-space: pre }
+nobr { white-space: nowrap }
+u, ins, abbr[title] { text-decoration: underline }
+s, del, strike { text-decoration: line-through }
+small { font-size: smaller }
+big { font-size: larger }
+sub { vertical-align: sub; font-size: smaller }
+sup { vertical-align: super; font-size: smaller }
+mark { background-color: yellow; color: black }
+q::before { content: open-quote }
+q::after { content: close-quote }
+center { text-align: center }
+center > *, [align=center i] > table { margin-inline: auto }
+hr { border: 1px solid #808080; margin-block: 0.5em; color: gray }
+:link { color: #0000ee; text-decoration: underline; cursor: pointer }
+fieldset { border: 2px solid #c0c0c0; margin-inline: 2px; padding: 0.35em 0.75em 0.625em }
+table { display: table; border-spacing: 2px; text-indent: 0 }
+caption { display: table-caption; text-align: center }
+thead, tbody, tfoot { display: table-row-group }
+tr { display: table-row }
+td, th { display: table-cell; padding: 1px; vertical-align: middle }
+th { text-align: center }
+col, colgroup { display: table-column }
+img, svg, video, canvas, iframe, embed, object, audio { display: inline-block }
+audio:not([controls]) { display: none }
+iframe { width: 300px; height: 150px; border: 2px inset #888 }
+video { object-fit: contain }
+audio:not([controls]) { display: none !important }
+input, select, textarea, button { display: inline-block; font: 13.333px system-ui; color: black; text-align: start; letter-spacing: 0; text-transform: none; text-indent: 0; box-sizing: border-box; cursor: default }
+input, select, textarea { background-color: white; border: 1px solid #767676; border-radius: 2px; padding: 3px 4px; white-space: pre; overflow: hidden }
+input, textarea { cursor: text; overflow: auto !important }
+input { white-space: pre !important }
+input, textarea { box-sizing: content-box; width: 11.6em }
+textarea { white-space: pre-wrap; font: 13.333px monospace; width: 11.6em }
+select { width: auto; white-space: nowrap; padding-right: 20px }
+select[multiple], select[size]:not([size="1"]) { padding: 0; overflow: auto; min-width: 60px }
+option { padding: 1px 4px; white-space: nowrap }
+optgroup > option { padding-left: 16px }
+option:checked { background-color: #cce4f7 }
+:focus:is(input, select, textarea) { border-color: #0067c0 }
+button, input[type=submit i], input[type=button i], input[type=reset i] { background-color: #efefef; border: 1px solid #767676; border-radius: 3px; padding: 3px 8px; text-align: center; width: auto; box-sizing: border-box; cursor: default }
+input[type=file i] { background-color: #efefef; border-radius: 3px; padding: 3px 8px; width: auto; box-sizing: border-box; cursor: default }
+input[type=checkbox i], input[type=radio i] { width: 13px; height: 13px; margin: 3px; padding: 0; box-sizing: border-box; cursor: default }
+input[type=radio i] { border-radius: 50% }
+input[type=checkbox i]:checked, input[type=radio i]:checked { background-color: #0067c0; border-color: #0067c0 }
+input[type=hidden i] { display: none }
+:disabled { color: #808080 }

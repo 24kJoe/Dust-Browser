@@ -1,0 +1,119 @@
+()=>{ var a=1; { let a=2; { const a=3 } } return a } => 1
+()=>{ let f=[]; for (let i=0;i<3;i++) f.push(()=>i++); return f.map(x=>x()) } => [0,1,2]
+()=>{ let f=[]; for (var i=0;i<3;i++) f.push(()=>i); return f.map(x=>x()) } => [3,3,3]
+()=>{ let f=[]; for (let i of [1,2]) f.push(()=>i); for (const k in {x:1,y:2}) f.push(()=>k); return f.map(x=>x()) } => [1,2,"x","y"]
+()=>{ let f=()=>y; f(); let y=1 } => throws ReferenceError
+()=>{ const c=1; c=2 } => throws TypeError
+()=>{ let f=()=>y; let y; return f() } => undefined
+()=>h() => function
+()=>{ { function q(){return 1} } return q() } => 1
+()=>{ switch(3){ case 1: return 1; default: return 'd'; case 2: return 2 } } => d
+()=>{ let r=[]; switch(1){ case 0: r.push(0); case 1: r.push(1); case 2: r.push(2); break; case 3: r.push(3) } return r } => [1,2]
+()=>{ let r=''; for (let i=0;i<5;i++){ switch(i){ case 1: continue; case 3: break; default: r+=i } r+=',' } return r } => 0,2,,4,
+()=>{ try { return 1 } finally { return 2 } } => 2
+()=>{ for(;;){ try { return 1 } finally { break } } return 3 } => 3
+()=>{ let r=[]; for (let i=0;i<3;i++) try { if (i==1) continue; r.push(i) } finally { r.push('f'+i) } return r } => [0,"f0","f1",2,"f2"]
+()=>{ let r=[]; try { try { throw 1 } finally { r.push('a') } } catch(e){ r.push(e) } finally { r.push('b') } return r } => ["a",1,"b"]
+()=>{ try { throw {a:1,b:[2,3]} } catch({a,b:[c,...d]}) { return [a,c,d] } } => [1,2,[3]]
+()=>{ try { throw 1 } catch { return 'ok' } } => ok
+()=>{ var {a=1,b:{c=2}={},...d}={x:1,y:2}; return [a,c,d] } => [1,2,{x:1,y:2}]
+()=>{ let [a,,b=5,...c]=[1,2,undefined,4,5]; return [a,b,c] } => [1,5,[4,5]]
+()=>{ let a=1,b=2; [a,b]=[b,a]; return [a,b] } => [2,1]
+()=>{ let o={}; [o.x,o['y']]=[1,2]; ({z:o.z,...o.r}={z:3,w:4}); return o } => {x:1,y:2,z:3,r:{w:4}}
+()=>{ let {length}='abc'; return length } => 3
+()=>{ let {a}=null } => throws TypeError
+()=>{ let [a]={} } => throws TypeError
+()=>{ let {}=undefined } => throws TypeError
+()=>((a,b=a+1,{c}={c:b*2},...d)=>[a,b,c,d])(1,undefined,undefined,7,8) => [1,2,4,[7,8]]
+()=>(function(){ 'use strict'; return this })() => undefined
+()=>(function(){ return this===globalThis })() => true
+()=>(function(){ return typeof this }).call(5) => object
+()=>{ class A{ constructor(){ this.a=1 } get b(){return 2} set b(v){this.c=v} static s(){return 's'} ['x'+1](){return 3} static #q=4; static q(){retur => [{a:1,c:5},2,"s",3,4,6,"function",["w"]]
+()=>{ class A{ x=1; y=this.x+1; ['z']=3; static t=this.name; #m(){return this.x} m(){return this.#m()} has(o){return #m in o} } let a=new A; return [a => [{x:1,y:2,z:3},"A",1,true,false]
+()=>{ class A{ constructor(){ return {q:1} } } class B extends A{ x=2 } return new B } => {q:1,x:2}
+()=>{ class A{} A() } => throws TypeError
+()=>{ class A{} class B extends A{ constructor(){} } new B } => throws ReferenceError
+()=>{ class A{ static m(){return 'A'+this.n} } class B extends A{ static n=1; static m(){return super.m()+'B'} } return B.m() } => A1B
+()=>{ class E extends Error{ constructor(m){ super(m); this.name='E' } } let e=new E('hi'); return [String(e), e instanceof E, e instanceof Error, Obj => ["E: hi",true,true,"[object Error]"]
+()=>{ class L extends Array{ sum(){ return this.reduce((a,b)=>a+b,0) } } let l=L.from([1,2,3]); return [l.sum(), l.map(x=>x*2).sum(), l.length, l inst => [6,12,3,true,"L"]
+()=>{ let o={a:1,get b(){return this.a+1},set b(v){this.a=v},['c'+'d']:3,m(){return super.toString===Object.prototype.toString},async f(){},*g(){}}; o => [6,true,{a:5,b:6,cd:3,m:fn m,f:fn f,g:fn g}]
+()=>{ let o={__proto__:{p:1},q:2}; return [o.p,Object.keys(o),'p' in o,o.hasOwnProperty('p')] } => [1,["q"],true,false]
+()=>{ let a=null; return [a?.b, a?.b.c.d, a?.[1], a?.(), ({b:null}).b?.c, ({f(){return this.x},x:4}).f?.()] } => [undefined,undefined,undefined,undefined,undefined,4]
+()=>[null??1, 0??1, 0||2, 1&&3, (()=>{let a=null; a??=4; let b=0; b||=5; let c=1; c&&=6; return [a,b,c]})()] => [1,0,2,3,[4,5,6]]
+()=>[1+'2','3'*'4','5'-2,+'',+' 12 ',+'0x1f',+'1e3',+'abc',-'5',+[],+{},+[5],[]+{},[]+[],true+1,null+1,undefined+1] => ["12",12,3,0,12,31,1000,NaN,-5,0,NaN,5,"[object Object]","",2,1,NaN]
+()=>[1<2,'10'<'9','10'<9,null>=0,undefined==null,undefined==0,NaN==NaN,'1'==1,[1]==1,({})=='[object Object]',null==0,'b'>'a'] => [true,true,false,true,true,false,false,true,true,true,false,true]
+()=>[7%3,-7%3,7%-3,5.5%2,2**10,2**-1,(-2)**2,1/0,-1/0,0/0,1/3] => [1,-1,1,1.5,1024,0.5,4,Infinity,-Infinity,NaN,0.3333333333333333]
+()=>[5&3,5|3,5^3,~5,1<<31,1<<32,-1>>>0,-1>>31,-1>>>28,2**32|0,2**31|0,1.9|0,-1.9|0] => [1,7,6,-6,-2147483648,1,4294967295,-1,15,0,-2147483648,1,-1]
+()=>{ let i=5; return [i++,++i,i--,--i,i] } => [5,7,7,5,5]
+()=>{ let o={a:'5'}; return [o.a++,o.a,typeof o.a, o['a']--] } => [5,6,"number",6]
+()=>[typeof null,typeof undefined,typeof {},typeof [],typeof (()=>1),typeof 'a',typeof 1,typeof Symbol(),typeof nope, void 0] => ["object","undefined","object","object","function","string","number","symbol","undefined",undefined]
+()=>[0.1+0.2,1e21,1e-7,123456789012345680000,1.5e300,5e-324,100,1e20,-0,0.000001,1234.5678] => [0.30000000000000004,1e+21,1e-7,123456789012345680000,1.5e+300,5e-324,100,100000000000000000000,-0,0.000001,1234.5678]
+()=>`a${1}b${`c${2}`}` => a1bc2
+()=>{ let tag=(s,...v)=>[s.raw.join('|'),s,v]; return tag`x\n${1}y${2}` } => ["x\\n|y|",["x\n","y",""],[1,2]]
+()=>((s)=>s)`\unicode`[0] => undefined
+()=>{ let r=[]; for (let k in 'ab') r.push(k); for (let k in [5,6]) r.push(k); for (let k in null) r.push('no'); return r } => ["0","1","0","1"]
+()=>{ let o={b:1,a:2,1:3,0:4,[Symbol('s')]:5}; return [Object.keys(o),JSON.stringify(o)] } => [["0","1","b","a"],"{\"0\":4,\"1\":3,\"b\":1,\"a\":2}"]
+()=>{ a: { b: { break a } return 1 } return 2 } => 2
+()=>{ let i=0; do { i++; if (i==2) continue } while(i<5); return i } => 5
+()=>{ let i=0; o: while(true){ while(true){ if(++i>3) break o; continue o } } return i } => 4
+()=>{ let s=0; for (let i=0,j=10;i<j;i++,j--) s+=j-i; return s } => 30
+()=>(1,2,3) => 3
+()=>{ var x=1; delete x; return x } => 1
+()=>{ let o={a:1}; return [delete o.a, delete o.b, o] } => [true,true,{}]
+()=>{ 'use strict'; delete Object.prototype } => throws TypeError
+()=>{ 'use strict'; Object.freeze([1]).push(2) } => throws TypeError
+()=>{ 'use strict'; let o=Object.freeze({a:1}); o.a=2 } => throws TypeError
+()=>{ let o=Object.freeze({a:1}); o.a=2; o.b=1; return o } => {a:1}
+()=>{ let o={}; Object.defineProperty(o,'x',{get(){return 5},configurable:true}); return [o.x,Object.keys(o),Object.getOwnPropertyDescriptor(o,'x')] } => [5,[],{get:fn get,set:undefined,enumerable:false,configurable:true}]
+()=>new Function('a','b','return a+b')(1,2) => 3
+()=>Function('return this')()===globalThis => true
+()=>eval('1;2+3') => 5
+()=>eval('{let a=1; a+1}') => 2
+()=>new Function('}, function(){') => throws SyntaxError
+()=>eval('var ev=5; ev') => 5
+()=>eval('(') => throws SyntaxError
+()=>eval('let 1') => throws SyntaxError
+()=>eval('a b') => throws SyntaxError
+()=>eval('return 1') => throws SyntaxError
+()=>eval('for(;;') => throws SyntaxError
+()=>eval('"abc') => throws SyntaxError
+()=>eval('var a; let a') => throws SyntaxError
+()=>eval("'use strict'; with(a){}") => throws SyntaxError
+()=>eval('class A{ constructor(){} constructor(){} }') => throws SyntaxError
+()=>eval('({a:1}) = 1') => throws SyntaxError
+()=>eval('break') => throws SyntaxError
+()=>eval('1++') => throws SyntaxError
+()=>eval('await 1') => throws SyntaxError
+()=>eval('yield=1;yield') => 1
+()=>eval('async=3;async') => 3
+()=>eval('var let_ = 1; let_') => 1
+()=>eval('a\n++\nb') => throws ReferenceError
+()=>eval('var x=1\nvar y=2\nx\ny') => 2
+()=>eval('/*x\n*/ 5 // hi') => 5
+()=>eval('<!-- hi\n 7') => 7
+()=>eval('if(0) 1; else 2') => 2
+()=>eval('var o={if:1,class:2}; o.if+o.class') => 3
+()=>eval('0b11+0o17+0xF+1_000+.5+5.') => 1038.5
+()=>eval('010+09') => 17
+()=>'\x41\u0042\u{1F600}\101\0'.length => 6
+()=>'a\ b' => ab
+()=>{ var o={valueOf(){return 3},toString(){return 's'}}; return [o+1,`${o}`,o*2,o+'',[o]+''] } => [4,"s",6,"3","s"]
+()=>{ let o={[Symbol.toPrimitive](h){return h}}; return [`${o}`,o+'',+o] } => ["string","default",NaN]
+()=>(function f(n){ return n<2?1:n*f(n-1) })(10) => 3628800
+()=>{ let r=0; (function f(){ r++; f() })(); } => throws RangeError
+()=>(function f(){ f=1; return typeof f })() => function
+()=>{ function F(){ this.a=1; return 5 } F.prototype.b=2; let f=new F; return [f.a,f.b,f.constructor===F] } => [1,2,true]
+()=>{ function F(){ return new.target===F } return [new F, F()] } => [{},false]
+()=>{ with({a:5,b:{c:1}}){ return a+b.c } } => 6
+()=>[..."a😀b"] => ["a","😀","b"]
+()=>Math.max(...[1,5,3],...new Set([9])) => 9
+()=>({...{a:1},...null,...'hi',b:2}) => {0:"h",1:"i",a:1,b:2}
+()=>{ var f=function(){}; let g=()=>{}; let o={h:()=>1,i(){},['j']:function(){}}; class K{} let {l=()=>{}}={}; return [f.name,g.name,o.h.name,o.i.name => ["f","g","h","i","j","K","l","","bound f","anonymous"]
+()=>[((a,b)=>1).length,((a,b=1,c)=>1).length,((...a)=>1).length,(function(a){}).bind(null,1).length] => [2,1,0,0]
+()=>(function(a){ var a; return a })(3) => 3
+()=>(function(a){ function a(){} return typeof a })(3) => function
+()=>{ var f=1; { function f2(){} } return typeof f2 } => function
+()=>(x=>({x}))(1) => {x:1}
+()=>(async x=>x).constructor.name => AsyncFunction
+()=>[(function(){}).toString(),(a=>a+1).toString(),class Q{ a(){} }.toString(),Math.max.toString()] => ["function(){}","a=>a+1","class Q{ a(){} }","function max() { [native code] }"]
+()=>{ const k='Abc', s=Symbol('q'); class P{} const o={[k]:class extends P{},[s]:class{},x:class{static name='own'},['y']:class{static name='own'},['f => ["Abc","[q]","own","own","f","Abc1",0]
