@@ -22,6 +22,8 @@ pub const WM_GUEST_NEAR: u32 = WM_APP + 6;
 pub const WM_GO_BEHIND: u32 = WM_APP + 7;
 /// A window of some profile came, went, or got a place of its own.
 pub const WM_FAMILY: u32 = WM_APP + 8;
+/// To a dispatcher: the person closed this profile from another one.
+pub const WM_LEAVE: u32 = WM_APP + 9;
 
 /// A profile is wanted in the place of this window of another one, perhaps with a page from there.
 #[derive(Debug, Clone, Deserialize, serde::Serialize)]
@@ -36,6 +38,8 @@ pub struct Arrival {
 #[derive(Debug)]
 pub enum Event {
     WarmProfiles,
+    /// The person closed this profile from another one.
+    Leave,
     Arrival(Arrival),
     /// The other profile shows what was wanted, in the place of this window or in one of its own.
     Taken { window: WindowId, stays: bool },
@@ -242,6 +246,8 @@ impl PartKind {
 /// What work beside the program found out.
 #[derive(Debug)]
 pub enum Distant {
+    /// The best pictures a site of the homepage offers, as data addresses.
+    SharpIcons { host: String, pictures: Vec<String> },
     /// The profiles of the other browsers here.
     Browsers(Vec<crate::bring::Source>),
     /// What was read from those that were chosen, and whether each goes into a profile of its own.
@@ -562,9 +568,16 @@ pub enum Command {
         /// How wide the tabs are when they stand at the side.
         #[serde(default)]
         side: i32,
+        /// How wide they are at rest, when they only grow under the pointer.
+        #[serde(default)]
+        rest: Option<i32>,
     },
     SetLook { look: Box<Look> },
     SetBackground { picture: Option<String> },
+    SaveTheme { name: String },
+    WearTheme { name: String },
+    /// A site's picture, drawn anew in the size of the homepage.
+    SharpIcon { host: String, picture: String },
     /// The homepage wants its picture.
     Background,
     /// Opens a side panel, or closes it if it is already open.
@@ -675,6 +688,7 @@ pub enum Command {
     ProfileOpen { id: String },
     /// In the place of this window.
     ProfileSwitch { id: String },
+    ProfileClose { id: String },
     ProfilePlace { id: String, to: usize },
     /// A profile was pulled out of the row and let go here, in pixels inside this window.
     ProfileTear { id: String, x: i32, y: i32 },
@@ -687,6 +701,8 @@ pub enum Command {
     /// The toolbar's buttons that there is no room for.
     /// Shows how notifications look.
     NoticeTry,
+    /// Plays a sound to choose from.
+    NoticeHear { tune: String },
     /// The list of downloads below its button. `asked` when the button was pressed, and not when a download began or ended.
     FilesMenu { x: i32, y: i32, asked: bool },
     MoreMenu { names: Vec<String>, labels: Vec<String>, x: i32, y: i32 },
@@ -778,6 +794,9 @@ pub enum Command {
     MoveTab { id: TabId, to: usize, group: Option<i64> },
     /// A tab was pulled out of the row, held at this point inside the new window.
     TearTab { id: TabId, x: i32, y: i32 },
+    /// A group is pulled out of the row by its name, with all of its tabs.
+    TearGroup { group: usize, x: i32, y: i32 },
+    MoveGroup { group: usize, to: usize },
     Menu { x: i32, y: i32 },
     TabList { x: i32, y: i32 },
     TabMenu { id: TabId, x: i32, y: i32 },
@@ -845,6 +864,7 @@ pub enum RuleChange {
     Look,
     Everywhere { kind: String, block: bool },
     Site { site: String, kind: String, allow: Option<bool> },
+    Tune { site: String, tune: String },
     Forget { site: String },
     ForgetAll,
 }

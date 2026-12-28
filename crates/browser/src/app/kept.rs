@@ -141,7 +141,7 @@ impl App {
             if only_one {
                 self.new_tab(window, None);
             }
-            self.hand_over(tab, at);
+            self.hand_over(tab, at, true);
         }
         self.set_group(tab, Some(group));
         if let Some((_, g)) = self.window(at).and_then(|w| w.groups.iter_mut().find(|(id, _)| *id == group)) && !g.away {

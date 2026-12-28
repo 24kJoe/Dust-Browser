@@ -32,6 +32,14 @@ impl Helper {
 
 const PICTURE_LIMIT: usize = 12_000_000;
 
+/// A short name for a picture: the same picture always has the same.
+fn key_of(picture: &str) -> String {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hasher = DefaultHasher::new();
+    picture.hash(&mut hasher);
+    format!("{:016x}", hasher.finish())
+}
+
 impl App {
     // Looks
 
@@ -40,12 +48,17 @@ impl App {
     }
 
     pub(super) fn set_look(&mut self, mut new: look::Look) {
+        // The interface may not have heard of another picture yet.
+        (new.picture, new.picture_key) = (self.look.picture, self.look.picture_key.clone());
         new.clean();
         if new == self.look {
             return;
         }
-        self.look = new;
+        let before = std::mem::replace(&mut self.look, new);
         self.save_look();
+        if before.pictures() != self.look.pictures() {
+            self.sweep_themes();
+        }
         self.apply_theme();
     }
 
@@ -69,10 +82,56 @@ impl App {
             }
         };
         self.look.picture = picture.is_some();
+        self.look.picture_key = picture.as_deref().map(key_of).unwrap_or_default();
         self.look.scene.clear();
         self.save_look();
         let message = json!({ "type": "background", "picture": picture });
         self.windows.iter().filter(|w| !w.private).for_each(|w| w.send(&message));
+    }
+
+    /// Keeps the look as a theme, with its background. A picture of the person's own is kept beside it.
+    pub(super) fn save_theme(&mut self, name: &str) {
+        let mut look = self.look.clone();
+        if look.picture && look.scene.is_empty() {
+            let picture: String = json_file::load(&self.data_dir.join("background.json")).unwrap_or_default();
+            if look::is_picture(&picture) {
+                look.picture_key = key_of(&picture);
+                let folder = self.data_dir.join("Themes");
+                let saved = std::fs::create_dir_all(&folder).and_then(|()| json_file::save(&folder.join(format!("{}.json", look.picture_key)), &picture));
+                if saved.is_err() {
+                    return self.check(saved);
+                }
+            }
+        }
+        look.keep(name);
+        self.set_look(look);
+    }
+
+    pub(super) fn wear_theme(&mut self, name: &str) {
+        let Some(theme) = self.look.saved.iter().find(|s| s.name == name).cloned() else { return };
+        if let Some(back) = theme.back.as_ref().filter(|b| !b.picture.is_empty() && (b.picture != self.look.picture_key || !self.look.picture)) {
+            let picture: String = json_file::load(&self.data_dir.join("Themes").join(format!("{}.json", back.picture))).unwrap_or_default();
+            if look::is_picture(&picture) {
+                self.set_background(Some(picture));
+            }
+        }
+        let mut look = self.look.clone();
+        look.style = theme.style;
+        if let Some(back) = theme.back {
+            (look.scene, look.dim, look.motes, look.moving) = (back.scene, back.dim, back.motes, back.moving);
+        }
+        self.set_look(look);
+    }
+
+    /// Pictures of themes that are gone take no room.
+    fn sweep_themes(&self) {
+        let needed = self.look.pictures();
+        for file in std::fs::read_dir(self.data_dir.join("Themes")).into_iter().flatten().flatten() {
+            let path = file.path();
+            if path.file_stem().and_then(|n| n.to_str()).is_some_and(|n| look::is_key(n) && !needed.contains(&n)) {
+                let _ = std::fs::remove_file(path);
+            }
+        }
     }
 
     pub(super) fn send_background(&mut self, window: WindowId) {
@@ -655,7 +714,7 @@ impl App {
         let rows: Vec<_> = self.extensions.iter().enumerate().map(|(i, e)| {
             let picture = extensions::root_of(&self.data_dir, &e.folder).and_then(|r| extensions::picture(&r));
             json!({ "id": 100 + i, "image": picture, "name": e.name, "reach": if e.sites.is_empty() { tr(reach(&e.powers)) } else { say!("Only on {0}", e.sites.join(", ")) }, "on": e.on, "switch": 3000 + i, "opens": e.on && (e.popup.is_some() || e.options.is_some()),
-                "pin": { "id": 1000 + i, "on": self.look.buttons.contains(&format!("ext:{}", e.id)) } })
+                "pin": { "id": 1000 + i, "on": e.on && self.look.buttons.contains(&format!("ext:{}", e.id)), "off": !e.on } })
         }).collect();
         self.open_popup(window, anchor, Kind::Extensions(list), json!({ "type": "extensions", "rows": rows, "all": 4000 }));
     }
@@ -728,13 +787,18 @@ impl App {
         self.set_look(look);
     }
 
+    /// Whether this is the button of an extension that is switched off. It has none then, and gets it back when it is on again.
+    pub(super) fn is_off(&self, button: &str) -> bool {
+        button.strip_prefix("ext:").is_some_and(|id| self.extensions.iter().any(|e| e.id == id && !e.on))
+    }
+
     /// Everything the toolbar can have, with a tick at what it has.
     pub(super) fn buttons_menu(&mut self, window: WindowId, anchor: Anchor) {
-        const LINES: [(&str, &str); 13] = [("extension", "Extensions"), ("private", "Private window"), ("history", "History"), ("favorites", "Bookmarks"), ("copyLinkLocation", "Copy link"), ("code", "Developer tools"),
-            ("media", "Music and video"), ("downloads", "Downloads"), ("find", "Find in page"), ("print", "Print"), ("focus", "Focus mode"), ("paint", "Customize"), ("person", "Profile")];
+        const LINES: [(&str, &str); 16] = [("extension", "Extensions"), ("private", "Private window"), ("history", "History"), ("favorites", "Bookmarks"), ("copyLinkLocation", "Copy link"), ("code", "Developer tools"),
+            ("media", "Music and video"), ("downloads", "Downloads"), ("find", "Find in page"), ("print", "Print"), ("focus", "Focus mode"), ("paint", "Customize"), ("person", "Profile"), ("info", "Assistant"), ("tasks", "Task manager"), ("clock", "Screen time")];
         let pin = |id: usize, name: &str| json!({ "id": id, "on": self.look.buttons.iter().any(|b| b == name) });
-        let own: Vec<_> = BUTTONS.iter().zip(LINES).enumerate().map(|(i, (name, (icon, label)))| json!({ "id": 2000 + i, "icon": icon, "label": tr(label), "pin": pin(2000 + i, name) })).collect();
-        let added: Vec<_> = self.extensions.iter().enumerate().map(|(i, e)| json!({ "id": 1000 + i, "icon": "extension", "label": e.name, "pin": pin(1000 + i, &format!("ext:{}", e.id)) })).collect();
+        let own: Vec<_> = BUTTONS.iter().zip(LINES).enumerate().filter(|(_, (name, _))| **name != "assistant" || self.assistant.on()).map(|(i, (name, (icon, label)))| json!({ "id": 2000 + i, "icon": icon, "label": tr(label), "pin": pin(2000 + i, name) })).collect();
+        let added: Vec<_> = self.extensions.iter().enumerate().filter(|(_, e)| e.on).map(|(i, e)| json!({ "id": 1000 + i, "icon": "extension", "label": e.name, "pin": pin(1000 + i, &format!("ext:{}", e.id)) })).collect();
         let groups: Vec<_> = [own, added].into_iter().filter(|g| !g.is_empty()).collect();
         self.open_popup(window, anchor, Kind::Buttons, json!({ "type": "menu", "title": tr("Toolbar buttons"), "groups": groups }));
     }
@@ -764,7 +828,7 @@ impl App {
             1000.. => self.extensions.get(id - 1000).map(|e| format!("ext:{}", e.id)),
             _ => return false,
         };
-        let Some(name) = name else { return false };
+        let Some(name) = name.filter(|n| !self.is_off(n)) else { return true };
         let mut look = self.look.clone();
         let on = !look.buttons.contains(&name);
         look.pin(&name, on);
@@ -879,7 +943,11 @@ impl App {
     }
 
     pub(super) fn add_profile(&mut self, window: WindowId, name: &str, color: &str, open: bool) {
-        if let Some(id) = self.change_profiles(|p| p.add(name, color)).filter(|_| open) {
+        if let Some(id) = self.change_profiles(|p| {
+            let id = p.add(name, color);
+            p.set_open(&id, true);
+            id
+        }).filter(|_| open) {
             self.switch_profile(window, &id, None, None);
         }
     }
@@ -895,6 +963,7 @@ impl App {
     /// Every profile runs as a Dust of its own, so nothing can pass from one to another.
     pub(super) fn open_profile(&mut self, window: WindowId, id: &str) {
         self.reload_profiles();
+        self.stand_in_row(id);
         let started = (id == profiles::GUEST || self.profiles.get(id).is_some())
             && std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("--data-dir").arg(&self.root).arg("--profile").arg(id).spawn()).is_ok();
         if !started {
@@ -931,12 +1000,14 @@ impl App {
         let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
         let Some((name, folder)) = self.profiles.get(id).map(|p| p.name.clone()).zip(self.profiles.folder(&self.root, id)) else { return };
         let question = format!("{}\n\n{}", say!("Delete the profile \"{0}\"?", name), tr("Its bookmarks, history, passwords and everything else in it will be gone for good. Files it downloaded stay."));
+        if id == self.person {
+            return self.notice(window, "You are in this profile now. Switch to another one, then delete it there.");
+        }
         if id == profiles::FIRST || !self.ask(hwnd, &question, "Delete profile") {
             return;
         }
-        // One that only waits in the background is closed first.
-        if !crate::close_hidden(&folder) {
-            return self.notice(window, "This profile is open. Close all of its windows first, then delete it.");
+        if !crate::close_fully(&folder) {
+            return self.notice(window, "This profile is still open. Close all of its windows, then delete it.");
         }
         let deleted = profiles::delete(&self.root, id);
         self.reload_profiles();

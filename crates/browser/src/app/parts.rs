@@ -168,7 +168,8 @@ impl App {
 
     /// The edge of a page that a carried window with one tab is held at.
     pub(super) fn edge_under(&self, id: WindowId, mouse: POINT) -> Option<(WindowId, Edge)> {
-        let carried = self.windows.iter().find(|w| w.id == id && w.in_row() == 1)?;
+        // A group is no page that could stand beside another.
+        let carried = self.windows.iter().find(|w| w.id == id && w.in_row() == 1 && self.whole.is_none())?;
         let (behind, at) = window::behind(carried.hwnd, mouse)?;
         let w = self.windows.iter().find(|w| w.hwnd == behind && w.private == carried.private && w.ready && w.fullscreen.is_none() && w.only.is_none())?;
         let room = w.room.filter(|r| (r.left..r.right).contains(&at.x) && (r.top..r.bottom).contains(&at.y))?;

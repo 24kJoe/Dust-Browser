@@ -83,7 +83,7 @@ export function metadataFor(path:string,lang:Language,article?:Article):Metadata
   openGraph:{type:blog?"article":"website",siteName,title,description,url,locale:locales[lang],alternateLocale:languages.filter(l=>l!==lang).map(l=>locales[l]),images,...(blog&&article?.date?{publishedTime:article.date}:{})},
   twitter:{card:"summary_large_image",title,description,images},
   // The number makes browsers forget the icon they kept from before.
-  icons:{icon:[{url:"/favicon.ico?v=3",sizes:"16x16 32x32 48x48"},{url:"/icon-192.png?v=3",sizes:"192x192",type:"image/png"}],apple:"/apple-touch-icon.png?v=3"},
+  icons:{icon:[{url:"/favicon.ico?v=4",sizes:"16x16 32x32 48x48"},{url:"/icon-192.png?v=4",sizes:"192x192",type:"image/png"}],apple:"/apple-touch-icon.png?v=4"},
   manifest:"/manifest.webmanifest",
   // The words that Google Search Console and Bing Webmaster Tools give the owner.
   verification:{google:process.env.DUST_GOOGLE_VERIFICATION||undefined,...(process.env.DUST_BING_VERIFICATION?{other:{"msvalidate.01":process.env.DUST_BING_VERIFICATION}}:{})},

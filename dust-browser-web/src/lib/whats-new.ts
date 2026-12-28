@@ -11,7 +11,7 @@ export const stories:readonly Story[]=[{
   {scene:"address",title:["Every website keeps its size", "لكل موقع حجمه", "Cada sitio conserva su tamaño"],text:["Dust remembers how far you zoomed in on a website, also after a restart. Other websites keep their own size, and Ctrl+0 goes back to normal.", "يتذكر Dust مقدار تكبيرك لكل موقع، حتى بعد إعادة التشغيل. وتحتفظ المواقع الأخرى بحجمها، ويعيد Ctrl+0 الحجم العادي.", "Dust recuerda cuánto ampliaste un sitio, también después de reiniciar. Los demás sitios conservan su tamaño, y Ctrl+0 vuelve al normal."]},
  ],
  more:[
-  ["A new logo: a white planet of waves that turns into dust.", "شعار جديد: كوكب أبيض من الأمواج يتحول إلى غبار.", "Un logotipo nuevo: un planeta blanco de olas que se convierte en polvo."],
+  ["A new logo: a white D with a ring around it, like a planet.", "شعار جديد: حرف D أبيض تحيط به حلقة ككوكب.", "Un logotipo nuevo: una D blanca con un anillo alrededor, como un planeta."],
  ],
 },{
  version:"0.13.0",

@@ -110,3 +110,36 @@ fn cookies_are_put_together_by_site_with_the_pages_own_first() {
     assert_eq!(found, [("youtube.com", 2, true), ("doubleclick.net", 3, false), ("accounts.google.com", 1, false), ("notyoutube.com", 1, false)]);
     assert!(cookie_sites("127.0.0.1", ["127.0.0.1"])[0].own && cookie_sites("a.example", []).is_empty());
 }
+
+#[test]
+fn every_engine_searches_in_the_language_of_dust() {
+    use browser_core::{address::{in_language, search, search_words}, words::Language};
+    for (prefix, wish) in [(DEFAULT_SEARCH, "hl=ar"), ("https://www.google.com/search?udm=14&q=", "udm=14&hl=ar"), ("https://www.bing.com/search?q=", "setlang=ar"),
+        ("https://search.brave.com/search?q=", "lang=ar"), ("https://duckduckgo.com/?q=", "kad=ar_SA")] {
+        let url = search("two words", &in_language(prefix, Language::Ar));
+        assert!(url.as_str().contains(wish) && url.as_str().ends_with("&q=two%20words"), "{url}");
+        assert_eq!(search_words(&url, prefix).as_deref(), Some("two words"), "still known as a search");
+    }
+    assert_eq!(in_language("https://other.example/?q=", Language::Es), "https://other.example/?q=");
+}
+
+#[test]
+fn sites_that_are_visited_often_stay_right_while_browsing() {
+    use browser_core::stores::{HistoryStore, PageEntry};
+    let dir = tempfile::tempdir().unwrap();
+    let mut history = HistoryStore::open(dir.path()).unwrap();
+    let page = |host: &str, n: u64| PageEntry { url: format!("https://{host}/{n}"), title: "T".into(), at: n, ..Default::default() };
+    let names = |h: &HistoryStore, except: &[String]| h.frequent(5, except).into_iter().map(|p| p.url).collect::<Vec<_>>();
+    for n in 0..3 { history.add(page("a.test", n)).unwrap(); }
+    assert_eq!(names(&history, &[]), ["https://a.test/"]);
+    // Counted already, so these only add to it.
+    for n in 3..8 { history.add(page("b.test", n)).unwrap(); }
+    history.add(page("once.test", 8)).unwrap();
+    assert_eq!(names(&history, &[]), ["https://b.test/", "https://a.test/"]);
+    assert_eq!(names(&history, &["b.test".into()]), ["https://a.test/"]);
+    assert_eq!(names(&history, &[]), names(&HistoryStore::open(dir.path()).unwrap(), &[]), "the same as after a restart");
+    history.clear_since(3).unwrap();
+    assert_eq!(names(&history, &[]), ["https://a.test/"]);
+    history.clear().unwrap();
+    assert!(names(&history, &[]).is_empty());
+}

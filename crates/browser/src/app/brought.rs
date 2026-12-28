@@ -159,7 +159,7 @@ impl App {
             return (name, self.put_here(from, load).map(Some));
         }
         let Some(dir) = self.profiles.folder(&self.root, &id) else { return (name, Ok(None)) };
-        if !crate::close_hidden(&dir) {
+        if crate::dispatcher_of(&dir).and_then(window::seen_of).is_some() || !crate::close_fully(&dir) {
             return (name, Ok(None));
         }
         let filled = (|| {

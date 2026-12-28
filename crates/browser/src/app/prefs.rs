@@ -46,7 +46,7 @@ impl App {
             Choice::Language(_) => self.speak(),
             Choice::FocusSound(_) => self.settle_calm(),
             Choice::CountTime(_) => self.count_time(),
-            Choice::SmoothScroll(_) | Choice::ForeignCookies(_) | Choice::Graphics(_) | Choice::OnClose(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
+            Choice::SmoothScroll(_) | Choice::ForeignCookies(_) | Choice::Graphics(_) | Choice::OnClose(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTune(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
         }
     }
 
@@ -57,6 +57,7 @@ impl App {
             return;
         }
         words::set(language);
+        self.forget_guesses();
         self.name_me();
         self.popup.start_again();
         for (_, core) in self.windows.iter_mut().filter_map(|w| { w.last_layout = None; w.ui.as_ref() }) {

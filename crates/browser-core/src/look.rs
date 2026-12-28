@@ -15,7 +15,7 @@ pub const SWATCHES: [(&str, &str); 14] = [
 ];
 /// What can have a colour of its own.
 pub const PARTS: [&str; 8] = ["strip", "bar", "field", "page", "text", "accent", "line", "mote"];
-pub const FONTS: [&str; 6] = ["dust", "system", "rounded", "classic", "book", "mono"];
+pub const FONTS: [&str; 10] = ["dust", "system", "rounded", "soft", "modern", "classic", "book", "elegant", "playful", "mono"];
 /// Backgrounds that Dust paints. "plain" hides the person's own picture without deleting it; nothing at all shows it if there is one.
 pub const SCENES: [&str; 9] = ["plain", "silk", "ember", "velvet", "dunes", "mist", "aurora", "nebula", "marble"];
 /// Whether the page floats on the frame as a card of its own, or reaches the edges of the window.
@@ -24,7 +24,7 @@ pub const FRAMES: [&str; 2] = ["float", "full"];
 pub const TABS: [&str; 3] = ["pill", "joined", "line"];
 pub const DENSITIES: [&str; 3] = ["compact", "normal", "roomy"];
 /// Every button that can be in the toolbar, besides the menu.
-pub const BUTTONS: [&str; 15] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile", "assistant", "tasks"];
+pub const BUTTONS: [&str; 16] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile", "assistant", "tasks", "time"];
 const BUTTONS_AT_FIRST: [&str; 4] = ["extensions", "media", "downloads", "profile"];
 /// What it was before 1.0. Whoever never changed it gets the shorter row.
 const BUTTONS_BEFORE: [&str; 8] = ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"];
@@ -58,10 +58,25 @@ impl Default for Style {
     }
 }
 
+/// What is behind the homepage, as a theme keeps it.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Back {
+    pub scene: String,
+    /// The person's own picture, by the name it is kept under.
+    pub picture: String,
+    pub dim: u16,
+    pub motes: bool,
+    pub moving: bool,
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Saved {
     pub name: String,
     pub style: Style,
+    /// Themes from before 0.14 know nothing of the background, and leave it alone.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub back: Option<Back>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -72,28 +87,45 @@ pub struct Look {
     pub density: String,
     pub buttons: Vec<String>,
     pub address_left: bool,
+    /// The profiles that are open stand beside the tabs.
+    pub people_row: bool,
     /// The tabs stand at the side, one below the other.
     pub side_tabs: bool,
+    /// At the right instead of the left, whichever way the language is written.
+    pub tabs_right: bool,
+    /// Only their pictures, until the pointer is on them.
+    pub tabs_narrow: bool,
     /// The whole address of a page, and not only the name of its site.
     pub full_address: bool,
     pub bookmarks_bar: bool,
     pub clock: bool,
+    /// How long websites were looked at today, on the homepage.
+    pub screen_time: bool,
     pub motes: bool,
     /// What is behind the homepage moves, slowly.
     pub moving: bool,
     pub home_bookmarks: bool,
     /// Whether the homepage shows the person's own picture, and how much it is darkened.
     pub picture: bool,
+    /// The name that this picture is kept under, for themes that have it too.
+    pub picture_key: String,
     /// One of the backgrounds that Dust paints, which goes before the picture.
     pub scene: String,
     pub dim: u16,
+    /// Which changes of Dust's own look this one has been through.
+    #[serde(default = "never")]
+    pub settled: u8,
+}
+
+fn never() -> u8 {
+    0
 }
 
 impl Default for Look {
     fn default() -> Self {
         Self {
-            style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, side_tabs: false, full_address: true,
-            bookmarks_bar: true, clock: true, motes: false, moving: false, home_bookmarks: false, picture: false, scene: String::new(), dim: 30,
+            style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, people_row: true, side_tabs: false, tabs_right: false, tabs_narrow: false, full_address: true,
+            bookmarks_bar: true, clock: true, screen_time: true, motes: false, moving: false, home_bookmarks: false, picture: false, picture_key: String::new(), scene: String::new(), dim: 30, settled: 1,
         }
     }
 }
@@ -128,6 +160,10 @@ impl Look {
         if (look.style.corners, look.style.font.as_str()) == (9, "system") && look.style.color.is_none() && look.style.light.is_empty() && look.style.dark.is_empty() {
             look.style = Style::default();
         }
+        // The homepage has only its light since 0.14. Who wants dust in the air can have it again.
+        if look.settled == 0 {
+            (look.motes, look.settled) = (false, 1);
+        }
         look.clean();
         if !dir.join("look.json").exists() {
             // The homepage begins with the time and no bookmarks, but not for those who know it with them.
@@ -148,6 +184,15 @@ impl Look {
         for saved in &mut self.saved {
             saved.style.clean();
             saved.name = short(&saved.name, 40);
+            if let Some(back) = &mut saved.back {
+                back.dim = back.dim.min(90);
+                if !SCENES.contains(&back.scene.as_str()) {
+                    back.scene.clear();
+                }
+                if !is_key(&back.picture) {
+                    back.picture.clear();
+                }
+            }
         }
         self.saved.retain(|s| !s.name.is_empty());
         if !DENSITIES.contains(&self.density.as_str()) {
@@ -156,10 +201,28 @@ impl Look {
         if !SCENES.contains(&self.scene.as_str()) {
             self.scene.clear();
         }
+        if !is_key(&self.picture_key) {
+            self.picture_key.clear();
+        }
         let mut seen = Vec::new();
         self.buttons.retain(|b| can_be_button(b) && !seen.contains(b) && { seen.push(b.clone()); true });
         self.gather();
         self.dim = self.dim.min(90);
+    }
+
+    /// Keeps the look under a name, with what is behind the homepage. The theme of the same name goes.
+    pub fn keep(&mut self, name: &str) {
+        let name = match short(name, 40) { n if n.is_empty() => return, n => n };
+        let picture = if self.picture && self.scene.is_empty() { self.picture_key.clone() } else { String::new() };
+        let back = Back { scene: if self.scene.is_empty() && picture.is_empty() { "plain".into() } else { self.scene.clone() }, picture, dim: self.dim, motes: self.motes, moving: self.moving };
+        self.saved.retain(|s| s.name != name);
+        self.saved.push(Saved { name, style: self.style.clone(), back: Some(back) });
+        self.clean();
+    }
+
+    /// The pictures that a theme still needs, by name.
+    pub fn pictures(&self) -> Vec<&str> {
+        self.saved.iter().filter_map(|s| s.back.as_ref()).map(|b| b.picture.as_str()).filter(|p| !p.is_empty()).collect()
     }
 
     /// The buttons of extensions stand together, right before the one that lists them all.
@@ -188,6 +251,11 @@ impl Look {
         }
         self.gather();
     }
+}
+
+/// Whether this can be the name of a kept picture. It becomes a part of a file's name.
+pub fn is_key(name: &str) -> bool {
+    name.len() == 16 && name.bytes().all(|b| b.is_ascii_hexdigit())
 }
 
 /// Whether this can be the name of a font. It goes into style sheets, so nothing in it may end a name there.
@@ -305,7 +373,7 @@ pub fn palette(style: &Style, dark: bool) -> Palette {
 
 /// Private windows look different at a glance, so they keep their own colours.
 pub fn private_palette() -> Palette {
-    let c = ["#241a3f", "#251e3a", "#352c50", "#161126", "#f4f1fa", "#bab0cc", "#3a3155", "#c3b2f7", "#b9a5f0", "#ff9d94", "#35204a"].map(known);
+    let c = ["#17181b", "#232529", "#34373d", "#1b1c1f", "#f1f3f6", "#b3b8c1", "#3b3f46", "#b9cdf0", "#8d98ab", "#ff9d94", "#23272f"].map(known);
     derive(Base { strip: c[0], end: c[10], bar: c[1], field: c[2], page: c[3], text: c[4], muted: c[5], line: c[6], accent: c[7], mote: c[8], danger: c[9] }, true, |_| None)
 }
 

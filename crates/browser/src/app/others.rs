@@ -80,6 +80,9 @@ impl App {
             return;
         }
         self.popup.close();
+        let mine = self.person.clone();
+        self.stand_in_row(&mine);
+        self.stand_in_row(person);
         let arrival = Arrival { from, url, beside };
         let started = crate::call(&folder, &arrival) || {
             let start = || {
@@ -223,9 +226,49 @@ impl App {
         news
     }
 
-    /// The profiles in the row of a window: all that are not in a window of their own.
+    /// It is open now, so it stands beside the tabs until the person closes it.
+    pub(super) fn stand_in_row(&mut self, person: &str) {
+        if self.profiles.list.len() > 1 && self.profiles.get(person).is_some_and(|p| !p.open) {
+            self.change_profiles(|p| p.set_open(person, true));
+        }
+    }
+
+    /// Takes a profile out of the row and ends it. Its things stay, and it is there again when it is opened.
+    pub(super) fn close_profile(&mut self, _window: WindowId, person: &str) {
+        if person != GUEST {
+            self.change_profiles(|p| p.set_open(person, false));
+        }
+        if person != self.person {
+            if let Some(folder) = self.profiles.folder(&self.root, person) {
+                crate::ask_to_leave(&folder);
+            }
+            return self.refresh();
+        }
+        // The other profiles stay, also those that are not showing now.
+        window::call_back();
+        self.leaves = true;
+        self.exit();
+        // The person may keep it open for a download.
+        self.leaves = self.windows.is_empty();
+    }
+
+    /// Another profile was asked to close this one.
+    pub(super) fn leave(&mut self) {
+        if self.waiting.is_some() {
+            return window::quit();
+        }
+        // Nobody sees a question of a window that waits behind another. It ends by itself after the download.
+        if self.is_behind() && self.downloads.iter().any(Download::active) {
+            return;
+        }
+        self.leaves = true;
+        self.exit();
+        self.leaves = self.windows.is_empty();
+    }
+
+    /// The profiles in the row of a window: those that are open, and not in a window of their own.
     pub(super) fn row_of(&self, w: &Window) -> Vec<&str> {
-        self.profiles.list.iter().map(|p| p.id.as_str()).filter(|p| *p == self.person || !w.alone && !self.elsewhere.iter().any(|e| e == p)).collect()
+        self.profiles.list.iter().map(|p| p.id.as_str()).filter(|p| *p == self.person || self.profiles.get(p).is_some_and(|p| p.open) && !w.alone && !self.elsewhere.iter().any(|e| e == p)).collect()
     }
 
     /// Whose window this is, when it belongs to another profile.
@@ -319,15 +362,15 @@ impl App {
             // Extensions belong to a profile, and so do their buttons.
             let own = look.buttons.iter().filter(|b| b.starts_with("ext:")).cloned();
             let buttons: Vec<String> = theirs.buttons.iter().filter(|b| !b.starts_with("ext:")).cloned().chain(own).collect();
-            look = Look { density: theirs.density.clone(), buttons, address_left: theirs.address_left, side_tabs: theirs.side_tabs, full_address: theirs.full_address, bookmarks_bar: theirs.bookmarks_bar,
-                clock: theirs.clock, home_bookmarks: theirs.home_bookmarks, ..look };
+            look = Look { density: theirs.density.clone(), buttons, address_left: theirs.address_left, people_row: theirs.people_row, side_tabs: theirs.side_tabs, tabs_right: theirs.tabs_right, tabs_narrow: theirs.tabs_narrow, full_address: theirs.full_address, bookmarks_bar: theirs.bookmarks_bar,
+                clock: theirs.clock, screen_time: theirs.screen_time, home_bookmarks: theirs.home_bookmarks, ..look };
         }
         if wants(ProfilePart::Background) {
             (look.motes, look.moving, look.dim) = (theirs.motes, theirs.moving, theirs.dim);
             if theirs.picture {
                 self.set_background(Some(picture));
             }
-            (look.picture, look.scene) = (self.look.picture, theirs.scene.clone());
+            look.scene = theirs.scene.clone();
         }
         self.set_look(look);
         if wants(ProfilePart::Sites) {
@@ -553,8 +596,10 @@ impl App {
     }
 
     /// Notes when someone last looked at this profile.
-    pub(super) fn note_use(&self) {
+    pub(super) fn note_use(&mut self) {
         if self.person != GUEST {
+            let person = self.person.clone();
+            self.stand_in_row(&person);
             let _ = std::fs::write(self.data_dir.join("used"), "");
         }
     }
@@ -681,7 +726,7 @@ impl App {
         }
         let Some(p) = self.profiles.get(person) else { return };
         let apart = if self.seen_apart(person).is_some() { line(5, "people", "Back into one window") } else { line(2, "window", "Open in its own window") };
-        let groups = json!([[line(1, "forward", "Switch to this profile"), apart, line(4, "openLinkInNewWindow", "Put on the desktop")], [line(3, "people", "Manage profiles")]]);
+        let groups = json!([[line(1, "forward", "Switch to this profile"), apart, line(4, "openLinkInNewWindow", "Put on the desktop")], [line(6, "exit", "Close this profile")], [line(3, "people", "Manage profiles")]]);
         let content = json!({ "type": "menu", "head": [p.name, p.color], "about": tr("Profile on this computer"), "groups": groups });
         self.open_popup(window, anchor, Kind::Other(person.to_owned()), content);
     }
@@ -692,6 +737,7 @@ impl App {
             2 => self.tear_profile(window, person, 90, 90),
             3 => self.show(window, View::Profiles),
             4 => self.paint_shortcut(window, person),
+            6 => self.close_profile(window, person),
             5 => if let (Some(relative), Some(w)) = (self.seen_apart(person), self.window(window)) {
                 window::call_behind(relative, w.hwnd);
             },

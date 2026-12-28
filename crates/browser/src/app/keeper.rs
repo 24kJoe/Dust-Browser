@@ -107,7 +107,7 @@ impl App {
         self.part_entered(tab);
         let Some(window) = self.window_of(tab).filter(|w| w.active == tab) else { return };
         let (from, top) = window.last_layout.map_or((0, 0), |(_, site, ..)| (site.left, site.top));
-        let id = window.id;
+        let (id, private) = (window.id, window.private);
         // What the page itself could be made to say counts for nothing here: the engine knows best where it is.
         if self.find_tab(tab).is_none_or(|t| !t.is_web() || t.committed.as_ref().and_then(site_of).as_ref() != Some(&site)) {
             return;
@@ -115,7 +115,7 @@ impl App {
         let query_lower = query.to_lowercase();
         let logins: Vec<_> = self.passwords.of(&site).into_iter().filter(|l| query_lower.is_empty() || l.user.to_lowercase().starts_with(&query_lower)).collect();
         // A new password can be made up here, if Dust may also remember it.
-        let fresh = fresh && self.settings.save_passwords() && !self.passwords.is_never(&site);
+        let fresh = fresh && !private && self.settings.save_passwords() && !self.passwords.is_never(&site);
         if logins.is_empty() && !fresh || !passwords::may_keep(&site) {
             return self.form_field(tab,context,site,key,query,[x,y,w,h]);
         }

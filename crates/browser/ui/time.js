@@ -1,7 +1,7 @@
 // Screen time and focus: how long each site was looked at, limits, and how focus sessions went. Everything here is counted on this computer.
 
 let timeAt = "overview", span = "week", back = 0, spent = null, timeQuery = "";
-const timeParts = { overview: ["Screen time", "\uE9D9"], limits: ["Time limits", "\uE823"], focus: ["Focus", "\uE7B3"], settings: ["Settings", "\uE713"] };
+const timeParts = { overview: ["All websites", "\uE774"], limits: ["Time limits", "\uE823"], focus: ["Focus sessions", "\uE7B3"], settings: ["Settings", "\uE713"] };
 const askTime = (does, more = {}) => send("time", { do: does, ...more });
 const dateOf = (day, how) => new Intl.DateTimeFormat(LOCALE, { timeZone: "UTC", ...how }).format(new Date(day * 864e5));
 /** Hours and minutes, short enough for a small place. */
@@ -23,6 +23,17 @@ views.time = () => {
   setTimeout(drawTime);
   return wholePage("time", tr("Screen time"), nav, el("div", { id: "time" }));
 };
+/** The two that are counted: every website, and what was done in focus sessions. */
+function timeBoth() {
+  const day = spent.days[spent.today], all = sum(spent.today, spent.today).ms;
+  return el("div", { className: "time-both" }, ...[["overview", "\uE774", "All websites", all, "Every page you look at"], ["focus", "\uE7B3", "Focus sessions", day?.focus ?? 0, "Only while you focus"]].map(([name, glyph, title, ms, about]) => {
+    const b = button("", () => openTime(name), "time-card");
+    b.dataset.kind = name;
+    b.ariaPressed = String(timeAt === name);
+    b.append(el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), el("span", { className: "words" }, el("b", { textContent: tr(title) }), el("small", { textContent: tr(about) })), el("strong", { textContent: long(ms) }), el("small", { textContent: tr("Today") }));
+    return b;
+  }));
+}
 function openTime(name) {
   timeAt = name;
   drawTime();
@@ -34,7 +45,7 @@ function drawTime() {
   if (!$("time")) return;
   for (const b of document.querySelectorAll("[data-time]")) if (b.dataset.time === timeAt) b.ariaCurrent = "page"; else b.removeAttribute("aria-current");
   if (!spent) return;
-  $("time").replaceChildren(el("h1", { textContent: tr(timeParts[timeAt][0]) }), ...{ overview: timeOverview, limits: timeLimits, focus: timeFocus, settings: timeSettings }[timeAt]().flat().filter(Boolean));
+  $("time").replaceChildren(el("h1", { textContent: tr(timeAt === "overview" ? "Screen time" : timeParts[timeAt][0]) }), ...(timeAt === "overview" && state.settings.count_time || timeAt === "focus" ? [timeBoth()] : []), ...{ overview: timeOverview, limits: timeLimits, focus: timeFocus, settings: timeSettings }[timeAt]().flat().filter(Boolean));
 }
 
 // What was counted

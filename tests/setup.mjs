@@ -70,7 +70,7 @@ try {
     same(await w.run(`[$("title").textContent, $("start").textContent, $("desktop").checked, $("for-data").hidden]`), ["Dust", "Install", true, true], "first page");
     await w.press("start"); await w.sees("working"); await sleep(1100); await w.shot("working"); await w.sees("finished"); await sleep(1300); await w.shot("finished");
     same(await w.run(`[$("end-title").textContent, $("open").hidden, $("far").textContent]`), ["Dust is ready", false, "100%"], "last page"); await w.press("end"); await w.over();
-    same(files(app), ["dust-waves.ico", "dust.exe", "uninstall.exe"], "files"); same([files(path.join(trial, "menu")), files(path.join(trial, "desktop"))], [["Dust.lnk"], ["Dust.lnk"]], "shortcuts");
+    same(files(app), ["dust-ring.ico", "dust.exe", "uninstall.exe"], "files"); same([files(path.join(trial, "menu")), files(path.join(trial, "desktop"))], [["Dust.lnk"], ["Dust.lnk"]], "shortcuts");
     same(fs.readFileSync(exe).equals(fs.readFileSync(dust)), true, "the same program"); same(fs.statSync(path.join(app, "uninstall.exe")).size, fs.statSync(setup).size, "the uninstaller has no Dust in it");
     same([registry("DisplayName"), registry("UninstallString")], ["Dust", `"${path.join(app, "uninstall.exe")}" --remove`], "what Windows knows");
   });
@@ -79,7 +79,7 @@ try {
     await until("Dust's own files", () => fs.existsSync(path.join(data, "Engine"))); await sleep(2500);
     const w = await open(full); same(await w.run(`$("title").textContent`), "Dust is already here", "first page"); await w.run(`$("desktop").checked = false`);
     await w.press("start"); await w.sees("running"); same(running.exitCode, null, "still open"); await w.shot("running"); await w.press("close-dust"); await w.sees("finished"); same(running.exitCode, 0, "closed by itself");
-    same([files(app), files(path.join(trial, "desktop"))], [["dust-waves.ico", "dust.exe", "uninstall.exe"], []], "afterwards"); await w.press("end"); await w.over();
+    same([files(app), files(path.join(trial, "desktop"))], [["dust-ring.ico", "dust.exe", "uninstall.exe"], []], "afterwards"); await w.press("end"); await w.over();
   });
   await test("a damaged installer changes nothing", async () => {
     const bad = path.join(dir, "Bad.exe"), bytes = fs.readFileSync(full); bytes[bytes.length - 5000] ^= 255; fs.writeFileSync(bad, bytes); const before = fs.statSync(exe).mtimeMs;
@@ -104,7 +104,7 @@ try {
     await into(process.env.SystemRoot); await w.press("use"); await until("refused too", () => w.run(`$("where-why").textContent.includes("administrators")`));
     await into(other); same(await w.run(`$("folders").textContent`), "Inner", "folders"); await w.press("use"); await w.sees("welcome"); same(await w.run(`$("place-path").textContent`), now, "chosen");
     await w.press("start"); await w.sees("finished"); same(await w.run(`$("end-title").textContent`), "Dust is ready", "end"); await w.press("end"); await w.over();
-    same([files(now), fs.existsSync(app), registry("InstallLocation")], [["dust-waves.ico", "dust.exe", "uninstall.exe"], false, now], "moved");
+    same([files(now), fs.existsSync(app), registry("InstallLocation")], [["dust-ring.ico", "dust.exe", "uninstall.exe"], false, now], "moved");
     quiet(path.join(now, "uninstall.exe"), "--remove"); await until("gone", () => !fs.existsSync(now)); same([files(path.join(trial, "desktop")), files(path.join(trial, "menu"))], [[], ["Dust notes.lnk"]], "its shortcuts led there");
     quiet(full, "--to", other); same(files(now).length, 3, "quietly"); quiet(path.join(now, "uninstall.exe"), "--remove"); await until("gone again", () => !fs.existsSync(now));
   });
@@ -115,7 +115,7 @@ try {
     fs.writeFileSync(path.join(lost, "mine.txt"), "mine"); fs.mkdirSync(data, { recursive: true }); fs.writeFileSync(path.join(data, "kept"), "1");
     const w = await open(full); same(await w.run(`[$("title").textContent, $("place-path").textContent, $("older").textContent.includes(${JSON.stringify(lost)}), $("older").hidden]`), ["A newer Dust", second, true, false], "what it found"); same(await w.run(`$("older").textContent`), `An older copy was found in ${lost}. It goes, and your data stays.`, "its words"); same(await w.run(cut), [], "cut off"); await sleep(500); await w.shot("older");
     await w.press("start"); await w.sees("finished"); await w.press("end"); await w.over();
-    same([files(second), files(lost), files(stranger), registry("InstallLocation"), fs.existsSync(path.join(data, "kept"))], [["dust-waves.ico", "dust.exe", "uninstall.exe"], ["mine.txt"], ["dust.exe"], second, true], "what is there now");
+    same([files(second), files(lost), files(stranger), registry("InstallLocation"), fs.existsSync(path.join(data, "kept"))], [["dust-ring.ico", "dust.exe", "uninstall.exe"], ["mine.txt"], ["dust.exe"], second, true], "what is there now");
     quiet(path.join(second, "uninstall.exe"), "--remove"); await until("gone", () => !fs.existsSync(second)); fs.rmSync(path.join(trial, "drive"), { recursive: true });
   });
   await test("Windows hears that Dust can open links, and forgets it with Dust", async () => {
@@ -127,14 +127,14 @@ try {
   const renew = (program, ...args) => { try { execFileSync(program, [...args, "--from", app, "--report", report, "--data-dir", data, "--trial", trial], { stdio: "ignore", env, timeout: 180000 }); return true; } catch { return false; } };
   const closeIt = async () => { execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process dust,doskey -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | Stop-Process -Force; exit 0`], { stdio: "ignore", env: { ...process.env, PATH: `${process.env.PATH};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0` } }); await sleep(800); };
   await test("a shortcut that still points to the earlier picture gets the new one, and it goes with Dust", async () => {
-    quiet(full); const before = path.join(app, "dust-planet.ico"); fs.writeFileSync(before, "earlier"); quiet(full);
-    same(fs.readFileSync(before).equals(fs.readFileSync(path.join(app, "dust-waves.ico"))), true, "the new picture");
+    quiet(full); const olds = ["dust-planet.ico", "dust-waves.ico"].map(n => path.join(app, n)); for (const f of olds) fs.writeFileSync(f, "earlier"); quiet(full);
+    same(olds.every(f => fs.readFileSync(f).equals(fs.readFileSync(path.join(app, "dust-ring.ico")))), true, "the new picture");
     quiet(path.join(app, "uninstall.exe"), "--remove"); await until("gone", () => !fs.existsSync(app));
   });
   await test("an update keeps the version before, opens again, and can be taken back", async () => {
     quiet(full); fs.appendFileSync(exe, "older"); const older = fs.statSync(exe).size; same(renew(full, "--update", "--reopen", "main"), true, "updated"); await closeIt();
-    same([files(app), fs.statSync(exe).size === older, fs.statSync(path.join(app, "dust-before.exe")).size === older, said()[0]], [["dust-before.exe", "dust-before.txt", "dust-waves.ico", "dust.exe", "uninstall.exe"], false, true, true], "in its place");
-    same(renew(path.join(app, "uninstall.exe"), "--back"), true, "back"); same([files(app), fs.statSync(exe).size, said().slice(0, 2)], [["dust-waves.ico", "dust.exe", "uninstall.exe"], older, [true, true]], "as before");
+    same([files(app), fs.statSync(exe).size === older, fs.statSync(path.join(app, "dust-before.exe")).size === older, said()[0]], [["dust-before.exe", "dust-before.txt", "dust-ring.ico", "dust.exe", "uninstall.exe"], false, true, true], "in its place");
+    same(renew(path.join(app, "uninstall.exe"), "--back"), true, "back"); same([files(app), fs.statSync(exe).size, said().slice(0, 2)], [["dust-ring.ico", "dust.exe", "uninstall.exe"], older, [true, true]], "as before");
   });
   await test("a new version that does not start changes nothing, and one that opens no window is taken back", async () => {
     const size = fs.statSync(exe).size, broken = path.join(dir, "Broken.exe"), silent = path.join(dir, "Silent.exe"), where = path.join(process.env.SystemRoot, "System32", "where.exe");

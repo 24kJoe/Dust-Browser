@@ -82,8 +82,9 @@ impl App {
             groups.push([its("pasteAndMatchStyle", "paste", "Paste as plain text\tCtrl+Shift+V"), its("selectAll", "selectAll", "Select all\tCtrl+A")].into_iter().flatten().collect());
         } else {
             let (star, label) = if bookmarked { ("favorite_on", "Remove bookmark\tCtrl+D") } else { ("favorite", "Add bookmark\tCtrl+D") };
-            let mut strip = vec![own(1, "back", "Back\tAlt+Left"), own(2, "forward", "Forward\tAlt+Right"), own(3, "reload", "Reload\tCtrl+R"), own(4, star, label), own(5, "copyLinkLocation", "Copy the page's link")];
+            let mut strip = vec![own(1, "back", "Back\tAlt+Left"), own(2, "forward", "Forward\tAlt+Right"), own(3, "reload", "Reload\tCtrl+R"), own(5, "copyLinkLocation", "Copy the page's link")];
             if !private {
+                strip.insert(3, own(4, star, label));
                 strip.insert(4, own(48, "home", if at_home { "Remove from homepage" } else { "Add to homepage" }));
             }
             (strip[0]["disabled"], strip[1]["disabled"]) = ((!back).into(), (!forward).into());
@@ -194,7 +195,7 @@ impl App {
             },
             21 => self.copy_link(window, under.source),
             30 => {
-                let url = address::search(under.selection.as_deref().unwrap_or_default().trim(), self.search_start(private));
+                let url = address::search(under.selection.as_deref().unwrap_or_default().trim(), &self.search_start(private));
                 self.open_beside(window, tab, url, false);
             }
             31 => if let Some(mut url) = page {

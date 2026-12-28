@@ -3,7 +3,9 @@
 const FONTS = {
   dust: ["Dust", 'Manrope, "Segoe UI Variable Text", "Segoe UI", sans-serif'],
   system: [tr("Windows"), '"Segoe UI Variable Text", "Segoe UI", sans-serif'], rounded: [tr("Friendly"), '"Trebuchet MS", "Segoe UI", sans-serif'],
-  classic: [tr("Classic"), 'Tahoma, Verdana, sans-serif'], book: [tr("Book"), '"Sitka Text", Georgia, serif'], mono: [tr("Typewriter"), '"Cascadia Mono", Consolas, monospace'],
+  soft: [tr("Soft"), 'Candara, "Segoe UI", sans-serif'], modern: [tr("Modern"), 'Bahnschrift, "Segoe UI", sans-serif'],
+  classic: [tr("Classic"), 'Tahoma, Verdana, sans-serif'], book: [tr("Book"), '"Sitka Text", Georgia, serif'], elegant: [tr("Elegant"), '"Palatino Linotype", Constantia, Georgia, serif'], playful: [tr("Playful"), '"Comic Sans MS", "Segoe UI", sans-serif'],
+  mono: [tr("Typewriter"), '"Cascadia Mono", Consolas, monospace'],
 };
 function paint({ dark, private: secret, colors, corners, font, frame, tabs, search_shadow = true, search_border = true, home_greeting = true, text_shadow = true, shine = null, light = false, bare = false }) {
   const root = document.documentElement;

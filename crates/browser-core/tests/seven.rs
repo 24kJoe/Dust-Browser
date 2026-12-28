@@ -84,7 +84,7 @@ mod look {
         assert_eq!(look, Look::default());
         assert!(look.buttons.iter().any(|b| b == "downloads"));
         look.style.color = Some("#3b6fd4".into());
-        look.saved.push(Saved { name: "Mine".into(), style: look.style.clone() });
+        look.saved.push(Saved { name: "Mine".into(), style: look.style.clone(), back: None });
         look.save(dir.path()).unwrap();
         assert_eq!(Look::load(dir.path()).unwrap(), look);
     }

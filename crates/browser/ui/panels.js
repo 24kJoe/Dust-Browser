@@ -24,19 +24,22 @@ const buttons = {
   customize: ["\uE790", tr("Customize Dust"), () => send("panel", { name: "customize" })],
   assistant: ["\uE8BD", tr("Assistant"), () => send("panel", { name: "assistant" })],
   tasks: ["\uE9D9", tr("Task manager (Shift+Esc)"), () => send("panel", { name: "tasks" })],
+  time: ["\uE823", tr("Screen time"), () => send("show_view", { name: "time" })],
   profile: ["", tr("Profile"), e => send("profile_menu", below(e.currentTarget))],
 };
 // Some buttons only mean something at times, and are only there then.
 const LINGER = 10 * 60 * 1000;
 let heardAt = -LINGER, knownFiles = null;
-const isNeeded = name => ({
+// Private windows belong to no profile, and extensions never run there.
+const OF_A_PROFILE = ["profile", "history", "bookmarks", "extensions", "time", "private"];
+const isNeeded = name => !(state.private && (OF_A_PROFILE.includes(name) || name.startsWith("ext:"))) && (({
   // The row of profiles above has it already.
   profile: () => $("people").hidden,
   assistant: () => state.settings.assistant.on,
   extensions: () => state.extensions.length > 0,
   media: () => state.playing || state.panel === "media" || performance.now() - heardAt < LINGER,
   downloads: () => state.view === "downloads" || state.downloads.some(f => f.active || performance.now() - (knownFiles?.get(f.id) ?? -LINGER) < LINGER),
-})[name]?.() ?? true;
+})[name]?.() ?? true);
 /** Opens the list of downloads when one begins, ends or asks something. */
 function followFiles() {
   if (state.playing) heardAt = performance.now();
@@ -50,16 +53,16 @@ function followFiles() {
 }
 setInterval(() => { if (state) fitButtons(); }, 30000);
 // Buttons there is no room for wait behind one more button, the least used first.
-const LEAST = ["tasks", "print", "customize", "copy_link", "find", "devtools", "focus", "media", "private", "history", "bookmarks"];
+const LEAST = ["time", "tasks", "print", "customize", "copy_link", "find", "devtools", "focus", "media", "private", "history", "bookmarks"];
 function fitButtons() {
   if (!state || carried?.live) return;
-  const all = [...$("buttons").children], width = innerWidth, rank = b => { const at = LEAST.indexOf(b.dataset.button); return at >= 0 ? at : { downloads: 98, extensions: 97 }[b.dataset.button] ?? 50; };
+  const all = [...$("buttons").children], width = innerWidth, rank = b => { const at = LEAST.indexOf(b.dataset.button); return at >= 0 ? at : { downloads: 98, extensions: 97 }[b.dataset.button] ?? (b.dataset.button.startsWith("ext:") ? 96 : 50); };
   const wanted = all.filter(b => isNeeded(b.dataset.button));
   const address = Math.max(230, Math.min(width * .46, 760)), left = [...$("back").parentNode.children].reduce((n, b) => n + (b.offsetWidth ? b.offsetWidth + 2 : 0), 0);
   const room = Math.floor((width - 40 - left - address - 34) / 34);
   const fits = wanted.length <= room ? wanted : [...wanted].sort((a, b) => rank(b) - rank(a)).slice(0, Math.max(0, room - 1));
   for (const b of all) b.hidden = !fits.includes(b);
-  // Extensions and the button for all of them look like one thing.
+  // Extensions stand apart from Dust's own buttons, with the one for all of them at their end.
   const together = all.filter(b => !b.hidden && (b.dataset.button.startsWith("ext:") || b.dataset.button === "extensions" && all.some(o => !o.hidden && o.dataset.button.startsWith("ext:"))));
   for (const b of all) { b.classList.toggle("together", together.includes(b)); b.classList.toggle("first", b === together[0]); b.classList.toggle("last", b === together.at(-1)); }
   $("more").hidden = fits.length === wanted.length;
@@ -101,7 +104,8 @@ let shownPeople = "";
 function showPeople() {
   // One that has a window of its own is only shown there.
   const { profile } = state, everyone = state.profiles, profiles = everyone.filter(p => state.row.includes(p.id));
-  $("people").hidden = everyone.length < 2 || state.private || !!state.focus;
+  // It is there to choose between them. A window with only one shows it at the end of the toolbar, whichever profile it is.
+  $("people").hidden = everyone.length < 2 || state.private || !!state.focus || !state.look.people_row || profiles.length < 2;
   const key = JSON.stringify([profiles, profile]);
   if (key === shownPeople || personHeld?.live) return;
   shownPeople = key;
@@ -120,8 +124,8 @@ function showPeople() {
     node.dataset.person = p.id;
     node.ariaPressed = String(mine);
     node.title = mine ? tr("Profile: {0}", p.name) : nth < 9 ? `${p.name} (Alt+${nth + 1})` : p.name;
-    if (profiles.length === 1) node.title += `\n${tr("Pull it onto another window of Dust to join them")}`;
     if (!mine) node.onpointerenter = () => warm(p.id);
+    node.onauxclick = e => { if (e.button === 1) { e.preventDefault(); send("profile_close", { id: p.id }); } };
     node.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); send("person_menu", { id: p.id, ...at(e) }); };
     node.onkeydown = e => {
       if (!e.shiftKey || !["ArrowLeft", "ArrowRight"].includes(e.key)) return;
@@ -217,7 +221,10 @@ function showButtons() {
   const key = JSON.stringify([look.buttons, profile, state.extensions]);
   if (key !== shownButtons && !carried) {
     shownButtons = key;
-    $("buttons").replaceChildren(...look.buttons.flatMap(name => {
+    // Extensions hang together, just before the button for all of them.
+    const pinned = look.buttons.filter(n => n.startsWith("ext:")), others = look.buttons.filter(n => !n.startsWith("ext:")), end = others.indexOf("extensions");
+    const place = end >= 0 ? end : pinned.length ? look.buttons.indexOf(pinned[0]) : 0;
+    $("buttons").replaceChildren(...others.toSpliced(place, 0, ...pinned).flatMap(name => {
       if (name.startsWith("ext:")) return extensionButton(name);
       const [glyph, label, does] = buttons[name];
       const node = icon(glyph, name === "profile" ? tr("Profile: {0}", profile.name) : label, does);
@@ -274,6 +281,8 @@ const drop = e => {
   if (e.type === "pointercancel") { shownButtons = ""; return showButtons(); }
   fitButtons();
   addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
+  // Drawn again with the next news, as extensions go back to each other.
+  shownButtons = "";
   // Buttons that are not showing keep their place in the list.
   const shown = [...$("buttons").children].map(b => b.dataset.button), rest = state.look.buttons.filter(b => b !== node.dataset.button);
   const next = shown[shown.indexOf(node.dataset.button) + 1];
@@ -360,7 +369,7 @@ $("all-groups").onclick = e => send("kept_list", startOfNode(e.currentTarget));
 
 let shownBookmarks = null;
 function showBookmarks() {
-  $("bookmarks").hidden = !state.look.bookmarks_bar || !bookmarks.length && !state.saved.length;
+  $("bookmarks").hidden = state.private || !state.look.bookmarks_bar || !bookmarks.length && !state.saved.length;
   showKept();
   if (shownBookmarks === bookmarks) return;
   shownBookmarks = bookmarks;
@@ -469,10 +478,10 @@ const panels = {
   history() {
     let last = state.address;
     syncPanel = () => { if (!state.loading && state.address !== last) { last = state.address; setTimeout(() => shownPanel === "history" && askList("history"), 300); } };
-    if (state.private) return [el("p", { textContent: tr("Private windows keep no history. This is the history of your normal windows.") }), ...listPanel("history", tr("Search history"))];
+    if (state.private) return [nothing("\uE727", tr("Private windows keep no history."))];
     return listPanel("history", tr("Search history"), button(tr("Clear history"), () => send("clear_history"), "soft wide"));
   },
-  bookmarks: () => listPanel("favorites", tr("Search bookmarks")),
+  bookmarks: () => state.private ? [nothing("\uE727", tr("Private windows save nothing, so there are no bookmarks here."))] : listPanel("favorites", tr("Search bookmarks")),
   media() { send("media"); return [el("div", { id: "media-list" })]; },
   customize,
 };
@@ -530,45 +539,70 @@ function makeMedia(id) {
 
 // Customize
 
-let lookTimer = 0;
+let lookTimer = 0, lookWaits = null;
 /** Changes the look. While a color is being dragged, only the newest one is sent. */
 function setLook(change) {
-  const look = structuredClone(state.look);
+  // A state that came in the meantime doesn't know yet what still waits to be sent.
+  const look = structuredClone(lookWaits ?? state.look);
   change(look);
-  state.look = look;
+  state.look = lookWaits = look;
   clearTimeout(lookTimer);
-  lookTimer = setTimeout(() => send("set_look", { look }), 30);
+  lookTimer = setTimeout(sendLook, 30);
+}
+/** What was changed goes out now, before something that builds on it. */
+function sendLook() {
+  if (!lookWaits) return;
+  clearTimeout(lookTimer);
+  send("set_look", { look: lookWaits });
+  lookWaits = null;
 }
 const PLAIN = { color: null, glow: null, shine: null, light: {}, dark: {}, corners: 12, font: "dust", frame: "float", tabs: "pill" };
 /** Whole looks: a colour, the one it turns into, a background, round corners and letters. What fits together was chosen by eye. */
 const THEMES = [
-  ["Dust", null, null, "plain", 12, "dust"], [tr("Midnight"), "#4659c9", "#8a4fd0", "nebula", 14, "dust"], [tr("Ocean"), "#2f78d8", "#1fa3b4", "silk", 14, "dust"], [tr("Dunes"), "#c96f4a", "#d9a441", "dunes", 12, "dust"],
-  [tr("Northern lights"), "#12897a", "#7a5be0", "aurora", 16, "dust"], [tr("Rose"), "#cf4f86", "#e08a5a", "velvet", 18, "rounded"], [tr("Forest"), "#3f8060", "#7f9a3c", "mist", 12, "dust"], [tr("Ember"), "#c7403c", "#e0862f", "ember", 10, "dust"],
-  [tr("Lavender"), "#8f82d8", "#d884b8", "plain", 20, "rounded"], [tr("Mint"), "#1f9a84", "#4aa7d8", "plain", 16, "dust"], [tr("Graphite"), "#6b6b6b", "#6b6b6b", "marble", 6, "system"], [tr("Paper"), "#a08a5c", "#b5a27c", "plain", 4, "book"],
+  // Only the light in the corner.
+  ["Dust", null, null, "plain", 12, "dust"], [tr("Sunset"), "#e0703a", "#cf4f86", "plain", 16, "dust"], [tr("Lavender"), "#8f82d8", "#d884b8", "plain", 20, "rounded"],
+  [tr("Mint"), "#1f9a84", "#4aa7d8", "plain", 16, "dust"], [tr("Cherry"), "#d23f57", "#8f3fc0", "plain", 14, "dust"], [tr("Paper"), "#a08a5c", "#b5a27c", "plain", 4, "book"],
+  // With a picture.
+  [tr("Northern lights"), "#12897a", "#7a5be0", "aurora", 16, "dust"], [tr("Ocean"), "#2f78d8", "#1fa3b4", "silk", 14, "dust"], [tr("Dunes"), "#c96f4a", "#d9a441", "dunes", 12, "dust"],
+  [tr("Rose"), "#cf4f86", "#e08a5a", "velvet", 18, "rounded"], [tr("Forest"), "#3f8060", "#7f9a3c", "mist", 12, "dust"], [tr("Ember"), "#c7403c", "#e0862f", "ember", 10, "dust"],
 ].map(([name, color, glow, scene, corners, font]) => ({ name, scene, style: { color, glow, shine: null, corners, font } }));
 const wears = ({ scene, style }) => (state.look.scene || (state.look.picture ? "" : "plain")) === scene && Object.entries(style).every(([k, v]) => state.look.style[k] === v) && !Object.keys(state.look.style[state.dark ? "dark" : "light"]).length;
-/** The gallery, for the panel and for the settings. `follow` is told how to bring it up to date. */
+/** A small window in the colours of a theme. `sync` paints it for the light or the dark look. */
+function miniWindow(one, two, scene, picture, light = one) {
+  const page = el("i"), node = el("span", { className: "mini", ariaHidden: "true" }, el("i"), el("i"), page, el("b"));
+  if (picture) page.append(el("img", { src: picture, alt: "" }));
+  page.classList.toggle("lit", scene === "plain");
+  node.sync = () => {
+    const ground = state.dark ? "#14161d 74%" : "#ffffff 72%";
+    for (const [part, value] of [["--one", `color-mix(in srgb, ${one}, ${ground})`], ["--two", `color-mix(in srgb, ${two}, ${ground})`], ["--sheet", state.dark ? "#12141a" : "#fff"], ["--dot", one], ["--light", light]]) node.style.setProperty(part, value);
+  };
+  return node;
+}
+const AT_ONCE = 3;
+/** The gallery, for the panel and for the settings. The calm ones stand first. `follow` is told how to bring it up to date. */
 function themeGallery(follow) {
   const pictures = samplesOf(), names = Object.keys(SCENES);
-  const all = THEMES.map(theme => {
-    const { style: { color, glow }, scene, name } = theme, one = color ?? "#4659c9", two = glow ?? "#a46bd0", b = button("", () => setLook(l => { Object.assign(l.style, structuredClone(theme.style), { light: {}, dark: {} }); l.scene = scene; }), "theme");
-    const page = el("i"), picture = pictures[names.indexOf(scene)];
-    if (picture) page.append(el("img", { src: picture, alt: "" }));
-    const mini = el("span", { className: "mini", ariaHidden: "true" }, el("i"), el("i"), page, el("b"));
-    follow(() => {
-      const ground = state.dark ? "#14161d 74%" : "#ffffff 72%";
-      for (const [part, value] of [["--one", `color-mix(in srgb, ${one}, ${ground})`], ["--two", `color-mix(in srgb, ${two}, ${ground})`], ["--sheet", state.dark ? "#12141a" : "#fff"], ["--dot", one]]) mini.style.setProperty(part, value);
-      b.ariaPressed = String(wears(theme));
+  const rows = [[tr("Corner light"), THEMES.filter(t => t.scene === "plain")], [tr("With a picture"), THEMES.filter(t => t.scene !== "plain")]].map(([title, themes]) => {
+    const tiles = themes.map(theme => {
+      const { style: { color, glow }, scene, name } = theme, b = button("", () => setLook(l => { Object.assign(l.style, structuredClone(theme.style), { light: {}, dark: {} }); l.scene = scene; }), "theme");
+      const mini = miniWindow(color ?? "#4659c9", glow ?? "#a46bd0", scene, pictures[names.indexOf(scene)]);
+      follow(() => { mini.sync(); b.ariaPressed = String(wears(theme)); });
+      b.dataset.look = name;
+      b.append(mini, el("span", { textContent: name }));
+      return b;
     });
-    b.dataset.look = name;
-    b.append(mini, el("span", { textContent: name }));
-    return b;
+    let open = false;
+    const more = button("", () => { open = !open; show(); }, "more-themes");
+    // The one in use is never hidden.
+    const show = () => { const all = open || tiles.slice(AT_ONCE).some(b => b.ariaPressed === "true"); tiles.slice(AT_ONCE).forEach(b => { b.hidden = !all; }); more.textContent = open ? tr("Show less") : tr("Show more"); more.ariaExpanded = String(all); more.hidden = all && !open; };
+    follow(show);
+    return el("div", { className: "theme-row" }, el("div", { className: "theme-row-head" }, el("h4", { textContent: title }), more), el("div", { className: "themes", role: "group", ariaLabel: title }, ...tiles));
   });
-  return el("div", { className: "themes", role: "group", ariaLabel: tr("Themes") }, ...all);
+  return el("div", { className: "theme-rows" }, ...rows);
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const PART_NAMES = { strip: tr("Row of tabs"), bar: tr("Toolbar and panels"), field: tr("Address box and fields"), page: tr("Dust's own pages"), text: tr("Text"), accent: tr("Buttons and highlights"), line: tr("Thin lines"), mote: tr("Dust in the air") };
-const BUTTON_NAMES = { extensions: tr("Extensions"), private: tr("Private window"), history: tr("History"), bookmarks: tr("Bookmarks"), copy_link: tr("Copy link"), devtools: tr("Developer tools"), media: tr("Music and video"), downloads: tr("Downloads"), find: tr("Find in page"), print: tr("Print"), focus: tr("Focus mode"), customize: tr("Customize"), profile: tr("Profile"), assistant: tr("Assistant"), tasks: tr("Task manager") };
+const BUTTON_NAMES = { extensions: tr("Extensions"), private: tr("Private window"), history: tr("History"), bookmarks: tr("Bookmarks"), copy_link: tr("Copy link"), devtools: tr("Developer tools"), media: tr("Music and video"), downloads: tr("Downloads"), find: tr("Find in page"), print: tr("Print"), focus: tr("Focus mode"), customize: tr("Customize"), profile: tr("Profile"), assistant: tr("Assistant"), tasks: tr("Task manager"), time: tr("Screen time") };
 
 function customize() {
   const syncs = [];
@@ -593,9 +627,14 @@ function customize() {
   // Only the light in the corner of the homepage.
   const shine = follow(el("input", { type: "color", ariaLabel: tr("Glow color"), oninput: e => setLook(l => { l.style.shine = e.target.value; }) }), n => { n.value = state.look.style.shine ?? state.colors.accent; });
   shine.id = "shine";
+  const glows = el("div", { className: "swatches glows", role: "group", ariaLabel: tr("Glow color") }, ...[["Blue", "#4f6bed"], ["Purple", "#8250c4"], ["Pink", "#cf4f86"], ["Red", "#d23f57"], ["Orange", "#e0703a"], ["Gold", "#c99a1a"], ["Green", "#3c9a56"], ["Teal", "#1f9a94"]].map(([name, color]) => {
+    const b = swatch(tr(name), color, color, () => setLook(l => { l.style.shine = color; }));
+    syncs.push(() => { b.ariaPressed = String(state.look.style.shine === color); });
+    return b;
+  }));
   const noShine = icon("\uE7A7", tr("{0~}: back to normal", tr("Glow color")), () => setLook(l => { l.style.shine = null; }));
   const shining = setting(tr("Glow color"), noShine, shine);
-  syncs.push(() => { noShine.disabled = !state.look.style.shine; shining.hidden = chosen() !== "plain"; });
+  syncs.push(() => { noShine.disabled = !state.look.style.shine; glowGroup.hidden = chosen() !== "plain"; });
 
   const which = heading("");
   syncs.push(() => { which.textContent = state.dark ? tr("Every part, dark look") : tr("Every part, light look"); });
@@ -607,16 +646,16 @@ function customize() {
     return setting(label, undo, input);
   });
 
-  const font = follow(dustFonts(tr("Letters")), n => n.mark());
 
   const list = el("div");
   let shownList = "";
   syncs.push(() => {
-    const { buttons: on } = state.look, key = on.join();
+    // The place of one that is off is kept, but it can't be chosen until it is on.
+    const off = state.extensions.filter(x => !x.on).map(x => `ext:${x.id}`), on = state.look.buttons.filter(b => !off.includes(b)), key = on.join();
     if (key === shownList) return;
     shownList = key;
     const focused = document.activeElement?.dataset?.key;
-    const move = (name, by) => setLook(l => { const i = l.buttons.indexOf(name); l.buttons.splice(i + by, 0, ...l.buttons.splice(i, 1)); });
+    const move = (name, by) => setLook(l => { const to = l.buttons.indexOf(on[on.indexOf(name) + by]); l.buttons.splice(to, 0, ...l.buttons.splice(l.buttons.indexOf(name), 1)); });
     list.replaceChildren(...[...on, ...state.settings.buttons.filter(b => !on.includes(b) && (b !== "assistant" || state.settings.assistant.on))].map((name, i) => {
       const label = BUTTON_NAMES[name] ?? state.extensions.find(x => name === `ext:${x.id}`)?.name ?? tr("Extension"), shown = on.includes(name);
       const box = toggle(label, shown, e => setLook(l => { if (e.target.checked) l.buttons.push(name); else l.buttons = l.buttons.filter(b => b !== name); }));
@@ -640,25 +679,26 @@ function customize() {
   syncs.push(() => { noPicture.hidden = !state.look.picture; });
 
   const name = el("input", { id: "theme-name", className: "box", placeholder: tr("Name of your theme"), ariaLabel: tr("Name of your theme"), maxLength: 40 });
-  const save = button(tr("Save"), () => {
-    const title = name.value.trim() || tr("My theme {0}", state.look.saved.length + 1);
-    setLook(l => { l.saved = [...l.saved.filter(s => s.name !== title), { name: title, style: l.style }]; });
-    name.value = "";
-  }, "primary");
+  const save = button(tr("Save"), () => { sendLook(); send("save_theme", { name: name.value.trim() || tr("My theme {0}", state.look.saved.length + 1) }); name.value = ""; }, "primary");
   save.id = "save-theme";
-  const saved = el("div");
+  const saved = el("div", { className: "themes mine" });
   let shownSaved = "";
   syncs.push(() => {
-    const key = JSON.stringify([state.look.saved, state.look.style]);
+    const key = JSON.stringify([state.look, state.dark, !!ownPicture]);
     if (key === shownSaved) return;
     shownSaved = key;
+    const pictures = samplesOf(), names = Object.keys(SCENES);
+    // Whether it is just as it was kept, with what is behind the homepage.
+    const worn = ({ style, back }) => same(style, state.look.style) && (!back || back.picture ? !back || state.look.picture && !state.look.scene && back.picture === state.look.picture_key : back.scene === chosen());
     saved.replaceChildren(...state.look.saved.map(s => {
-      const use = button("", () => setLook(l => { l.style = structuredClone(s.style); }), "open");
+      const use = button("", () => { sendLook(); send("wear_theme", { name: s.name }); }, "theme"), one = s.style[mode()].strip ?? s.style.color ?? "#4659c9", scene = s.back?.scene || "plain";
       use.dataset.theme = s.name;
-      const dot = el("span", { className: "person" });
-      dot.style.setProperty("--c", s.style[mode()].strip ?? s.style.color ?? "#1d6478");
-      use.append(dot, el("span", { className: "words", textContent: same(s.style, state.look.style) ? tr("{0} (in use)", s.name) : s.name }));
-      return el("div", { className: "row" }, use, icon("\uE711", tr("Delete {0}", s.name), () => setLook(l => { l.saved = l.saved.filter(x => x.name !== s.name); }), "quiet"));
+      use.ariaPressed = String(worn(s));
+      const mini = miniWindow(one, s.style.glow ?? "#a46bd0", s.back?.picture ? "" : scene, s.back?.picture ? s.back.picture === state.look.picture_key ? ownPicture : null : pictures[names.indexOf(scene)], s.style.shine ?? one);
+      mini.sync();
+      if (s.back?.picture && s.back.picture !== state.look.picture_key) mini.children[2].append(el("span", { className: "icon", textContent: "\uE8B9" }));
+      use.append(mini, el("span", { dir: "auto", textContent: s.name }));
+      return el("div", { className: "own-theme" }, use, icon("\uE711", tr("Delete {0}", s.name), () => setLook(l => { l.saved = l.saved.filter(x => x.name !== s.name); }), "quiet"));
     }));
   });
 
@@ -689,29 +729,37 @@ function customize() {
   syncs.push(() => { dim.hidden = chosen() === "plain"; motes.hidden = chosen() !== "plain"; moving.hidden = chosen() === "plain" && !state.look.motes; });
 
   const every = el("details", { className: "every" }, el("summary", { textContent: tr("Color every part yourself") }), which, ...parts, el("p", { textContent: tr("Text that would be hard to read gets a clearer color.") }));
+  /** What belongs together, under a name of its own. */
+  const group = (title, ...nodes) => el("section", { className: "part-group", ariaLabel: title }, el("h3", { textContent: title }), ...nodes);
+  const glowGroup = group(tr("Glow color"), glows, shining);
+  const layout = segments(tr("Tab layout"), [["top", tr("Horizontal")], ["left", tr("Left")], ["right", tr("Right")]], () => tabLayout(), setTabLayout);
+  const narrow = lookFlip(tr("Only icons, until you point at them"), "tabs_narrow");
+  syncs.push(() => { narrow.hidden = !state.look.side_tabs; });
   const tabs = {
-    themes: [tr("Themes"), [segments(tr("Light or dark"), [["Light", tr("Light")], ["Dark", tr("Dark")], ["System", tr("Windows")]], () => state.settings.theme, theme => send("set_theme", { theme })), themeGallery(f => syncs.push(f)),
-      heading(tr("Shape of the window")), segments(tr("Shape of the window"), FRAMES, () => state.look.style.frame, v => setLook(l => { l.style.frame = v; })),
-      heading(tr("Shape of the tabs")), segments(tr("Shape of the tabs"), TAB_SHAPES, () => state.look.style.tabs, v => setLook(l => { l.style.tabs = v; })),
-      heading(tr("My themes")), saved, el("div", { className: "keep" }, name, save), button(tr("Back to Dust's own look"), () => setLook(l => { l.style = structuredClone(PLAIN); }), "soft wide")]],
-    colors: [tr("Colors"), [
-      heading(tr("Color")), el("div", { className: "swatches" }, ...swatches), setting(tr("Any color you like"), anyColor), setting(tr("Turns into"), glow), every,
-      heading(tr("Shape and letters")), range(tr("Round corners"), 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting(tr("Letters"), font)]],
-    background: [tr("Background"), [scenes, button(tr("Choose your own picture"), () => file.click(), "soft wide"), file, problem, noPicture, shining, moving, dim, motes]],
-    toolbar: [tr("Toolbar"), [segments(tr("Space"), [["compact", tr("Compact")], ["normal", tr("Normal")], ["roomy", tr("Roomy")]], () => state.look.density, d => setLook(l => { l.density = d; })),
-      lookFlip(tr("Bookmarks bar"), "bookmarks_bar"), lookFlip(tr("Tabs at the side"), "side_tabs"), lookFlip(tr("Address on the left"), "address_left"), lookFlip(tr("Full address"), "full_address"), heading(tr("Buttons")), list]],
-    home: [tr("Homepage"), [lookFlip(tr("Clock and date"), "clock"),
+    themes: [tr("Themes"), "\uE771", [group(tr("Light or dark"), segments(tr("Light or dark"), [["Light", tr("Light")], ["Dark", tr("Dark")], ["System", tr("Windows")]], () => state.settings.theme, theme => send("set_theme", { theme }))),
+      group(tr("Themes"), themeGallery(f => syncs.push(f))),
+      group(tr("My themes"), el("p", { textContent: tr("A theme of your own keeps the colors, the letters and the background you have now.") }), saved, el("div", { className: "keep" }, name, save)),
+      button(tr("Back to Dust's own look"), () => setLook(l => { l.style = structuredClone(PLAIN); }), "soft wide")]],
+    background: [tr("Background"), "\uE8B9", [group(tr("Background"), scenes, button(tr("Choose your own picture"), () => file.click(), "soft wide"), file, problem, noPicture), glowGroup, group(tr("Details"), moving, dim, motes)]],
+    colors: [tr("Colors"), "\uE790", [group(tr("Color"), el("div", { className: "swatches" }, ...swatches), setting(tr("Any color you like"), anyColor), setting(tr("Turns into"), glow)), group(tr("Every part"), every)]],
+    fonts: [tr("Fonts"), "\uE8D2", [group(tr("Font of Dust"), fontCards(tr("Font of Dust"), Object.entries(FONTS).map(([value, [title, face]]) => [value, title, face]), () => state.look.style.font, v => setLook(l => { l.style.font = v; }), follow), setting(tr("Another one"), follow(dustFonts(tr("Font of Dust")), n => n.mark()))),
+      group(tr("Font of websites"), el("p", { textContent: tr("Every website in one font. Signs and code keep their own. Counts from the next page on.") }), fontCards(tr("Font of websites"), SITE_FONTS.map(n => [n, n || tr("As each site wants"), n ? `"${n}"` : "var(--font)"]), () => state.settings.site_font, v => choose("site_font", v), follow), setting(tr("Another one"), follow(siteFonts(tr("Font of websites")), n => n.mark())))]],
+    toolbar: [tr("Tabs and toolbar"), "\uE737", [group(tr("Tab layout"), layout, narrow), group(tr("Shape of the tabs"), segments(tr("Shape of the tabs"), TAB_SHAPES, () => state.look.style.tabs, v => setLook(l => { l.style.tabs = v; }))),
+      group(tr("Shape of the window"), segments(tr("Shape of the window"), FRAMES, () => state.look.style.frame, v => setLook(l => { l.style.frame = v; })), range(tr("Round corners"), 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting(tr("Space"), segments(tr("Space"), [["compact", tr("Compact")], ["normal", tr("Normal")], ["roomy", tr("Roomy")]], () => state.look.density, d => setLook(l => { l.density = d; })))),
+      group(tr("Toolbar"), lookFlip(tr("Bookmarks bar"), "bookmarks_bar"), lookFlip(tr("Open profiles beside the tabs"), "people_row"), lookFlip(tr("Address on the left"), "address_left"), lookFlip(tr("Full address"), "full_address")), group(tr("Buttons"), list)]],
+    home: [tr("Homepage"), "\uE80F", [group(tr("What it shows"), lookFlip(tr("Clock and date"), "clock"), lookFlip(tr("Screen time of today"), "screen_time"),
       flip(tr("Greeting"), () => state.look.style.home_greeting !== false, on => setLook(l => { l.style.home_greeting = on; })),
-      flip(tr("Text shadow"), () => state.look.style.text_shadow !== false, on => setLook(l => { l.style.text_shadow = on; })),
+      lookFlip(tr("Bookmarks"), "home_bookmarks"), flip(tr("Frequently visited sites"), () => state.settings.frequent, on => send("set_frequent", { on }))),
+      group(tr("Details"), flip(tr("Text shadow"), () => state.look.style.text_shadow !== false, on => setLook(l => { l.style.text_shadow = on; })),
       flip(tr("Search shadow"), () => state.look.style.search_shadow !== false, on => setLook(l => { l.style.search_shadow = on; })),
-      flip(tr("Search border"), () => state.look.style.search_border !== false, on => setLook(l => { l.style.search_border = on; })),
-      lookFlip(tr("Bookmarks"), "home_bookmarks"), flip(tr("Frequently visited sites"), () => state.settings.frequent, on => send("set_frequent", { on }))]],
+      flip(tr("Search border"), () => state.look.style.search_border !== false, on => setLook(l => { l.style.search_border = on; })))]],
   };
-  const sheets = Object.entries(tabs).map(([id, [title, nodes]]) => { const node = el("div", { className: "sheet-part", role: "tabpanel", ariaLabel: title }, ...nodes); node.dataset.sheet = id; return node; });
-  const bar = el("div", { className: "part-tabs marks", role: "tablist" }, ...Object.entries(tabs).map(([id, [title]]) => { const b = button(title, () => turnTo(id)); b.role = "tab"; b.dataset.tab = id; return b; }));
+  const sheets = Object.entries(tabs).map(([id, [title, , nodes]]) => { const node = el("div", { className: "sheet-part", role: "tabpanel", ariaLabel: title }, ...nodes); node.dataset.sheet = id; return node; });
+  const bar = el("div", { className: "part-tabs", role: "tablist" }, ...Object.entries(tabs).map(([id, [title, glyph]]) => { const b = button("", () => { seek.value = ""; look(); turnTo(id); }); b.append(el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), el("span", { className: "label", textContent: title })); b.role = "tab"; b.dataset.tab = id; return b; }));
   bar.onkeydown = e => {
-    const by = { ArrowRight: WAY, ArrowLeft: -WAY }[e.key];
+    const by = { ArrowRight: WAY, ArrowLeft: -WAY, ArrowDown: 2, ArrowUp: -2 }[e.key];
     if (!by) return;
+    e.preventDefault();
     const all = [...bar.children], next = all[(all.indexOf(document.activeElement) + by + all.length) % all.length];
     next.click();
     next.focus();
@@ -722,11 +770,30 @@ function customize() {
     for (const sheet of sheets) sheet.hidden = sheet.dataset.sheet !== id;
     if (id === "background") { fill(); syncPanel(); }
   };
+  // Typing shows what fits from every part at once.
+  const seek = el("input", { id: "custom-seek", className: "box", type: "search", placeholder: tr("Find something to change"), ariaLabel: tr("Find something to change"), autocomplete: "off", spellcheck: false, oninput: () => look() });
+  const none = el("p", { className: "none-found", textContent: tr("Nothing fits. Try another word."), hidden: true });
+  const wordsOf = node => [node.textContent, ...[...node.querySelectorAll("[aria-label]")].map(n => n.ariaLabel)].join(" ").toLocaleLowerCase(LOCALE);
+  function look() {
+    const text = seek.value.trim().toLocaleLowerCase(LOCALE);
+    let found = 0;
+    if (text) fill();
+    for (const sheet of sheets) {
+      const whole = sheet.ariaLabel.toLocaleLowerCase(LOCALE).includes(text);
+      for (const g of sheet.children) { const fits = !text || g.classList.contains("part-group") && (whole || wordsOf(g).includes(text)); g.classList.toggle("not-found", !fits); if (text && fits) found++; }
+      sheet.hidden = text ? ![...sheet.children].some(g => !g.classList.contains("not-found")) : sheet.dataset.sheet !== customTab;
+    }
+    bar.classList.toggle("not-found", !!text);
+    none.hidden = !text || found > 0;
+  }
   syncPanel = () => syncs.forEach(sync => sync());
   turnTo(customTab);
-  return [...(state.private ? [el("p", { textContent: tr("Private windows keep their own colors. Your choices show in normal windows.") })] : []), bar, ...sheets];
+  return [...(state.private ? [el("p", { textContent: tr("Private windows keep their own colors. Your choices show in normal windows.") })] : []), seek, bar, none, ...sheets];
 }
 let customTab = "themes";
+/** Where the tabs stand: in a row at the top, or one below the other at a side. */
+const tabLayout = () => !state.look.side_tabs ? "top" : state.look.tabs_right ? "right" : "left";
+const setTabLayout = place => setLook(l => { l.side_tabs = place !== "top"; if (place !== "top") l.tabs_right = place === "right"; });
 const FRAMES = [["float", tr("Floating page")], ["full", tr("Edge to edge")]], TAB_SHAPES = [["pill", tr("Floating")], ["joined", tr("Joined")], ["line", tr("Line")]];
 /** A picture small enough to keep, and big enough for any screen. */
 async function shrink(file) {
@@ -829,7 +896,8 @@ views.extensions = () => {
   });
   cards.forEach((card, i) => {
     const name = `ext:${state.extensions[i].id}`, shown = state.look.buttons.includes(name);
-    card.querySelector(".actions").prepend(button(shown ? tr("Hide from the toolbar") : tr("Show in the toolbar"), () => { send("pin_button", { name, on: !shown }); shownView = ""; }));
+    // One that is off can't be pinned.
+    if (state.extensions[i].on) card.querySelector(".actions").prepend(button(shown ? tr("Hide from the toolbar") : tr("Show in the toolbar"), () => { send("pin_button", { name, on: !shown }); shownView = ""; }));
   });
   const none = el("div", { className: "empty" }, el("span", { className: "icon", textContent: "\uEA86" }), el("b", { textContent: tr("No extensions yet") }), el("p", { textContent: tr("Extensions add things to Dust, such as blocking ads or checking your spelling.") }));
   return page(tr("Extensions"), el("p", { textContent: tr("Open Chrome's store, choose an extension and press Add to Dust. Dust checks the maker's signature and tells you what the extension can do before it is added. Some need Chrome itself and won't fully work. They never run in private windows.") }),
@@ -857,7 +925,10 @@ views.profiles = () => {
       open.title = mine ? "" : p.name;
       const pencil = icon("\uE70F", tr("Edit {0}", p.name), () => editPerson(p.id));
       pencil.classList.add("pencil");
-      const node = el("section", { className: `card who${mine ? " mine" : ""}` }, open, pencil);
+      const tools = el("div", { className: "tools" }, pencil);
+      if (p.id !== "first") { const bin = icon("\uE74D", tr("Delete {0}", p.name), () => send("profile_delete", { id: p.id })); bin.classList.add("bin"); tools.append(bin); }
+      if (!mine && state.row.includes(p.id)) tools.prepend(icon("\uE711", tr("Close {0}", p.name), () => send("profile_close", { id: p.id })));
+      const node = el("section", { className: `card who${mine ? " mine" : ""}` }, open, tools);
       node.dataset.person = p.id;
       node.dataset.color = p.color;
       return node;
@@ -870,7 +941,8 @@ views.profiles = () => {
     const node = el("section", { className: "card editing" }, face, name, dots(p.color, c => { color = c; face.dataset.color = c; }),
       setting(tr("Open Dust with this one"), toggle(tr("Open Dust with this one"), starts, e => { if (e.target.checked) send("profile_start", { id: p.id }); else e.target.checked = true; })),
       el("div", { className: "more" }, button(tr("Put on the desktop"), () => profileShortcut(p.id)), ...(mine ? [button(tr("Its colors and look"), () => openPanel("customize")), button(tr("Its keyboard shortcuts"), () => send("shortcut", { name: "help" }))] : []),
-        ...(mine || p.id === "first" ? [] : [button(tr("Delete"), () => send("profile_delete", { id: p.id }), "danger")])),
+        ...(p.id === "first" ? [] : [button(tr("Delete"), () => send("profile_delete", { id: p.id }), "danger")])),
+      ...(p.id === "first" ? [el("small", { textContent: tr("This is the first profile. It can be renamed, but not deleted.") })] : []),
       button(tr("Save"), done, "primary"));
     node.dataset.person = p.id;
     return node;

@@ -253,14 +253,21 @@ fn call(data_dir: &Path, arrival: &Arrival) -> bool {
     }
 }
 
-/// Closes a profile none of whose windows can be seen. Says whether it is closed now.
-fn close_hidden(data_dir: &Path) -> bool {
+/// Asks the profile in this folder to close all of its windows and to end.
+fn ask_to_leave(data_dir: &Path) {
+    if let Some(other) = dispatcher_of(data_dir) {
+        unsafe {
+            let _ = PostMessageW(Some(other), WM_LEAVE, WPARAM(0), LPARAM(0));
+        }
+    }
+}
+
+/// Closes a profile. Says whether it is closed now.
+fn close_fully(data_dir: &Path) -> bool {
     if !is_open(data_dir) {
         return true;
     }
-    if !dispatcher_of(data_dir).is_some_and(window::close_unseen) {
-        return false;
-    }
+    ask_to_leave(data_dir);
     for _ in 0..50 {
         if !is_open(data_dir) {
             return true;
@@ -388,6 +395,7 @@ unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPAR
         WM_ACTIVATE_EXISTING => post(Event::SecondLaunch(Launch::numbered(wparam.0))),
         WM_CLIPBOARDUPDATE => post(Event::Copied),
         WM_OTHERS_GONE => post(Event::OthersGone),
+        WM_LEAVE => post(Event::Leave),
         WM_COPYDATA => {
             // Other programs can send this too, so nothing in it is taken for granted.
             let data = unsafe { (lparam.0 as *const COPYDATASTRUCT).as_ref() }.filter(|d| d.dwData == ARRIVAL && !d.lpData.is_null() && d.cbData < 100_000);

@@ -1,7 +1,7 @@
 //! Asks the search engine what someone may be looking for, beside the program and one question at a time.
 
 use crate::{events::{Distant, tell_from_afar}, store::test_store, web::{Place, Web}};
-use browser_core::{address::with_words, stores::DEFAULT_SEARCH, suggest};
+use browser_core::{address::{in_language, with_words}, words::Language, stores::DEFAULT_SEARCH, suggest};
 use std::{sync::{Condvar, Mutex, Once, PoisonError}, time::Duration};
 
 /// A question waits this long for the next letter, so a word typed quickly is asked about once.
@@ -10,6 +10,8 @@ const LARGEST: usize = 64 * 1024;
 const MOST: usize = 8;
 
 pub struct Question {
+    /// The language its ideas should be in, for engines that take one.
+    pub language: Option<Language>,
     /// The start of the engine's address for searches, which says which engine it is.
     pub prefix: String,
     pub text: String,
@@ -83,7 +85,8 @@ fn load(web: &Web, question: &Question) -> Option<Vec<u8>> {
         return web.get(&Place { host: "127.0.0.1", port: own.port()?, secure: false }, &with_words("/complete?q=", question.text.trim()), LARGEST).ok();
     }
     let (host, path) = place(&question.prefix)?;
-    web.get(&Place { host, port: 443, secure: true }, &with_words(path, question.text.trim()), LARGEST).ok()
+    let path = question.language.map_or_else(|| path.to_owned(), |l| in_language(&format!("https://{host}{path}"), l)["https://".len() + host.len()..].to_owned());
+    web.get(&Place { host, port: 443, secure: true }, &with_words(&path, question.text.trim()), LARGEST).ok()
 }
 
 #[cfg(test)]
@@ -97,7 +100,7 @@ mod tests {
         let web = Web::new(5000).unwrap();
         for prefix in [DEFAULT_SEARCH, "https://www.bing.com/search?q=", "https://duckduckgo.com/?q="] {
             for text in ["weath", "طقس"] {
-                let question = Question { prefix: prefix.into(), text: text.into(), window: 0 };
+                let question = Question { language: None, prefix: prefix.into(), text: text.into(), window: 0 };
                 let words = suggest::guesses(&load(&web, &question).expect(prefix), text, MOST);
                 assert!(words.len() > 2, "{prefix}: {words:?}");
             }

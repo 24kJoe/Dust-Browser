@@ -3,7 +3,7 @@
 use crate::split::Split;
 use crate::{address::display_host, bring, groups::Group, json_file, look::short, pace::{Motion, Pace}, words::Language};
 use serde::{Deserialize, Serialize};
-use std::{collections::{BTreeMap, HashMap}, io, path::{Path, PathBuf}};
+use std::{cell::RefCell, collections::{BTreeMap, HashMap, HashSet}, io, path::{Path, PathBuf}};
 use url::Url;
 
 pub const DEFAULT_SEARCH: &str = "https://www.google.com/search?q=";
@@ -54,17 +54,33 @@ fn matching<'a>(items: &'a [PageEntry], text: &str) -> Vec<&'a PageEntry> {
 pub struct HistoryStore {
     path: PathBuf,
     items: Vec<PageEntry>,
+    /// How often each site was visited, and its newest page. Every new tab asks for it, so it is only counted once.
+    sites: RefCell<Option<HashMap<String, (usize, Url)>>>,
 }
 
 impl HistoryStore {
     pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("history.json");
-        Ok(Self { items: json_file::load(&path)?, path })
+        Ok(Self { items: json_file::load(&path)?, path, sites: RefCell::default() })
     }
 
     pub fn add(&mut self, entry: PageEntry) -> io::Result<()> {
+        let gone = if self.items.len() >= HISTORY_LIMIT { self.items.split_off(HISTORY_LIMIT - 1) } else { Vec::new() };
+        if let Some(sites) = self.sites.get_mut() {
+            for host in gone.iter().filter_map(|p| Some(Url::parse(&p.url).ok()?.host_str()?.to_owned())) {
+                if let Some((visits, _)) = sites.get_mut(&host) {
+                    *visits -= 1;
+                    if *visits == 0 {
+                        sites.remove(&host);
+                    }
+                }
+            }
+            if let Ok(url) = Url::parse(&entry.url) && let Some(host) = url.host_str().map(str::to_owned) {
+                let visits = sites.get(&host).map_or(0, |(visits, _)| *visits);
+                sites.insert(host, (visits + 1, url));
+            }
+        }
         self.items.insert(0, entry);
-        self.items.truncate(HISTORY_LIMIT);
         json_file::save(&self.path, &self.items)
     }
 
@@ -82,14 +98,17 @@ impl HistoryStore {
 
     /// Sites visited at least twice, most visited first. Each opens its front page, so no private address is shown.
     pub fn frequent(&self, limit: usize, except: &[String]) -> Vec<PageEntry> {
-        let mut sites: HashMap<String, (usize, Url)> = HashMap::new();
-        for url in self.items.iter().filter_map(|p| Url::parse(&p.url).ok()) {
-            let Some(host) = url.host_str().map(str::to_owned) else { continue };
-            if !except.contains(&host) {
+        let mut counted = self.sites.borrow_mut();
+        let sites = counted.get_or_insert_with(|| {
+            let mut sites: HashMap<String, (usize, Url)> = HashMap::new();
+            for url in self.items.iter().filter_map(|p| Url::parse(&p.url).ok()) {
+                let Some(host) = url.host_str().map(str::to_owned) else { continue };
                 sites.entry(host).or_insert((0, url)).0 += 1;
             }
-        }
-        let mut sites: Vec<_> = sites.into_values().filter(|(visits, _)| *visits > 1).collect();
+            sites
+        });
+        let except: HashSet<&str> = except.iter().map(String::as_str).collect();
+        let mut sites: Vec<_> = sites.iter().filter(|(host, (visits, _))| *visits > 1 && !except.contains(host.as_str())).map(|(_, site)| site).collect();
         sites.sort_by(|(a, x), (b, y)| b.cmp(a).then_with(|| x.host_str().cmp(&y.host_str())));
         sites.truncate(limit);
         sites.into_iter().filter_map(|(_, url)| {
@@ -99,6 +118,7 @@ impl HistoryStore {
     }
 
     pub fn remove(&mut self, entry: &PageEntry) -> io::Result<()> {
+        self.sites.take();
         self.items.retain(|p| p != entry);
         json_file::save(&self.path, &self.items)
     }
@@ -109,6 +129,7 @@ impl HistoryStore {
 
     /// Forgets the visits from this time on, in seconds since 1970.
     pub fn clear_since(&mut self, since: u64) -> io::Result<()> {
+        self.sites.take();
         self.items.retain(|p| p.at < since);
         json_file::save(&self.path, &self.items)
     }
@@ -119,6 +140,7 @@ impl HistoryStore {
         let mut new = bring::only_new(self.items.iter(), new, true);
         new.truncate(HISTORY_LIMIT.saturating_sub(self.items.len()));
         let marks = new.iter().map(bring::mark).collect();
+        self.sites.take();
         self.items.extend(new);
         self.items.sort_by_key(|p| std::cmp::Reverse(p.at));
         json_file::save(&self.path, &self.items)?;
@@ -126,7 +148,8 @@ impl HistoryStore {
     }
 
     pub fn take_back(&mut self, marks: &[u64]) -> io::Result<()> {
-        let marks: std::collections::HashSet<_> = marks.iter().collect();
+        self.sites.take();
+        let marks: HashSet<_> = marks.iter().collect();
         self.items.retain(|p| !marks.contains(&bring::mark(p)));
         json_file::save(&self.path, &self.items)
     }
@@ -195,7 +218,11 @@ pub struct IconStore {
 
 impl IconStore {
     pub fn open(dir: &Path) -> io::Result<Self> {
-        let path = dir.join("icons.json");
+        Self::open_as(dir, "icons.json")
+    }
+
+    pub fn open_as(dir: &Path, name: &str) -> io::Result<Self> {
+        let path = dir.join(name);
         Ok(Self { items: json_file::load(&path)?, path })
     }
 
@@ -242,6 +269,8 @@ struct Settings {
     /// How many minutes a tab is out of sight before it sleeps.
     sleep_after: u32,
     notice_sound: bool,
+    /// Which sound, by its name in `tunes`. Empty for the one of Windows.
+    notice_tune: String,
     /// In the upper corner of the screen, and not the lower one.
     notice_top: bool,
     /// Whether what they say is shown, or only from whom they are.
@@ -386,6 +415,7 @@ pub enum Choice {
     AskDownload(bool),
     SleepAfter(u32),
     NoticeSound(bool),
+    NoticeTune(String),
     NoticeTop(bool),
     NoticeText(bool),
     Zoom(u32),
@@ -412,7 +442,7 @@ pub enum Choice {
 impl Default for Settings {
     fn default() -> Self {
         Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: false, sleep_tabs: true, save_passwords: true, fill_asks: false, live_search: true, private_prefix: String::new(),
-            tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_top: false, notice_text: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
+            tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_tune: String::new(), notice_top: false, notice_text: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
             default_after: 0, focus_plain: true, focus_tell: true, focus_rounds: 1, focus_rest: 5, focus_sound: 0, count_time: true,
             block_ads: true, ads_level: 1, skip_between: true, light_films: false, films: Films::Fitting, smooth_scroll: true, site_font: String::new(), search_ai: SearchAi::Usual, ask_privacy: true, foreign_cookies: true, graphics: true, dark_sites: false, on_close: Sweep::default(), hard_films: Vec::new(), stay_ready: true, power: Power::Fitting, pace: Pace::default(), ads_on: Vec::new(), form_fill: false, language: None }
     }
@@ -454,6 +484,7 @@ impl SettingsStore {
             Choice::AskDownload(v) => d.ask_download = v,
             Choice::SleepAfter(v) => d.sleep_after = v,
             Choice::NoticeSound(v) => d.notice_sound = v,
+            Choice::NoticeTune(v) => d.notice_tune = crate::tunes::known(&v).unwrap_or_default().to_owned(),
             Choice::NoticeTop(v) => d.notice_top = v,
             Choice::NoticeText(v) => d.notice_text = v,
             Choice::Zoom(v) => d.zoom = v,
@@ -502,6 +533,10 @@ impl SettingsStore {
 
     pub fn notice_sound(&self) -> bool {
         self.data.notice_sound
+    }
+
+    pub fn notice_tune(&self) -> &str {
+        &self.data.notice_tune
     }
 
     pub fn notice_top(&self) -> bool {
@@ -692,12 +727,12 @@ impl SettingsStore {
     pub fn take_from(&mut self, other: &Self, works: bool, prefers: bool) -> io::Result<()> {
         let (o, d) = (other.data.clone(), &mut self.data);
         if works {
-            *d = Settings { theme: d.theme, language: d.language, show_frequent: d.show_frequent, notice_sound: d.notice_sound, notice_top: d.notice_top, notice_text: d.notice_text, zoom: d.zoom,
+            *d = Settings { theme: d.theme, language: d.language, show_frequent: d.show_frequent, notice_sound: d.notice_sound, notice_tune: d.notice_tune.clone(), notice_top: d.notice_top, notice_text: d.notice_text, zoom: d.zoom,
                 focus_minutes: d.focus_minutes, focus_stay: d.focus_stay, focus_hush: d.focus_hush, focus_plain: d.focus_plain, focus_tell: d.focus_tell, focus_rounds: d.focus_rounds,
                 focus_rest: d.focus_rest, focus_sound: d.focus_sound, count_time: d.count_time, ..o.clone() };
         }
         if prefers {
-            *d = Settings { theme: o.theme, language: o.language, show_frequent: o.show_frequent, notice_sound: o.notice_sound, notice_top: o.notice_top, notice_text: o.notice_text, zoom: o.zoom,
+            *d = Settings { theme: o.theme, language: o.language, show_frequent: o.show_frequent, notice_sound: o.notice_sound, notice_tune: o.notice_tune.clone(), notice_top: o.notice_top, notice_text: o.notice_text, zoom: o.zoom,
                 focus_minutes: o.focus_minutes, focus_stay: o.focus_stay, focus_hush: o.focus_hush, focus_plain: o.focus_plain, focus_tell: o.focus_tell, focus_rounds: o.focus_rounds,
                 focus_rest: o.focus_rest, focus_sound: o.focus_sound, ..d.clone() };
         }

@@ -293,6 +293,7 @@ impl App {
                 Some(kind) => self.rules.set(&site, kind, allow),
                 None => Ok(()),
             },
+            RuleChange::Tune { site, tune } => self.rules.set_sound(&site, &tune),
             RuleChange::Forget { site } => self.rules.forget(&site),
             RuleChange::ForgetAll => if self.ask(hwnd, "Forget what you allowed and blocked for every site? They will ask again.", "Forget all") { self.rules.forget_sites() } else { Ok(()) },
         };

@@ -26,9 +26,24 @@ function fontPick(label, first, own, read, change) {
 function showFonts({ names }) {
   fontNames = names;
   for (const pick of fontPicks) if (pick.isConnected) pick.fill(); else fontPicks.delete(pick);
+  syncPanel();
 }
 const dustFonts = label => fontPick(label, Object.entries(FONTS).map(([value, [name]]) => [value, name]), n => `own:${n}`, () => state.look.style.font, v => setLook(l => { l.style.font = v; }));
 const siteFonts = label => fontPick(label, [["", tr("As each site wants")]], n => n, () => state.settings.site_font, v => choose("site_font", v));
+
+/** Fonts that websites are pleasant to read in. Those that this computer lacks are left out once that is known. */
+const SITE_FONTS = ["", "Segoe UI", "Arial", "Verdana", "Calibri", "Candara", "Trebuchet MS", "Georgia", "Cambria", "Palatino Linotype", "Bahnschrift", "Comic Sans MS"];
+/** Fonts as cards, each written in itself. `items` are a value, a name and the letters. */
+function fontCards(label, items, read, change, follow) {
+  const node = el("div", { className: "font-cards", role: "group", ariaLabel: label }, ...items.map(([value, name, face]) => {
+    const b = button("", () => change(value), "font-card"), sample = el("span", { className: "sample", ariaHidden: "true", textContent: LOCALE?.startsWith("ar") ? "أبج" : "Aa" });
+    sample.style.fontFamily = face;
+    b.dataset.font = value;
+    b.append(sample, el("span", { textContent: name }));
+    return b;
+  }));
+  return follow(node, () => { for (const b of node.children) { b.ariaPressed = String(b.dataset.font === read()); b.hidden = label === tr("Font of websites") && !!b.dataset.font && !!fontNames && !fontNames.includes(b.dataset.font) && b.dataset.font !== read(); } });
+}
 
 // What each tab takes
 
@@ -38,39 +53,59 @@ const PARTS = {
 };
 const share = n => new Intl.NumberFormat(LOCALE, { maximumFractionDigits: n < 10 ? 1 : 0 }).format(n);
 const taskRows = new Map();
+let taskOrder = "mb", lastTasks = null;
+const weight = mb => mb >= 1024 ? tr("{0} GB", new Intl.NumberFormat(LOCALE, { maximumFractionDigits: 1 }).format(mb / 1024)) : tr("{0} MB", mb.toLocaleString(LOCALE));
 function tasksPanel() {
   taskRows.clear();
   const again = () => { if (state?.panel !== "tasks" || !$("tasks")) return; if (!document.hidden) send("tasks"); setTimeout(again, 2000); };
   setTimeout(again);
-  return [el("p", { id: "tasks-all", role: "status" }), el("div", { id: "tasks", role: "list" }),
+  const fact = (id, glyph, label) => el("div", { className: "task-fact" }, el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), el("strong", { id, textContent: "\u2013" }), el("small", { textContent: label }));
+  const sorts = segments(tr("Order"), [["mb", tr("Memory")], ["cpu", tr("Processor")]], () => taskOrder, v => { taskOrder = v; sorts.mark?.(v); if (lastTasks) showTasks(lastTasks); });
+  return [el("div", { className: "task-facts" }, fact("task-memory", "\uE9D9", tr("Memory")), fact("task-cpu", "\uE945", tr("Processor")), fact("task-asleep", "\uE708", tr("Asleep"))),
+    el("div", { id: "task-bar", ariaHidden: "true" }, el("i", { className: "pages" }), el("i", { className: "own" })),
+    el("div", { className: "task-key", ariaHidden: "true" }, el("span", {}, el("i", { className: "pages" }), tr("Tabs")), el("span", {}, el("i", { className: "own" }), tr("Dust itself"))),
+    el("p", { id: "tasks-all", role: "status" }), sorts,
+    el("div", { id: "tasks" }, el("h3", { textContent: tr("Tabs") }), el("div", { id: "task-tabs", role: "list" }), el("h3", { textContent: tr("Behind the scenes") }), el("div", { id: "task-rest", role: "list" })),
     el("p", { className: "why", textContent: tr("Windows lists these under the name of the engine, because every site runs in a process of its own. If one stops, the others go on. All of them belong to Dust and end with it.") })];
 }
-function showTasks({ tabs, rest, mb, count, closed }) {
-  const list = $("tasks");
-  if (!list) return;
+function showTasks(news) {
+  const { tabs, rest, mb, count, closed } = lastTasks = news;
+  if (!$("tasks")) return;
+  const all = [...tabs, ...rest], sumOf = (list, what) => list.reduce((n, t) => n + t[what], 0), most = Math.max(1, ...all.map(t => t[taskOrder]));
+  $("task-memory").textContent = weight(mb);
+  $("task-cpu").textContent = `${share(Math.min(100, sumOf(all, "cpu")))}%`;
+  $("task-asleep").textContent = closed.toLocaleString(LOCALE);
+  $("task-bar").children[0].style.flexGrow = sumOf(tabs, "mb");
+  $("task-bar").children[1].style.flexGrow = sumOf(rest, "mb");
   $("tasks-all").textContent = [tr("{0} MB in {1} processes.", mb.toLocaleString(LOCALE), count), closed ? tr("{0} sleeping tabs take nothing.", closed) : ""].filter(Boolean).join(" ");
   const seen = new Set();
-  const row = (key, glyph, names, { mb, cpu }, id) => {
+  const row = (key, glyph, names, t, id) => {
     seen.add(key);
     let r = taskRows.get(key);
     if (!r) {
-      const words = el("span", { className: "words" }), numbers = el("span", { className: "numbers" });
-      const end = id === undefined ? null : icon("\uE711", "", () => { end.disabled = true; send("end_task", { id }); setTimeout(() => send("tasks"), 400); }, "");
-      const open = id === undefined ? el("div", { className: "open" }, pictureOf(null, glyph), words) : button("", () => send("go_to_tab", { id }), "open");
-      if (id !== undefined) open.append(pictureOf(null, glyph), words);
-      r = { node: el("div", { className: "row task", role: "listitem" }, open, numbers, ...(end ? [end] : [])), words, numbers, end };
+      const words = el("span", { className: "words" }), numbers = el("span", { className: "numbers" }), face = el("span", { className: "face" }), level = el("span", { className: "level", ariaHidden: "true" }, el("i"));
+      const end = id === undefined ? null : icon("\uE711", "", () => { end.disabled = true; send("end_task", { id }); setTimeout(() => send("tasks"), 400); }, "end");
+      const open = id === undefined ? el("div", { className: "open" }) : button("", () => send("go_to_tab", { id }), "open");
+      open.append(face, words, numbers, level);
+      r = { node: el("div", { className: "task", role: "listitem" }, open, ...(end ? [end] : [])), words, numbers, end, face, level };
       taskRows.set(key, r);
     }
+    const picture = (id !== undefined && tabIcons.get(id)) || glyph;
+    if (r.picture !== picture) { r.picture = picture; r.face.classList.toggle("icon", !picture.startsWith("data:")); r.face.replaceChildren(picture.startsWith("data:") ? el("img", { src: picture, alt: "" }) : picture); }
     r.words.replaceChildren(el("span", { dir: "auto", textContent: names[0] ?? "" }), ...(names.length > 1 ? [el("small", { dir: "auto", textContent: tr("Together with {0}", names.slice(1).join(LOCALE.startsWith("ar") ? "\u060c " : ", ")) })] : []));
     r.words.title = names.join("\n");
-    r.numbers.replaceChildren(el("b", { textContent: tr("{0} MB", mb.toLocaleString(LOCALE)) }), el("small", { textContent: tr("{0}% processor", share(cpu)) }));
+    r.numbers.replaceChildren(el("b", { textContent: weight(t.mb) }), el("small", { textContent: tr("{0}% processor", share(t.cpu)) }));
+    r.level.firstChild.style.width = `${Math.max(1, t[taskOrder] / most * 100)}%`;
+    // What stands out is worth a look.
+    r.node.classList.toggle("heavy", t.mb >= 700 || t.cpu >= 25);
     if (r.end) { r.end.title = r.end.ariaLabel = tr("End {0}", names[0] ?? ""); }
     return r.node;
   };
-  const nodes = [...tabs.map(t => row(`tab ${t.ids.join()}`, "\uE774", t.names, t, t.ids[0])), ...rest.map(r => row(r.kind, PARTS[r.kind][0], [PARTS[r.kind][1]], r))];
+  const by = list => list.toSorted((a, b) => b[taskOrder] - a[taskOrder]);
+  const nodes = [[$("task-tabs"), by(tabs).map(t => row(`tab ${t.ids.join()}`, "\uE774", t.names, t, t.ids[0]))], [$("task-rest"), by(rest).map(r => row(r.kind, PARTS[r.kind][0], [PARTS[r.kind][1]], r))]];
   for (const [key, r] of taskRows) if (!seen.has(key)) { r.node.remove(); taskRows.delete(key); }
   // Moved only when the order changed, so that the keyboard keeps its place.
-  nodes.forEach((n, i) => { if (list.children[i] !== n) list.insertBefore(n, list.children[i] ?? null); });
+  for (const [list, rows] of nodes) rows.forEach((n, i) => { if (list.children[i] !== n) list.insertBefore(n, list.children[i] ?? null); });
 }
 
 // The assistant
