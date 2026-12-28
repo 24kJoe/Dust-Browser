@@ -144,6 +144,8 @@ body { display: block; background: var(--bar); }
 .sitemenu .head:has(.back) { padding-inline-start: 0; }
 .sitemenu h2, .focuscard h2 { flex: 1; min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
 .sitemenu .head .icon, .focuscard .head .icon { width: 32px; height: 32px; font-size: 12px; color: var(--muted); }
+.sitemenu .cookiesites { max-height: 264px; margin: 0 0 8px; padding-inline: 0; overflow-y: auto; list-style: none; }
+.sitemenu .cookiesites bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sitemenu .group { padding-top: 6px; border-top: 1px solid var(--line); }
 .sitemenu p, .focuscard p { margin: 4px 10px 12px; color: var(--muted); font-size: 12px; }
 .way, .right { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 48px; padding: 6px 10px; border-radius: var(--small); text-align: start; }

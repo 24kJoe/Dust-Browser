@@ -35,6 +35,7 @@ impl App {
     // Advertisements and windows
 
     pub(super) fn set_guard(&self) {
+        guard::ask_privacy(self.settings.ask_privacy());
         guard::set_unheard(self.settings.films_left_out());
         guard::set(self.settings.block_ads(), self.settings.ads_level(), self.settings.tracking(), self.settings.skip_between(), self.settings.ads_on().iter().cloned());
     }

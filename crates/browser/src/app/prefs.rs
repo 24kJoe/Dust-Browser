@@ -42,11 +42,12 @@ impl App {
                 self.films_changed();
             }
             Choice::SiteFont(_) => crate::guard::set_font(self.settings.site_font()),
-            Choice::BlockAds(_) | Choice::Tracking(_) => self.guard_changed(),
+            Choice::BlockAds(_) | Choice::Tracking(_) | Choice::AskPrivacy(_) => self.guard_changed(),
+            Choice::DarkSites(_) => self.apply_theme(),
             Choice::Language(_) => self.speak(),
             Choice::FocusSound(_) => self.settle_calm(),
             Choice::CountTime(_) => self.count_time(),
-            Choice::SmoothScroll(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
+            Choice::SmoothScroll(_) | Choice::ForeignCookies(_) | Choice::Graphics(_) | Choice::OnClose(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
         }
     }
 

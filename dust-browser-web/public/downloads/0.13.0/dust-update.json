@@ -1,0 +1,12 @@
+{
+ "version": "0.13.0",
+ "notes": "An assistant that is off until you switch it on, with Claude and a key of your own, or a model on your computer.\nHundreds of tabs without a hang, and a task manager of Dust's own (Shift+Esc).\nYour own fonts for Dust and for websites, dark websites, and a switch for smooth scrolling.\nWebsites are asked not to sell your data. Cookies of other sites can be blocked, and history, cookies and files can go when the last window is closed.\nThe menu behind the lock names every site with cookies on the page.\nThe side lists of the main menu stay open on the way to them, and menus of groups and of the homepage are fully translated.",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 7031057,
+   "sha256": "99a76006854160eddbe55c8cf371017a27cb9fa22749736a0bb453d0aa01d4b0"
+  }
+ ]
+}

@@ -1,13 +1,14 @@
 //! What is behind the lock: the connection, what the site may do, and what it has stored. Also the rules for all sites.
 
 use super::*;
-use browser_core::{permission::{self, PermissionAction}, site_rules::{self, KINDS, site_of}};
+use browser_core::{permission::{self, PermissionAction}, site_rules::{self, CookieSite, KINDS, site_of}};
 
 /// Lets the site show its advertisements, or not.
 const FREE: usize = 50;
 const TOGGLE: usize = 100;
 const RESET: usize = 200;
 const PICK: usize = 300;
+const FORGET: usize = 1000;
 
 pub(super) fn now() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs())
@@ -89,9 +90,9 @@ impl App {
         }
     }
 
-    pub(super) fn cookies_counted(&mut self, tab: TabId, count: usize) {
+    pub(super) fn cookies_counted(&mut self, tab: TabId, sites: Vec<CookieSite>) {
         if let Some(t) = self.find_tab(tab) {
-            t.cookies = Some(count);
+            t.cookies = Some(sites);
         }
         self.site_changed(tab);
     }
@@ -116,6 +117,15 @@ impl App {
         }) else { return false };
         let Some((w, t, now)) = self.showing(window) else { return true };
         if t.id == tab && now == site {
+            // The cookies of one site. The menu stays, and tells when they are gone.
+            if let Some(at) = id.checked_sub(FORGET) {
+                let url = t.page().map(Url::to_string).unwrap_or_default();
+                let name = t.cookies.as_ref().and_then(|c| c.get(at)).map(|c| c.name.clone());
+                if let (Some(core), Some(name)) = (&t.core, name) && engine::clear_site(core, tab, &url, Some(name)).is_err() {
+                    post(Event::SiteCleared { tab, ok: false, whole: false });
+                }
+                return true;
+            }
             let usual = |kind| kind == "Sound";
             let (at, choice) = match id {
                 PICK.. => ((id - PICK) / 3, match (id - PICK) % 3 { 0 => None, 1 => Some(true), _ => Some(false) }),
@@ -159,16 +169,25 @@ impl App {
                     return;
                 }
                 let url = t.page().map(Url::to_string).unwrap_or_default();
-                if t.core.as_ref().is_none_or(|core| engine::clear_site(core, tab, site, &url).is_err()) {
-                    post(Event::SiteCleared { tab, ok: false });
+                if t.core.as_ref().is_none_or(|core| engine::clear_site(core, tab, &url, None).is_err()) {
+                    post(Event::SiteCleared { tab, ok: false, whole: true });
                 }
             }
             _ => {}
         }
     }
 
-    pub(super) fn site_cleared(&mut self, tab: TabId, ok: bool) {
+    pub(super) fn site_cleared(&mut self, tab: TabId, ok: bool, whole: bool) {
         let Some(t) = self.find_tab(tab) else { return };
+        if ok && !whole {
+            // The page still holds what it read before, so it says that it should be loaded again.
+            t.stale = true;
+            let url = t.page().map(Url::to_string).unwrap_or_default();
+            if let Some(core) = &t.core {
+                let _ = engine::count_cookies(core, tab, &url);
+            }
+            return;
+        }
         t.cookies = None;
         if let Some(core) = t.core.as_ref().filter(|_| ok) {
             unsafe {

@@ -26,6 +26,11 @@ pub(super) struct Waiting {
     pub coming: bool,
 }
 
+/// How the engine should be started by these settings.
+pub(super) fn start_wanted(settings: &SettingsStore) -> engine::Start {
+    engine::Start { bare: settings.motion(window::motion_guess(), site::now()) == Motion::Bare, smooth: settings.smooth_scroll(), foreign_cookies: settings.foreign_cookies(), graphics: settings.graphics() }
+}
+
 const PATIENCE: Duration = Duration::from_secs(30);
 /// How long a profile waits behind another one before it is closed, and how long when Windows has little memory left.
 const KEPT_BEHIND: Duration = Duration::from_secs(60 * 60);
@@ -425,7 +430,7 @@ impl App {
 
     /// No window is left.
     pub(super) fn wait_or_leave(&mut self) {
-        if self.waiting.is_some() {
+        if self.waiting.is_some() || !self.is_swept() {
             return;
         }
         // The tests want to see it end, but for the one that is about this.
@@ -433,15 +438,68 @@ impl App {
         // A new version is put in place when Dust ends.
         if may && (self.settings.stay_ready() || self.with_windows) && !self.leaves && !self.keeps_tabs && self.person != GUEST && !self.renewal.is_ready() && self.finishing.is_empty()
             // The next start may only have other options of the engine once this one is gone.
-            && self.engine_wanted() == self.engine_has {
+            && self.engine_wanted().same(self.engine_has) {
             self.begin_waiting();
         } else {
             window::quit();
         }
     }
 
-    fn engine_wanted(&self) -> &'static str {
-        engine::engine_options(self.settings.motion(window::motion_guess(), site::now()) == Motion::Bare, self.settings.smooth_scroll())
+    pub(super) fn engine_wanted(&self) -> engine::Start {
+        start_wanted(&self.settings)
+    }
+
+    /// Clears up what should go with the last window, once. Dust ends or waits only after that.
+    fn is_swept(&mut self) -> bool {
+        let what = self.settings.on_close();
+        if self.swept || !what.any() {
+            return true;
+        }
+        if self.sweeping.is_none() {
+            self.sweeping = Some((Instant::now(), None));
+            if what.history {
+                let saved = self.history.clear_since(0);
+                self.check(saved);
+                self.closed = ClosedTabs::default();
+                self.forget_guesses();
+                self.forget_icons();
+                self.downloads.retain(Download::active);
+                let saved = self.log.clear_since(0);
+                self.check(saved);
+            }
+            if engine::create_view(&self.environment, dispatcher(), Profile::Normal, |r| post(Event::SweepReady(r))).is_err() {
+                post(Event::Swept);
+            }
+        }
+        false
+    }
+
+    pub(super) fn sweep_ready(&mut self, result: Result<ICoreWebView2Controller>) {
+        let begun = result.and_then(|controller| {
+            engine::sweep(&unsafe { controller.CoreWebView2()? }, self.settings.on_close())?;
+            Ok(controller)
+        });
+        match (begun, &mut self.sweeping) {
+            (Ok(controller), Some((_, view))) => *view = Some(controller),
+            (Ok(_), None) => {}
+            (Err(_), _) => post(Event::Swept),
+        }
+    }
+
+    pub(super) fn swept(&mut self) {
+        let Some((_, view)) = self.sweeping.take() else { return };
+        if let Some(controller) = view {
+            unsafe {
+                let _ = controller.Close();
+            }
+        }
+        // A window that opened in the meantime will close again, and then it is done anew.
+        self.swept = self.windows.is_empty();
+    }
+
+    /// An engine that doesn't answer must not keep Dust from ending.
+    pub(super) fn sweep_late(&self) -> bool {
+        self.sweeping.as_ref().is_some_and(|(since, _)| since.elapsed() > Duration::from_secs(10))
     }
 
     pub fn begin_waiting(&mut self) {
@@ -553,6 +611,9 @@ impl App {
     }
 
     pub(super) fn waited(&mut self) {
+        if self.sweep_late() {
+            self.swept();
+        }
         self.rest_next();
         let limit = window::test_setting("BROWSER_TEST_WAIT_MS").map_or(if self.light() || window::memory_is_short() { KEPT_BRIEFLY } else { KEPT_BEHIND }, Duration::from_millis);
         // A new version is put in place when Dust ends.

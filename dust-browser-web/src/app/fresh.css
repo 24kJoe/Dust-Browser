@@ -96,7 +96,8 @@ html[lang=ar] .topic-guides h2{letter-spacing:0}
 .prose:not(.journal-prose,.page-panel)>section:not([class]){display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);gap:12px clamp(24px,6vw,100px);padding-block:clamp(24px,3vw,44px);margin:0;border-top:1px solid var(--line)}.prose:not(.journal-prose){max-width:none}.prose:not(.journal-prose,.page-panel)>section:not([class])>*{margin:0}
 .prose>section p{max-width:66ch;font-size:17.5px;line-height:1.7}
 /* The blog: pictures without stickers on them, words in line with the picture */
-.journal-cover-icon{display:none!important}.journal-card-copy{padding-inline:0}.journal-article-header{text-align:start;margin-inline:0;max-width:none}.journal-article-header :is(h1,p){margin-inline:0}
+.journal-cover{min-height:0;height:auto;aspect-ratio:1200/630}.journal-cover:has(>.journal-picture){background:var(--surface)}.journal-cover:has(>.journal-picture)::before{content:none}.journal-picture{display:block;width:100%;height:100%;object-fit:cover}
+.journal-featured{align-items:center}.journal-article-cover{height:auto;max-width:1200px;margin-inline:0}.journal-article .journal-prose{margin-inline:0}.journal-card-copy{padding-inline:0}.journal-article-header{text-align:start;margin-inline:0;max-width:none}.journal-article-header :is(h1,p){margin-inline:0}
 .journal-article-header h1{max-width:18ch;font-size:clamp(40px,5.8vw,94px);line-height:1.04;letter-spacing:-.055em}html[lang=ar] .journal-article-header h1{letter-spacing:0;line-height:1.3}
 /* What's new: the dust of the number is the picture */
 .news-hero::before,.news-pill{display:none}.news-scene{border-radius:30px}.news-more{border:0;border-radius:30px}

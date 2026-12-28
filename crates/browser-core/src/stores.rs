@@ -278,6 +278,14 @@ struct Settings {
     /// The letters of all websites. Empty when each keeps its own.
     site_font: String,
     search_ai: SearchAi,
+    /// Tells every site not to sell or share what it learns (Global Privacy Control).
+    ask_privacy: bool,
+    /// Whether sites inside other sites get no cookies. The engine hears of this and the next one when it starts.
+    foreign_cookies: bool,
+    graphics: bool,
+    /// Darkens sites that have no dark look, while Dust is dark.
+    dark_sites: bool,
+    on_close: Sweep,
     /// The formats that this computer's graphics card leaves to the processor, as the engine said last.
     hard_films: Vec<String>,
     stay_ready: bool,
@@ -347,6 +355,21 @@ pub enum Tracking {
     Strict,
 }
 
+/// What goes when the last window is closed.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sweep {
+    pub history: bool,
+    pub cookies: bool,
+    pub cache: bool,
+}
+
+impl Sweep {
+    pub fn any(self) -> bool {
+        self.history || self.cookies || self.cache
+    }
+}
+
 /// One setting with its new value.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -354,6 +377,11 @@ pub enum Choice {
     SmoothScroll(bool),
     SiteFont(String),
     SearchAi(SearchAi),
+    AskPrivacy(bool),
+    ForeignCookies(bool),
+    Graphics(bool),
+    DarkSites(bool),
+    OnClose(Sweep),
     Tracking(Tracking),
     AskDownload(bool),
     SleepAfter(u32),
@@ -386,7 +414,7 @@ impl Default for Settings {
         Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: false, sleep_tabs: true, save_passwords: true, fill_asks: false, live_search: true, private_prefix: String::new(),
             tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_top: false, notice_text: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
             default_after: 0, focus_plain: true, focus_tell: true, focus_rounds: 1, focus_rest: 5, focus_sound: 0, count_time: true,
-            block_ads: true, ads_level: 1, skip_between: true, light_films: false, films: Films::Fitting, smooth_scroll: true, site_font: String::new(), search_ai: SearchAi::Usual, hard_films: Vec::new(), stay_ready: true, power: Power::Fitting, pace: Pace::default(), ads_on: Vec::new(), form_fill: false, language: None }
+            block_ads: true, ads_level: 1, skip_between: true, light_films: false, films: Films::Fitting, smooth_scroll: true, site_font: String::new(), search_ai: SearchAi::Usual, ask_privacy: true, foreign_cookies: true, graphics: true, dark_sites: false, on_close: Sweep::default(), hard_films: Vec::new(), stay_ready: true, power: Power::Fitting, pace: Pace::default(), ads_on: Vec::new(), form_fill: false, language: None }
     }
 }
 
@@ -446,6 +474,11 @@ impl SettingsStore {
             Choice::SmoothScroll(v) => d.smooth_scroll = v,
             Choice::SiteFont(v) => d.site_font = if crate::look::is_font(&v) { v } else { String::new() },
             Choice::SearchAi(v) => d.search_ai = v,
+            Choice::AskPrivacy(v) => d.ask_privacy = v,
+            Choice::ForeignCookies(v) => d.foreign_cookies = v,
+            Choice::Graphics(v) => d.graphics = v,
+            Choice::DarkSites(v) => d.dark_sites = v,
+            Choice::OnClose(v) => d.on_close = v,
             Choice::StayReady(v) => d.stay_ready = v,
             // Whoever chooses anew also wants it measured anew.
             Choice::Power(v) => (d.power, d.pace) = (v, Pace::default()),
@@ -566,6 +599,26 @@ impl SettingsStore {
     /// The font that websites are shown in, if they don't keep their own.
     pub fn site_font(&self) -> Option<&str> {
         Some(self.data.site_font.as_str()).filter(|f| crate::look::is_font(f))
+    }
+
+    pub fn ask_privacy(&self) -> bool {
+        self.data.ask_privacy
+    }
+
+    pub fn foreign_cookies(&self) -> bool {
+        self.data.foreign_cookies
+    }
+
+    pub fn graphics(&self) -> bool {
+        self.data.graphics
+    }
+
+    pub fn dark_sites(&self) -> bool {
+        self.data.dark_sites
+    }
+
+    pub fn on_close(&self) -> Sweep {
+        self.data.on_close
     }
 
     pub fn search_ai(&self) -> SearchAi {

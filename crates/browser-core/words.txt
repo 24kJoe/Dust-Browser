@@ -649,7 +649,7 @@ Settings for all sites | إعدادات كل المواقع | Ajustes para todos
 Delete and reload | حذف وإعادة تحميل | Eliminar y recargar
 Counting the cookies | جارٍ عدّ ملفات تعريف الارتباط | Contando las cookies
 A site uses them, and files it stores here, to remember you: your sign-in, your basket, your choices. | يستخدمها الموقع مع الملفات التي يخزنها هنا ليتذكرك: تسجيل دخولك وسلة مشترياتك واختياراتك. | Un sitio las usa, junto con archivos que guarda aquí, para recordarte: tu sesión, tu cesta, tus preferencias.
-Deleting them signs you out of {0}. What you typed into the page and didn't send is lost. | حذفها يسجّل خروجك من {0}. وسيضيع ما كتبته في الصفحة ولم ترسله. | Al eliminarlas se cierra tu sesión en {0}. Se pierde lo que escribiste en la página y no enviaste.
+The button deletes only those of this site, and signs you out of {0}. What you typed into the page and didn't send is lost. | يحذف الزر ما يخص هذا الموقع فقط، ويسجّل خروجك من {0}. ويضيع ما كتبته في الصفحة ولم ترسله. | El botón borra solo las de este sitio y cierra tu sesión en {0}. Se pierde lo que escribiste en la página y no enviaste.
 Cookies and site data deleted. | حُذفت ملفات تعريف الارتباط وبيانات الموقع. | Se eliminaron las cookies y los datos del sitio.
 The site's data couldn't be deleted. Try again. | تعذّر حذف بيانات الموقع. حاول مرة أخرى. | No se pudieron eliminar los datos del sitio. Inténtalo de nuevo.
 
@@ -788,6 +788,13 @@ No passwords were found in that file. It should be the CSV file that your other 
 {0} passwords were brought in. Delete the file now, as anyone can read it. | تم استيراد {0} كلمات مرور. احذف الملف الآن، فأي شخص يستطيع قراءته.^تم استيراد {0} كلمة مرور. احذف الملف الآن، فأي شخص يستطيع قراءته.^تم استيراد كلمتي مرور. احذف الملف الآن، فأي شخص يستطيع قراءته. | Se importaron {0} contraseñas. Elimina ya el archivo, porque cualquiera puede leerlo.
 Windows couldn't look for screens. Try Windows key + K. | تعذّر على Windows البحث عن شاشات. جرّب مفتاح Windows + K. | Windows no pudo buscar pantallas. Prueba con la tecla Windows + K.
 The picture of the page couldn't be copied. Try again. | تعذّر نسخ صورة الصفحة. حاول مرة أخرى. | No se pudo copiar la imagen de la página. Inténtalo de nuevo.
+There is nothing to cut. Select something you typed first. | لا يوجد ما يُقص. حدّد أولًا شيئًا كتبته. | No hay nada que cortar. Primero selecciona algo que hayas escrito.
+There is nothing to copy. Select some text on the page first. | لا يوجد ما يُنسخ. حدّد أولًا نصًا في الصفحة. | No hay nada que copiar. Primero selecciona texto de la página.
+Click in the box you want to paste into first. | انقر أولًا داخل الخانة التي تريد اللصق فيها. | Primero haz clic en el cuadro donde quieres pegar.
+Dust offers to save passwords now. | سيعرض Dust حفظ كلمات المرور من الآن. | Dust ofrecerá guardar contraseñas a partir de ahora.
+Dust doesn't offer to save passwords any more. | لن يعرض Dust حفظ كلمات المرور بعد الآن. | Dust ya no ofrecerá guardar contraseñas.
+Dust remembers what you type into forms now. | سيتذكر Dust ما تكتبه في النماذج من الآن. | Dust recordará lo que escribas en los formularios a partir de ahora.
+Dust doesn't remember what you type into forms any more. | لن يتذكر Dust ما تكتبه في النماذج بعد الآن. | Dust ya no recordará lo que escribas en los formularios.
 A picture of the page was copied. Paste it wherever you like. | نُسخت صورة الصفحة. الصقها حيثما تريد. | Se copió una imagen de la página. Pégala donde quieras.
 There is no link to copy here. | لا يوجد رابط لنسخه هنا. | Aquí no hay ningún enlace que copiar.
 Link copied. | نُسخ الرابط. | Enlace copiado.
@@ -1495,3 +1502,30 @@ This doesn't look like a key. | هذا لا يبدو مفتاحًا. | Esto no p
 Windows couldn't seal the key, so it wasn't kept. | لم يستطع Windows تشفير المفتاح، لذلك لم يُحفظ. | Windows no pudo sellar la clave, así que no se guardó.
 A skill needs a name of its own and a request. | تحتاج المهارة إلى اسم لا تحمله غيرها وإلى طلب. | Una habilidad necesita un nombre propio y una petición.
 Private tab | علامة تبويب خاصة | Pestaña privada
+Dark websites | مواقع داكنة | Sitios oscuros
+Darkens websites that have no dark look of their own, while Dust is dark. Pictures stay as they are. | يجعل المواقع التي ليس لها مظهر داكن داكنة عندما يكون Dust داكنًا. وتبقى الصور كما هي. | Oscurece los sitios que no tienen aspecto oscuro propio mientras Dust está oscuro. Las imágenes quedan como son.
+Ask sites not to sell my data | اطلب من المواقع ألا تبيع بياناتي | Pedir a los sitios que no vendan mis datos
+Dust says so to every website you visit (Global Privacy Control). In some countries and states they must obey. | يقول Dust ذلك لكل موقع تزوره (Global Privacy Control). وفي بعض الدول والولايات يجب أن تلتزم به المواقع. | Dust se lo dice a cada sitio que visitas (Global Privacy Control). En algunos países y estados deben obedecer.
+Block cookies of other sites | حظر ملفات تعريف الارتباط للمواقع الأخرى | Bloquear cookies de otros sitios
+Sites inside a page, such as advertisers, can't recognize you by cookies. Some sign-ins and embedded players stop working. | لا تستطيع المواقع الموجودة داخل الصفحة، مثل المعلنين، أن تتعرف عليك بملفات تعريف الارتباط. وقد تتوقف بعض طرق تسجيل الدخول والمشغلات المدمجة. | Los sitios dentro de una página, como los anunciantes, no pueden reconocerte por cookies. Algunos inicios de sesión y reproductores integrados dejan de funcionar.
+Use the graphics card | استخدام بطاقة الرسوم | Usar la tarjeta gráfica
+Makes pages and videos smooth. Turn it off only if you see flicker, black areas or wrong colors. | يجعل الصفحات والفيديو سلسة. أوقفه فقط إذا رأيت وميضًا أو مساحات سوداء أو ألوانًا خاطئة. | Hace fluidas las páginas y los vídeos. Desactívala solo si ves parpadeos, zonas negras o colores incorrectos.
+Close Dust and open it again for this. | أغلق Dust وافتحه مرة أخرى ليعمل هذا. | Cierra Dust y ábrelo de nuevo para esto.
+When the last window is closed | عند إغلاق آخر نافذة | Al cerrar la última ventana
+Also the list of downloads and the tabs you closed. Tabs that Dust opens again next time stay. | وأيضًا قائمة التنزيلات والألسنة التي أغلقتها. وتبقى الألسنة التي يعيد Dust فتحها في المرة القادمة. | También la lista de descargas y las pestañas que cerraste. Se quedan las que Dust vuelve a abrir la próxima vez.
+{0}: delete when the last window is closed | {0}: حذف عند إغلاق آخر نافذة | {0}: eliminar al cerrar la última ventana
+Sites with cookies on this page | المواقع التي لها ملفات تعريف ارتباط في هذه الصفحة | Sitios con cookies en esta página
+Delete the cookies of {0} | حذف ملفات تعريف الارتباط لموقع {0} | Eliminar las cookies de {0}
+This site | هذا الموقع | Este sitio
+New tab in this group | علامة تبويب جديدة في هذه المجموعة | Nueva pestaña en este grupo
+Fold into its name | طيّها إلى اسمها | Plegar en su nombre
+Show its tabs | إظهار علاماتها | Mostrar sus pestañas
+Ungroup | فك المجموعة | Desagrupar
+Close group | إغلاق المجموعة | Cerrar el grupo
+Open in new tab | فتح في علامة تبويب جديدة | Abrir en una pestaña nueva
+Move left | نقل إلى اليسار | Mover a la izquierda
+Move right | نقل إلى اليمين | Mover a la derecha
+Remove from Dust | إزالة من Dust | Quitar de Dust
+Choose toolbar buttons | اختيار أزرار شريط الأدوات | Elegir los botones de la barra
+Dust wants to make sure it's you before it shows a saved password. | يريد Dust التأكد من أنك أنت قبل إظهار كلمة مرور محفوظة. | Dust quiere asegurarse de que eres tú antes de mostrar una contraseña guardada.
+The extension's manifest.json couldn't be read. | تعذرت قراءة ملف manifest.json الخاص بالإضافة. | No se pudo leer el manifest.json de la extensión.

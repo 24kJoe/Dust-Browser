@@ -38,6 +38,12 @@ const list = (items, read, change, id = "") => {
 const segments = (label, items, read, change) => { const node = segmented(label, items, change); return follow(node, s => { node.mark(read(s)); }); };
 /** A list of fonts, which knows itself what is chosen. */
 const marked = pick => follow(pick, () => pick.mark());
+/** A switch that the engine only takes when it starts. Says so for as long as that is still to come. */
+const nextStart = (name, control) => {
+  const says = el("small", { className: "next-start", role: "status" });
+  follow(says, s => { says.textContent = s.next_start[name] ? tr("Close Dust and open it again for this.") : ""; });
+  return [says, control];
+};
 const minutesOf = n => n === 60 ? tr("1 hour") : n > 60 && n % 60 === 0 ? tr("{0} hours", n / 60) : tr("{0} minutes", n);
 const levels = { Off: tr("Nothing is held back. Sites can follow you from one to the next."), Basic: tr("Holds back known trackers that other sites put in a page."), Balanced: tr("Also holds back those that a site uses itself. Most sites work as usual."), Strict: tr("Also holds back those that some sites need. A site may not work properly then.") };
 
@@ -50,6 +56,7 @@ const sections = {
     option(tr("Smooth scrolling"), tr("Off, pages and the row of tabs move in one step. The tabs follow at once, websites when Dust was closed and opened again."), onOff(tr("Smooth scrolling"), s => s.smooth, on => choose("smooth_scroll", on)), "scroll animation motion glide wheel disable"),
     option(tr("Font of Dust"), tr("Menus, tabs and Dust's own pages."), marked(dustFonts(tr("Font of Dust"))), "font letters typeface text"),
     option(tr("Font of websites"), tr("Every website in one font. Signs and code keep their own. Counts from the next page on."), marked(siteFonts(tr("Font of websites"))), "font letters typeface text reading"),
+    option(tr("Dark websites"), tr("Darkens websites that have no dark look of their own, while Dust is dark. Pictures stay as they are."), onOff(tr("Dark websites"), s => s.dark_sites, on => choose("dark_sites", on)), "dark mode force night"),
     option(tr("Shape of the window"), "", segments(tr("Shape of the window"), FRAMES, () => state.look.style.frame, v => setLook(l => { l.style.frame = v; })), "frame border card float full"),
     option(tr("Shape of the tabs"), "", segments(tr("Shape of the tabs"), TAB_SHAPES, () => state.look.style.tabs, v => setLook(l => { l.style.tabs = v; })), "pill joined line"),
     option(tr("Tabs at the side"), tr("One below the other, with room for their names. Good for many tabs and wide screens."), onOff(tr("Tabs at the side"), () => state.look.side_tabs, on => setLook(l => { l.side_tabs = on; })), "vertical tabs sidebar"),
@@ -80,6 +87,7 @@ const sections = {
       option(tr("How much Dust uses of this computer"), tr("Dust measures how smoothly this computer draws, and moves more, less or not at all by that. On weak computers it also keeps less in memory and puts tabs to sleep sooner. Cardboard asks websites for less movement too, from the next start."), list([["Fitting", tr("Fits this computer")], ["Bare", tr("Cardboard, for the oldest computers")], ["Light", tr("As little as possible")], ["Full", tr("All it needs to be fastest")]], s => s.power, v => choose("power", v), "power"), "performance slow old weak battery ram cpu light fast"),
       memoryLine(),
       option(tr("Task manager"), tr("What each tab takes, and a way to end one that hangs. Shift+Esc opens it too."), button(tr("Open"), () => openPanel("tasks")), "processes cpu memory end hang"),
+      option(tr("Use the graphics card"), tr("Makes pages and videos smooth. Turn it off only if you see flicker, black areas or wrong colors."), nextStart("graphics", onOff(tr("Use the graphics card"), s => s.graphics, on => choose("graphics", on))), "hardware acceleration gpu flicker black screen"),
       option(tr("Put unused tabs to sleep"), tr("Saves memory and battery. Pinned tabs, and tabs with sound or a download, stay awake."), onOff(tr("Put unused tabs to sleep"), s => s.sleep, on => send("set_sleep", { on })), "memory performance battery ram saver"),
       option(tr("Sleep after"), tr("Counted from when you last saw the tab. A page that sleeps for half an hour is closed if nothing would be lost, sooner when memory is short. It loads again where you were, with its way back."), after, "memory performance minutes"),
       option(tr("Videos on YouTube"), tr("The format that your graphics card plays by itself keeps the computer cool. On older cards the sharpest is then 1080p. Counts from the next page on."), list([["Fitting", tr("Fits this computer")], ["Light", tr("Always the lightest")], ["All", tr("As YouTube likes")]], s => s.films, v => choose("films", v), "films"), "lighter 4k 1440p h264 vp9 av1 codec performance cpu gpu battery video"),
@@ -108,6 +116,8 @@ const sections = {
     level.querySelector(".words").append(follow(about, s => { about.textContent = levels[s.tracking]; }));
     return [level,
       option(tr("Secure connections"), tr("Always on. Dust asks every site for a secure connection first, and warns you before it opens one without."), null, "https encryption lock ssl"),
+      option(tr("Ask sites not to sell my data"), tr("Dust says so to every website you visit (Global Privacy Control). In some countries and states they must obey."), onOff(tr("Ask sites not to sell my data"), s => s.ask_privacy, on => choose("ask_privacy", on)), "gpc global privacy control do not track dnt sell share"),
+      option(tr("Block cookies of other sites"), tr("Sites inside a page, such as advertisers, can't recognize you by cookies. Some sign-ins and embedded players stop working."), nextStart("foreign_cookies", onOff(tr("Block cookies of other sites"), s => !s.foreign_cookies, on => choose("foreign_cookies", !on))), "third-party cookies"),
       option(tr("Dangerous sites and files"), tr("Always on. The engine checks them with Microsoft SmartScreen, which receives the addresses it checks."), null, "malware phishing safe browsing smartscreen"),
       option(tr("What sites may do"), tr("Camera, location, notifications, sound and more."), button(tr("Site permissions"), () => openSection("sites"))),
       option(tr("Report Dust's problems"), tr("When Dust stops, freezes or starts slowly, its maker is told what kind of problem it was, where in Dust's code, and the versions of Dust, the engine and Windows. Never sites, names, files or anything you typed."), onOff(tr("Report Dust's problems"), () => state.update.problems, on => send("update", { do: "problems", on })), "crash freeze slow error report telemetry diagnostics"),
@@ -175,7 +185,11 @@ const sections = {
     const boxes = Object.entries(what).map(([name, [label, text, on]]) => { const box = toggle(label, on, () => {}); box.dataset.clear = name; return [name, box, option(label, text, box, "clear delete")]; });
     const go = button(tr("Delete"), () => send("clear_some", { what: { ...Object.fromEntries(boxes.map(([name, box]) => [name, box.checked])), hours: Number(since.value) } }), "primary");
     go.id = "clear-go";
-    return [option(tr("From"), "", since, "time range clear"), ...boxes.map(b => b[2]), option(tr("Bookmarks, passwords and extensions stay."), "", go, "clear")];
+    const sweep = (name, label) => onOff(label, s => s.on_close[name], on => choose("on_close", { ...state.settings.on_close, [name]: on }));
+    const atEnd = [["history", tr("History"), tr("Also the list of downloads and the tabs you closed. Tabs that Dust opens again next time stay.")], ["cookies", tr("Cookies and site data"), tr("Signs you out of most websites.")], ["cache", tr("Saved website files"), tr("Pages load a little slower the first time.")]]
+      .map(([name, label, text]) => option(label, text, sweep(name, tr("{0}: delete when the last window is closed", label)), "clear on exit close delete automatically"));
+    const closing = [el("h2", { textContent: tr("When the last window is closed") }), ...atEnd];
+    return [option(tr("From"), "", since, "time range clear"), ...boxes.map(b => b[2]), option(tr("Bookmarks, passwords and extensions stay."), "", go, "clear"), ...closing];
   }],
   keys: [tr("Keyboard shortcuts"), "\uE765", () => [option(tr("Every shortcut can have other keys"), tr("Rest on a line and press the pencil. They belong to this profile."), null, "keyboard hotkeys keys change"), keysList()]],
   updates: [tr("Updates"), "\uE777", () => {

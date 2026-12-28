@@ -87,6 +87,22 @@ Dust fetches public lists of advertisers, trackers and betting sites (EasyList, 
 
 What a page gets in place of a stopped file, and what the lists' rules for single sites may do, is written in `crates/browser-core/stand`. The lists only bring names and values; nothing from them runs as a program. `veil.js` there lets a press go on to the film when something see-through takes it to open a window. Rules that need more than this, such as the `trusted-` ones, are left out. No blocker stays unnoticed everywhere: when a site complains, the lists usually learn about it within days, and Dust fetches them again by itself.
 
+## AI
+
+Off until someone switches it on under **Settings, AI**; until then there is no button, and nothing is sent or loaded. The assistant reads the open page and answers beside it. It has no way to press, buy or send anything, and a page's text goes along as material, apart from the question.
+
+Two can answer. **Claude**, with a key of the person's own, sealed with their Windows account; it never answers in private windows. Or a model on this computer through [Ollama](https://ollama.com), which Dust finds but never downloads. Conversations are not saved. Skills are requests with a name, called with `/name`. The requests and the reading of answers are in `crates/browser-core/src/assistant.rs`; they use Windows' own HTTP, like the rest of Dust, so no other library comes along.
+
+"AI in Google's results" only changes the address of a search: `udm=14` for links only, `udm=50` for AI Mode.
+
+## Many tabs, and the task manager
+
+At most as many pages are kept as the memory can carry (`most_pages` in `crates/browser/src/app.rs`); the tabs beyond that keep their place and load when they are opened. **Shift+Esc** opens Dust's own task manager, with the memory and processor time of every tab. Windows' Task Manager lists the engine's processes under the engine's name, and a program can't change that.
+
+"Smooth scrolling" and the fonts of Dust and of websites are under **Settings, Appearance**. Websites follow a change of the scrolling with the next start, because the engine only takes it then.
+
+Block cookies of other sites, "Use the graphics card" and smooth scrolling are options the engine only takes when it starts. Dust notes them in `bare-engine` beside the profile's data, and only reads back what it could have written itself. "Ask sites not to sell my data" sends `Sec-GPC: 1` and sets `navigator.globalPrivacyControl`. What is chosen under "When the last window is closed" is deleted before Dust ends or waits.
+
 ## Tests and released builds
 
 The tests only take debug builds. Those keep their windows off the screen and away from the real Dust; a released one would not, so the tests refuse it.

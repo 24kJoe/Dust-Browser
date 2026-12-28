@@ -117,7 +117,7 @@ pub fn is_owner(window: isize) -> Option<bool> {
             return Ok(None);
         }
         let verifier = windows::core::factory::<UserConsentVerifier, windows::Win32::System::WinRT::IUserConsentVerifierInterop>()?;
-        let message = HSTRING::from("Dust wants to make sure it's you before it shows a saved password.");
+        let message = HSTRING::from(browser_core::words::tr("Dust wants to make sure it's you before it shows a saved password."));
         let answer: windows_future::IAsyncOperation<UserConsentVerificationResult> = unsafe { verifier.RequestVerificationForWindowAsync(HWND(window as _), &message)? };
         Ok(Some(answer.join()? == UserConsentVerificationResult::Verified))
     };

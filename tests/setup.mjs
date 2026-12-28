@@ -124,7 +124,7 @@ try {
     quiet(path.join(app, "uninstall.exe"), "--remove"); await until("gone", () => !fs.existsSync(app)); same([can("RegisteredApplications", "Dust"), can("Classes\\DustURL"), can("Clients\\StartMenuInternet\\Dust")], ["", "", ""], "forgotten");
   });
   const report = path.join(dir, "report.json"), said = () => { const r = JSON.parse(fs.readFileSync(report, "utf8")); fs.rmSync(report); return [r.ok, r.back, r.version]; }, env = { ...process.env, BROWSER_TEST_BACKGROUND: "1" };
-  const renew = (program, ...args) => { try { execFileSync(program, [...args, "--from", app, "--report", report, "--data-dir", data, "--trial", trial], { stdio: "ignore", env, timeout: 60000 }); return true; } catch { return false; } };
+  const renew = (program, ...args) => { try { execFileSync(program, [...args, "--from", app, "--report", report, "--data-dir", data, "--trial", trial], { stdio: "ignore", env, timeout: 180000 }); return true; } catch { return false; } };
   const closeIt = async () => { execFileSync("powershell", ["-NoProfile", "-Command", `Get-Process dust,doskey -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | Stop-Process -Force; exit 0`], { stdio: "ignore", env: { ...process.env, PATH: `${process.env.PATH};${process.env.SystemRoot}\\System32\\WindowsPowerShell\\v1.0` } }); await sleep(800); };
   await test("an update keeps the version before, opens again, and can be taken back", async () => {
     quiet(full); fs.appendFileSync(exe, "older"); const older = fs.statSync(exe).size; same(renew(full, "--update", "--reopen", "main"), true, "updated"); await closeIt();

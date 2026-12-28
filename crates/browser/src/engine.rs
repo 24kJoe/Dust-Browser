@@ -2,7 +2,7 @@
 
 use crate::{events::*, guard};
 use crate::shortcuts::{Shortcut, shortcut};
-use browser_core::{Url, media::Media, download_risk::is_risky, shield::Verdict, focus, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}, reader::Article, trail::{Step, Trail}, words};
+use browser_core::{Url, media::Media, site_rules::{cookie_sites, is_part_of, site_of}, download_risk::is_risky, shield::Verdict, focus, https_policy::{HttpsAction, HttpsPolicy}, permission::{self, PermissionAction}, reader::Article, trail::{Step, Trail}, words};
 use std::{cell::{Cell, RefCell}, collections::HashMap, path::Path, rc::Rc, sync::mpsc};
 use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{
@@ -60,17 +60,47 @@ const BARE_ENGINE: &str = " --force-prefers-reduced-motion --disable-smooth-scro
 /// Pages scroll in one step, because the person wants it so. The engine has no way to change this while it runs.
 const ONE_STEP: &str = " --disable-smooth-scrolling";
 
-/// What the engine should be started with.
-pub fn engine_options(bare: bool, smooth: bool) -> &'static str {
-    match (bare, smooth) { (true, _) => BARE_ENGINE, (_, false) => ONE_STEP, _ => "" }
+/// Sites inside other sites neither get nor leave cookies.
+const NO_FOREIGN_COOKIES: &str = " --test-third-party-cookie-phaseout";
+/// The processor draws everything, for graphics cards whose drivers make mistakes.
+const NO_GRAPHICS: &str = " --disable-gpu";
+
+/// What the person's settings ask of the engine. It only takes them when it starts.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Start {
+    pub bare: bool,
+    pub smooth: bool,
+    pub foreign_cookies: bool,
+    pub graphics: bool,
+}
+
+impl Start {
+    fn options(self) -> String {
+        let motion = match (self.bare, self.smooth) { (true, _) => BARE_ENGINE, (_, false) => ONE_STEP, _ => "" };
+        [motion, if self.foreign_cookies { "" } else { NO_FOREIGN_COOKIES }, if self.graphics { "" } else { NO_GRAPHICS }].concat()
+    }
+
+    /// Reads a note back. Only what Dust itself could have written counts, so that nothing else ever reaches the engine.
+    fn from_note(note: Option<&str>) -> Self {
+        let usual = Self { bare: false, smooth: true, foreign_cookies: true, graphics: true };
+        let Some(note) = note else { return usual };
+        (0..16).map(|n| Self { bare: n & 1 != 0, smooth: n & 2 == 0, foreign_cookies: n & 4 == 0, graphics: n & 8 == 0 })
+            .find(|s| !note.is_empty() && s.options() == note)
+            // An empty note is from a version that only knew one kind.
+            .unwrap_or(Self { bare: true, ..usual })
+    }
+
+    /// Whether the engine would be started in the same way.
+    pub fn same(self, other: Self) -> bool {
+        self.options() == other.options()
+    }
 }
 
 /// With which options the engine may start. One that is still leaving can't be joined with others, so it is waited for, but not for long.
-fn may_start_as(data_dir: &Path, wanted: &'static str) -> &'static str {
+fn may_start_as(data_dir: &Path, wanted: Start) -> Start {
     let (note, lock) = (data_dir.join("bare-engine"), data_dir.join("Engine/EBWebView/lockfile"));
-    // An empty note is from a version that only knew one kind.
-    let last = match std::fs::read_to_string(&note) { Ok(n) if n == ONE_STEP => ONE_STEP, Ok(_) => BARE_ENGINE, Err(_) => "" };
-    if wanted == last {
+    let last = Start::from_note(std::fs::read_to_string(&note).ok().as_deref());
+    if wanted.same(last) {
         return last;
     }
     let since = std::time::Instant::now();
@@ -81,13 +111,14 @@ fn may_start_as(data_dir: &Path, wanted: &'static str) -> &'static str {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let noted = if wanted.is_empty() { std::fs::remove_file(&note) } else { std::fs::write(&note, wanted) };
+    let options = wanted.options();
+    let noted = if options.is_empty() { std::fs::remove_file(&note) } else { std::fs::write(&note, options) };
     if noted.is_ok() { wanted } else { last }
 }
 
 /// Also tells which options it has in truth.
-pub fn create_environment(data_dir: &Path, wanted: &'static str) -> webview2_com::Result<(ICoreWebView2Environment, &'static str)> {
-    let bare = may_start_as(data_dir, wanted);
+pub fn create_environment(data_dir: &Path, wanted: Start) -> webview2_com::Result<(ICoreWebView2Environment, Start)> {
+    let start = may_start_as(data_dir, wanted);
     let options = CoreWebView2EnvironmentOptions::default();
     unsafe {
         options.set_allow_single_sign_on_using_os_primary_account(false);
@@ -101,7 +132,7 @@ pub fn create_environment(data_dir: &Path, wanted: &'static str) -> webview2_com
         let more = std::env::var("BROWSER_TEST_ARGUMENTS").unwrap_or_default();
         #[cfg(not(debug_assertions))]
         let more = "";
-        options.set_additional_browser_arguments(format!("{PLAIN_TOOLS}{bare} {more}").trim().to_owned());
+        options.set_additional_browser_arguments(format!("{PLAIN_TOOLS}{} {more}", start.options()).trim().to_owned());
     }
     let options: ICoreWebView2EnvironmentOptions = options.into();
     let (own, folder) = (data_dir.to_path_buf(), data_dir.join("Engine"));
@@ -114,7 +145,7 @@ pub fn create_environment(data_dir: &Path, wanted: &'static str) -> webview2_com
             Ok(())
         }),
     )?;
-    Ok((rx.recv().map_err(|_| webview2_com::Error::SendError)??, bare))
+    Ok((rx.recv().map_err(|_| webview2_com::Error::SendError)??, start))
 }
 
 pub fn create_view(
@@ -507,6 +538,9 @@ pub fn setup_site(
                 let (uri, kind) = (text(|v| request.Uri(v)), get(|v| args.ResourceContext(v)));
                 let page = core.as_ref().map(|core| text(|v| core.Source(v)));
                 let stopped = core.and_then(|core| guard::stops(tab, &core, &uri, kind));
+                if stopped.is_none() && guard::asks_privacy() {
+                    let _ = request.Headers()?.SetHeader(w!("Sec-GPC"), w!("1"));
+                }
                 let open = kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && uri.starts_with("http:");
                 if stopped.is_none() && (!open || Url::parse(&uri).is_ok_and(|url| requests.borrow().may_send(&url))) {
                     return Ok(());
@@ -522,7 +556,7 @@ pub fn setup_site(
             &mut 0,
         )?;
         // In a window that a page opens, asking for more than this before the first visit makes the engine forget to ask at all.
-        let watching = Rc::new(Cell::new(!opened || !watches));
+        let watching = Rc::new(Cell::new(!opened));
         if !opened {
             guard::watch_requests(&core, watches);
         }
@@ -581,7 +615,7 @@ pub fn setup_site(
                             guard::dress(core, tab, &url, false);
                         }
                         if let Some(core) = core.filter(|_| url.scheme() != "about" && !watching.replace(true)) {
-                            guard::watch_requests(&core, true);
+                            guard::watch_requests(&core, watches);
                         }
                         post(Event::Started { tab, id, url: Some(url) });
                     }
@@ -1217,6 +1251,24 @@ pub fn edit(core: &ICoreWebView2, what: Edit) -> Result<()> {
     unsafe { core.CallDevToolsProtocolMethod(w!("Input.dispatchKeyEvent"), &HSTRING::from(key.to_string()), &done) }
 }
 
+/// Says so when there is nothing to cut or copy, or no box to paste into. A menu line that does nothing looks broken.
+/// What is inside another site's frame can't be seen from here, so there it stays quiet.
+pub fn check_edit(core: &ICoreWebView2, tab: TabId, what: Edit) {
+    let (part, advice) = match what {
+        Edit::Cut => ("cut", "There is nothing to cut. Select something you typed first."),
+        Edit::Copy => ("copy", "There is nothing to copy. Select some text on the page first."),
+        Edit::Paste => ("paste", "Click in the box you want to paste into first."),
+        Edit::SelectAll => return,
+    };
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+        if answer == "false" {
+            post(Event::NothingToEdit { tab, advice });
+        }
+        Ok(())
+    }));
+    let _ = unsafe { core.ExecuteScript(&HSTRING::from(format!("{}(\"{part}\")", include_str!("../ui/edit.js").trim_end())), &done) };
+}
+
 /// Types over what is selected in a box, as if the person did, so that it can be undone.
 pub fn type_over(core: &ICoreWebView2, text: &str) -> Result<()> {
     let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
@@ -1299,6 +1351,12 @@ pub fn set_dark(core: &ICoreWebView2, dark: bool) {
     }
 }
 
+/// Darkens pages that have no dark look of their own. What a page is told stays the same.
+pub fn darken(core: &ICoreWebView2, on: bool) {
+    let with = if on { serde_json::json!({ "enabled": true }) } else { serde_json::json!({}) };
+    let _ = ask(core, "Emulation.setAutoDarkModeOverride", with, |_| {});
+}
+
 pub fn pause_media(core: &ICoreWebView2) {
     let done = ExecuteScriptCompletedHandler::create(Box::new(|_, _| Ok(())));
     unsafe {
@@ -1342,35 +1400,95 @@ pub fn clear_since(core: &ICoreWebView2, history: bool, cookies: bool, cache: bo
     }
 }
 
-/// Counts the cookies that would be sent to this address.
-pub fn count_cookies(core: &ICoreWebView2, tab: TabId, url: &str) -> Result<()> {
-    let done = GetCookiesCompletedHandler::create(Box::new(move |result, list| {
-        if let (Ok(()), Some(list)) = (result, list) {
-            post(Event::Cookies { tab, count: get(|v| unsafe { list.Count(v) }) as usize });
+/// Forgets what is chosen for the end, and tells when it is gone.
+pub fn sweep(core: &ICoreWebView2, what: browser_core::stores::Sweep) -> Result<()> {
+    let mut kinds = COREWEBVIEW2_BROWSING_DATA_KINDS(0);
+    for (on, kind) in [(what.history, COREWEBVIEW2_BROWSING_DATA_KINDS_BROWSING_HISTORY | COREWEBVIEW2_BROWSING_DATA_KINDS_DOWNLOAD_HISTORY),
+        (what.cookies, COREWEBVIEW2_BROWSING_DATA_KINDS_ALL_SITE), (what.cache, COREWEBVIEW2_BROWSING_DATA_KINDS_DISK_CACHE)] {
+        if on {
+            kinds |= kind;
         }
-        Ok(())
-    }));
-    unsafe { core.cast::<ICoreWebView2_2>()?.CookieManager()?.GetCookies(&HSTRING::from(url), &done) }
-}
-
-/// Deletes the cookies of this address, and everything else its site has stored.
-pub fn clear_site(core: &ICoreWebView2, tab: TabId, site: &str, url: &str) -> Result<()> {
-    let manager = unsafe { core.cast::<ICoreWebView2_2>()?.CookieManager()? };
-    let (cookies, core, site) = (manager.clone(), core.clone(), site.to_owned());
-    let done = GetCookiesCompletedHandler::create(Box::new(move |result, list| unsafe {
-        result?;
-        if let Some(list) = list {
-            for i in 0..get(|v| list.Count(v)) {
-                cookies.DeleteCookie(&list.GetValueAtIndex(i)?)?;
-            }
-        }
-        let question = serde_json::json!({ "origin": site, "storageTypes": "all" }).to_string();
-        core.CallDevToolsProtocolMethod(w!("Storage.clearDataForOrigin"), &HSTRING::from(question), &CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, _| {
-            post(Event::SiteCleared { tab, ok: result.is_ok() });
+    }
+    unsafe {
+        let profile: ICoreWebView2Profile2 = core.cast::<ICoreWebView2_13>()?.Profile()?.cast()?;
+        profile.ClearBrowsingData(kinds, &ClearBrowsingDataCompletedHandler::create(Box::new(|_| {
+            post(Event::Swept);
             Ok(())
         })))
-    }));
-    unsafe { manager.GetCookies(&HSTRING::from(url), &done) }
+    }
+}
+
+/// The cookies of a page and of every site it loaded something from, with the addresses of those sites.
+fn page_cookies(core: &ICoreWebView2, url: &str, then: impl Fn(Vec<serde_json::Value>, Vec<String>) + 'static) -> Result<()> {
+    use serde_json::json;
+    // Asked in a world of its own, where the page can't have changed what the answer is made with.
+    const LOADED: &str = "[...new Set([...performance.getEntriesByType('resource').map(e => e.name), ...[...document.querySelectorAll('[src]')].map(n => n.src)]
+        .map(a => { try { const u = new URL(a, location.href); return /^https?:$/.test(u.protocol) ? u.origin + '/' : ''; } catch { return ''; } }).filter(Boolean))].slice(0, 300)";
+    let (page, url, then) = (core.clone(), url.to_owned(), Rc::new(then));
+    ask(core, "Page.getFrameTree", json!({}), move |tree| {
+        let (next, url, then) = (page.clone(), url.clone(), then.clone());
+        let world = json!({ "frameId": tree["frameTree"]["frame"]["id"], "worldName": "dust" });
+        let _ = ask(&page, "Page.createIsolatedWorld", world, move |world| {
+            let (last, url, then) = (next.clone(), url.clone(), then.clone());
+            let question = json!({ "expression": LOADED, "contextId": world["executionContextId"], "returnByValue": true, "silent": true });
+            let _ = ask(&next, "Runtime.evaluate", question, move |found| {
+                let mut urls = vec![url.clone()];
+                urls.extend(found["result"]["value"].as_array().into_iter().flatten().filter_map(|u| u.as_str().map(str::to_owned)));
+                let (then, asked) = (then.clone(), urls.clone());
+                let _ = ask(&last, "Network.getCookies", json!({ "urls": urls }), move |answer| {
+                    then(answer["cookies"].as_array().cloned().unwrap_or_default(), asked.clone());
+                });
+            });
+        });
+    })
+}
+
+fn host_of(url: &str) -> String {
+    Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_owned)).unwrap_or_default()
+}
+
+/// Counts the cookies of a page, by the site they belong to.
+pub fn count_cookies(core: &ICoreWebView2, tab: TabId, url: &str) -> Result<()> {
+    let host = host_of(url);
+    page_cookies(core, url, move |cookies, _| {
+        post(Event::Cookies { tab, sites: cookie_sites(&host, cookies.iter().filter_map(|c| c["domain"].as_str())) });
+    })
+}
+
+/// Deletes the cookies of a site on this page, and everything else it has stored. Without a name it is the page's own site.
+pub fn clear_site(core: &ICoreWebView2, tab: TabId, url: &str, name: Option<String>) -> Result<()> {
+    use serde_json::json;
+    let (page, host, whole) = (core.clone(), host_of(url), name.is_none());
+    page_cookies(core, url, move |cookies, urls| {
+        let own = cookie_sites(&host, cookies.iter().filter_map(|c| c["domain"].as_str())).into_iter().filter(|s| s.own).map(|s| s.name);
+        let names: Vec<String> = name.clone().map_or_else(|| own.chain([host.clone()]).collect(), |n| vec![n]);
+        let goes = |domain: &str| names.iter().any(|n| is_part_of(domain, n));
+        let mut steps: Vec<(&str, serde_json::Value)> = Vec::new();
+        for c in cookies.iter().filter(|c| c["domain"].as_str().is_some_and(goes)) {
+            let mut which = json!({ "name": c["name"], "domain": c["domain"], "path": c["path"] });
+            if !c["partitionKey"].is_null() {
+                which["partitionKey"] = c["partitionKey"].clone();
+            }
+            steps.push(("Network.deleteCookies", which));
+        }
+        let origins: std::collections::BTreeSet<String> = urls.iter().filter(|u| goes(&host_of(u))).filter_map(|u| site_of(&Url::parse(u).ok()?)).collect();
+        steps.extend(origins.into_iter().map(|o| ("Storage.clearDataForOrigin", json!({ "origin": o, "storageTypes": "all" }))));
+        let (left, well) = (Rc::new(Cell::new(steps.len())), Rc::new(Cell::new(true)));
+        for (method, with) in steps {
+            let (left, well, whole) = (left.clone(), well.clone(), whole);
+            let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |result, _| {
+                well.set(well.get() && result.is_ok());
+                left.set(left.get() - 1);
+                if left.get() == 0 {
+                    post(Event::SiteCleared { tab, ok: well.get(), whole });
+                }
+                Ok(())
+            }));
+            if unsafe { page.CallDevToolsProtocolMethod(&HSTRING::from(method), &HSTRING::from(with.to_string()), &done) }.is_err() {
+                return post(Event::SiteCleared { tab, ok: false, whole });
+            }
+        }
+    })
 }
 
 /// Asks a page what it plays, after doing something with it. As if the person had clicked in it, which some of this needs.

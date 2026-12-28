@@ -388,7 +388,10 @@ pub struct App {
     /// A question to the engine about the memory is on its way.
     weighing: Option<Instant>,
     /// With which options the engine was started.
-    engine_has: &'static str,
+    engine_has: engine::Start,
+    /// The clearing up after the last window: since when, and the view that does it.
+    sweeping: Option<(Instant, Option<ICoreWebView2Controller>)>,
+    swept: bool,
     assistant: browser_core::assistant::Assistant,
     /// What was said to the assistant in each window.
     talks: HashMap<WindowId, assist::Talk>,
@@ -397,7 +400,7 @@ pub struct App {
 
 impl App {
     pub fn new(data: Data, arriving: Option<Arrival>, opening: Option<HWND>) -> webview2_com::Result<Self> {
-        let (environment, engine_has) = engine::create_environment(&data.dir, engine::engine_options(data.settings.motion(window::motion_guess(), site::now()) == Motion::Bare, data.settings.smooth_scroll()))?;
+        let (environment, engine_has) = engine::create_environment(&data.dir, others::start_wanted(&data.settings))?;
         crate::guard::set_font(data.settings.site_font());
         engine::ask_where(data.settings.ask_download());
         words::set(data.settings.language().unwrap_or_else(window::ui_language));
@@ -474,6 +477,8 @@ impl App {
             freeing: None,
             weighing: None,
             engine_has,
+            sweeping: None,
+            swept: false,
             assistant: data.assistant,
             talks: HashMap::new(),
             busy: assist::Busy::default(),
@@ -1008,8 +1013,8 @@ impl App {
                 }
             }
             Event::Permission { tab, request } => self.permission_asked(tab, request),
-            Event::Cookies { tab, count } => self.cookies_counted(tab, count),
-            Event::SiteCleared { tab, ok } => self.site_cleared(tab, ok),
+            Event::Cookies { tab, sites } => self.cookies_counted(tab, sites),
+            Event::SiteCleared { tab, ok, whole } => self.site_cleared(tab, ok, whole),
             Event::Strayed { tab, url } => self.strayed(tab, url),
             Event::FocusTick => self.focus_tick(),
             Event::Look => {
@@ -1088,6 +1093,11 @@ impl App {
                 let hwnd = self.window_of(tab).map(|w| w.hwnd).unwrap_or_default();
                 engine::choose_where_to_save(hwnd, request);
             }
+            Event::NothingToEdit { tab, advice } => {
+                if let Some(window) = self.window_of(tab).map(|w| w.id) {
+                    self.notice(window, advice);
+                }
+            }
             Event::Picture { tab, png } => self.picture_ready(tab, &png),
             Event::SaveFailed(tab) => {
                 if let Some(id) = self.window_of(tab).map(|w| w.id) {
@@ -1125,6 +1135,8 @@ impl App {
             Event::FindChanged => {}
             Event::HelperReady(result) => self.helper_ready(result),
             Event::Cleared { ok, what } => self.cleared(ok, what),
+            Event::SweepReady(result) => self.sweep_ready(result),
+            Event::Swept => self.swept(),
             Event::Media { tab, media } => self.media_answer(tab, media),
             Event::ExtensionAdded(result) => self.extension_added(result),
             Event::ExtensionRemoved { id, ok } => self.extension_removed(&id, ok),
@@ -1249,11 +1261,15 @@ impl App {
             Ok((controller, core))
         });
         let dark = self.dark(private);
+        let darken = dark && self.settings.dark_sites();
         if let Some(t) = self.find_tab(id) {
             t.creating = false;
             match result {
                 Ok((controller, core)) => unsafe {
                     engine::set_dark(&core, dark);
+                    if darken {
+                        engine::darken(&core, true);
+                    }
                     if let Some(opener) = t.opener.take() {
                         let _ = opener.args.SetNewWindow(&core);
                     } else if let Some(url) = &t.pending {
@@ -3033,7 +3049,7 @@ impl App {
     }
 
     fn apply_theme(&mut self) {
-        let normal = self.dark(false);
+        let (normal, darken) = (self.dark(false), self.settings.dark_sites());
         let bars = [false, true].map(|private| self.colors(private)["strip"].clone());
         for w in &mut self.windows {
             let dark = w.private || normal;
@@ -3041,6 +3057,7 @@ impl App {
             w.last_layout = None;
             for core in w.tabs.iter().filter_map(|t| t.core.as_ref()) {
                 engine::set_dark(core, dark);
+                engine::darken(core, dark && darken);
             }
         }
     }
@@ -3076,6 +3093,7 @@ impl App {
             self.wait_or_leave();
         } else {
             self.stop_waiting();
+            self.swept = false;
         }
         self.follow_files();
         self.settle_notices();
@@ -3306,7 +3324,7 @@ impl App {
                 "language": self.settings.language(), "restore": self.settings.restore_tabs(), "frequent": self.settings.show_frequent(), "sleep": self.settings.sleep_tabs(), "passwords": self.settings.save_passwords(), "fill_asks": self.settings.fill_asks(), "autofill": self.settings.autofill(),
                 "tracking": self.settings.tracking(), "folder": self.download_folder(), "own_folder": self.settings.download_folder().is_some(), "ask_download": self.settings.ask_download(),
                 "sleep_after": self.settings.sleep_after(), "notice_sound": self.settings.notice_sound(), "notice_top": self.settings.notice_top(), "notice_text": self.settings.notice_text(), "zoom": self.settings.zoom(), "focus_minutes": self.settings.focus_minutes(), "focus_stay": self.settings.focus_stay(), "focus_hush": self.settings.focus_hush(), "focus_plain": self.settings.focus_plain(), "focus_tell": self.settings.focus_tell(), "focus_rounds": self.settings.focus_rounds(), "focus_rest": self.settings.focus_rest(), "focus_sound": self.settings.focus_sound(), "count_time": self.settings.count_time(),
-                "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "films": self.settings.films(), "films_left_out": self.settings.films_left_out(), "power": self.settings.power(), "smooth": self.settings.smooth_scroll(), "site_font": self.settings.site_font().unwrap_or_default(), "search_ai": self.settings.search_ai(), "assistant": self.assistant_state(), "stay_ready": self.settings.stay_ready(), "with_windows": self.with_windows, "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
+                "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "films": self.settings.films(), "films_left_out": self.settings.films_left_out(), "power": self.settings.power(), "smooth": self.settings.smooth_scroll(), "ask_privacy": self.settings.ask_privacy(), "foreign_cookies": self.settings.foreign_cookies(), "graphics": self.settings.graphics(), "dark_sites": self.settings.dark_sites(), "on_close": self.settings.on_close(), "next_start": { "foreign_cookies": self.settings.foreign_cookies() != self.engine_has.foreign_cookies, "graphics": self.settings.graphics() != self.engine_has.graphics }, "site_font": self.settings.site_font().unwrap_or_default(), "search_ai": self.settings.search_ai(), "assistant": self.assistant_state(), "stay_ready": self.settings.stay_ready(), "with_windows": self.with_windows, "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
                 "swatches": SWATCHES, "buttons": BUTTONS, "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
         });
         let text = state.to_string();

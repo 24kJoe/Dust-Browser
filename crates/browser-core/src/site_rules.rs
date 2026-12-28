@@ -40,6 +40,40 @@ pub fn site_of(url: &Url) -> Option<String> {
     (matches!(url.scheme(), "http" | "https") && url.host_str().is_some()).then(|| url.origin().ascii_serialization())
 }
 
+/// A site that has cookies on a page, and how many. `own` is the site the page itself belongs to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CookieSite {
+    pub name: String,
+    pub count: usize,
+    pub own: bool,
+}
+
+/// Whether a cookie's domain is this site or a part of it.
+pub fn is_part_of(domain: &str, site: &str) -> bool {
+    let domain = domain.trim_start_matches('.');
+    domain == site || domain.strip_suffix(site).is_some_and(|rest| rest.ends_with('.'))
+}
+
+/// Puts cookies together by site, from the domain of each. The page's own site comes first, then those with the most.
+pub fn cookie_sites<'a>(host: &str, domains: impl IntoIterator<Item = &'a str>) -> Vec<CookieSite> {
+    let mut counts: BTreeMap<&str, usize> = BTreeMap::new();
+    for domain in domains {
+        *counts.entry(domain.trim_start_matches('.')).or_default() += 1;
+    }
+    let mut sites: Vec<CookieSite> = Vec::new();
+    // The shorter names first, so that a part finds the site it belongs to.
+    let mut names: Vec<_> = counts.into_iter().filter(|(name, _)| !name.is_empty()).collect();
+    names.sort_by_key(|(name, _)| name.len());
+    for (name, count) in names {
+        match sites.iter_mut().find(|s| is_part_of(name, &s.name)) {
+            Some(site) => site.count += count,
+            None => sites.push(CookieSite { name: name.into(), count, own: is_part_of(host, name) || is_part_of(name, host) }),
+        }
+    }
+    sites.sort_by(|a, b| b.own.cmp(&a.own).then(b.count.cmp(&a.count)).then(a.name.cmp(&b.name)));
+    sites
+}
+
 /// Over an open connection anyone on the way could pose as the site, so an "allow" for something private counts for nothing there.
 fn may_keep(site: &str, kind: &str, allow: bool) -> bool {
     let Ok(url) = Url::parse(site) else { return false };

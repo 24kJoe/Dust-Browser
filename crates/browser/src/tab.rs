@@ -1,5 +1,5 @@
 use crate::{app::Typed, engine::{self, flag, text}, events::*, guard, tools::Tools};
-use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, media::Media, reader::Article, trail::Trail, words::tr};
+use browser_core::{Url, address::display_host, connection::Connection, https_policy::HttpsPolicy, media::Media, reader::Article, site_rules::CookieSite, trail::Trail, words::tr};
 use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc, time::Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
@@ -93,8 +93,8 @@ pub struct Tab {
     pub muted: bool,
     /// Dust itself took the sound away, because of a rule or a focus session.
     pub hushed: bool,
-    /// How many cookies the site had when somebody last looked.
-    pub cookies: Option<usize>,
+    /// The sites that had cookies on the page when somebody last looked.
+    pub cookies: Option<Vec<CookieSite>>,
     /// What the site may do was changed after its page had loaded.
     pub stale: bool,
     pub loading: bool,

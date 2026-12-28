@@ -51,7 +51,7 @@ const line = row => {
     node.ariaHasPopup = "menu";
     node.ariaExpanded = "false";
     node.onclick = () => openFly(node, sub, true);
-    node.onpointerenter = () => soon(() => openFly(node, sub), 110);
+    node.onpointerenter = () => unlessOnTheWay(() => openFly(node, sub), 110);
   }
   if (pin) { node.lastChild.className = "icon"; node.lastChild.textContent = pin.on ? "\uE841" : "\uE718"; node.ariaLabel = label; node.role = "menuitemcheckbox"; node.ariaChecked = String(pin.on); }
   return node;
@@ -71,6 +71,19 @@ const picture = ({ image, icon: name }) => el("span", { className: "pic" }, imag
 // The main menu: a column on the right that never moves, and room on its left where the list of one line opens.
 let fly = null, flyFrom = null, flyLabel = "", flyTimer = 0;
 const soon = (does, ms) => { clearTimeout(flyTimer); flyTimer = setTimeout(does, ms); };
+// Where the mouse was during the last moments. The straight way from a line to its list crosses other lines, and those stay quiet meanwhile.
+let trail = [];
+addEventListener("pointermove", e => { const at = performance.now(); trail = [...trail.filter(p => at - p.at < 120), { x: e.clientX, y: e.clientY, at }]; }, true);
+function headsForList() {
+  const from = trail[0], to = trail.at(-1);
+  if (!fly || !from || from === to || performance.now() - to.at > 90) return false;
+  const list = fly.getBoundingClientRect(), left = list.left < to.x, edge = left ? list.right : list.left, done = to.x - from.x;
+  // It has to come nearer, and to arrive somewhere between the top and the bottom of the list.
+  if (left ? done > -2 : done < 2) return false;
+  const y = to.y + (to.y - from.y) / done * (edge - to.x);
+  return y > list.top - 40 && y < list.bottom + 40;
+}
+const unlessOnTheWay = (does, ms) => soon(() => headsForList() ? unlessOnTheWay(does, 60) : does(), ms);
 let byKeys = false;
 addEventListener("keydown", () => { byKeys = true; }, true);
 addEventListener("pointermove", () => { byKeys = false; }, true);
@@ -163,7 +176,7 @@ const shows = {
     parts.push(el("div", { className: "foot" }, ...foot.map(line)));
     const main = el("div", { className: "pane main" }, ...parts);
     // Resting on a line without a list closes the open one, but not while the mouse only passes on its way there.
-    main.onpointerover = e => { const row = e.target.closest(".item"); if (fly && row && !row.ariaHasPopup) soon(closeFly, 260); };
+    main.onpointerover = e => { const row = e.target.closest(".item"); if (fly && row && !row.ariaHasPopup) unlessOnTheWay(closeFly, 260); };
     return [main];
   },
   menu({ top = [], groups, zoom, bottom = [], head, head_pin, title, about: text, strip, page }) {
@@ -352,7 +365,8 @@ const shows = {
       insecure: bad_certificate ? tr("The site couldn't prove who it is, so it may be an impostor. Don't enter passwords or card numbers.")
         : https ? tr("The site uses encryption, but part of this page failed the security check. Don't enter passwords or card numbers.")
         : tr("Others on the way can read or change what you send. Don't enter passwords or card numbers.") }[security];
-    const amount = cookies === null ? "" : cookies === 1 ? tr("1 cookie") : cookies ? tr("{0} cookies", cookies) : tr("No cookies");
+    const cookiesOf = n => n === 1 ? tr("1 cookie") : n ? tr("{0} cookies", n) : tr("No cookies");
+    const amount = cookies === null ? "" : cookiesOf(cookies.reduce((n, s) => n + s.count, 0));
     const isOn = r => r.now ?? r.kind === "Sound";
     const note = r => r.now === null ? r.kind === "Sound" ? tr("On, as usual") : tr("Asks first")
       : r.brief ? r.now ? tr("Allowed until this tab closes") : tr("Blocked until this tab closes")
@@ -401,7 +415,11 @@ const shows = {
       cookies() {
         const clear = el("button", { className: "primary", textContent: tr("Delete and reload"), onclick: () => { if (performance.now() - openedAt > 400) choose(4); } });
         return [head(tr("Cookies and site data"), true), el("p", { textContent: `${amount || tr("Counting the cookies")}. ${tr("A site uses them, and files it stores here, to remember you: your sign-in, your basket, your choices.")}` }),
-          el("p", { textContent: tr("Deleting them signs you out of {0}. What you typed into the page and didn't send is lost.", host) }), el("div", { className: "actions" }, clear)];
+          ...(cookies?.length ? [el("ul", { className: "group cookiesites", ariaLabel: tr("Sites with cookies on this page") }, ...cookies.map((s, at) => {
+            const drop = el("button", { className: "icon", textContent: "\uE74D", title: tr("Delete the cookies of {0}", s.name), ariaLabel: tr("Delete the cookies of {0}", s.name), onclick: () => { drop.disabled = true; choose(1000 + at); } });
+            return el("li", { className: "right" }, el("span", { className: "icon", ariaHidden: "true", textContent: "\uE774" }), el("span", { className: "words" }, el("bdi", { textContent: s.name, title: s.name }), el("small", { textContent: s.own ? `${tr("This site")} \u00b7 ${cookiesOf(s.count)}` : cookiesOf(s.count) })), ...(s.own ? [] : [drop]));
+          }))] : []), ...reload(),
+          el("p", { textContent: tr("The button deletes only those of this site, and signs you out of {0}. What you typed into the page and didn't send is lost.", host) }), el("div", { className: "actions" }, clear)];
       },
     };
     const draw = () => el("div", { className: "sitemenu" }, ...pages[sitePage]());

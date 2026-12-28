@@ -891,7 +891,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "memory") return showMemory(data);
   if (data.type === "tasks") return showTasks(data);
   if (data.type === "fonts") return showFonts(data);
-  if (["assist", "assist_page", "assist_end", "assist_models"].includes(data.type)) return heardAssist(data);
+  if (["assist", "assist_page", "assist_end", "assist_models", "assist_forgotten"].includes(data.type)) return heardAssist(data);
   if (data.type === "bring") return showBringing(data);
   if (data.type === "settings_at") return openSection(data.section, true);
   if (data.type === "incoming") return showIncoming(data);

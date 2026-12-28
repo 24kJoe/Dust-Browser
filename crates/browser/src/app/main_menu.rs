@@ -99,7 +99,7 @@ impl App {
         ]));
         tools.push(more("share", "Save and share", vec![
             vec![line(49, "cast", "Cast to a screen")],
-            vec![only_if(line(14, "save", "Save page as\tCtrl+S"), web), only_if(pin(line(20, "copyLinkLocation", "Copy link"), "copy_link"), web)],
+            vec![only_if(line(14, "save", "Save page as\tCtrl+S"), web), only_if(pin(line(20, "copyLinkLocation", "Copy link"), "copy_link"), web), only_if(line(57, "code2", "Show page as QR code"), web)],
         ]));
         let mut others = Vec::new();
         if !focused {
@@ -265,6 +265,10 @@ impl App {
             18 => self.shortcut(id, Shortcut::SearchTabs),
             19 => self.shortcut(id, Shortcut::Reader),
             20 => self.copy_link(id, None),
+            57 => {
+                let page = self.window(id).and_then(Window::tab).and_then(|t| t.page()).map(Url::to_string);
+                self.show_code(id, page);
+            }
             21 => self.shortcut(id, Shortcut::DevTools),
             22 => self.set_panel(id, Some(Panel::Media)),
             23 => self.show(id, View::Extensions),
@@ -279,8 +283,17 @@ impl App {
             31 => self.set_panel(id, Some(Panel::Bookmarks)),
             32 => self.set_panel(id, Some(Panel::History)),
             34 => self.shortcut(id, Shortcut::ClearData),
-            35 => self.command(id, Command::SetPasswords { on: !self.settings.save_passwords() }),
-            36 => self.command(id, Command::SetAutofill { on: !self.settings.autofill() }),
+            // The menu is gone by then, so what has changed is said.
+            35 => {
+                let on = !self.settings.save_passwords();
+                self.command(id, Command::SetPasswords { on });
+                self.notice(id, if on { "Dust offers to save passwords now." } else { "Dust doesn't offer to save passwords any more." });
+            }
+            36 => {
+                let on = !self.settings.autofill();
+                self.command(id, Command::SetAutofill { on });
+                self.notice(id, if on { "Dust remembers what you type into forms now." } else { "Dust doesn't remember what you type into forms any more." });
+            }
             37 => self.command(id, Command::ForgetPasswords),
             38 => self.command(id, Command::ForgetAutofill),
             39 => {
@@ -377,7 +390,10 @@ impl App {
     }
 
     fn edit(&mut self, window: WindowId, what: Edit) {
+        let Some(tab) = self.window(window).map(|w| w.active) else { return };
         self.web_page(window, |core| {
+            // First, as cutting takes the selection away.
+            engine::check_edit(core, tab, what);
             let _ = engine::edit(core, what);
         });
     }

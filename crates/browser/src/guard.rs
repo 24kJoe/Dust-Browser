@@ -241,7 +241,7 @@ pub fn watch_requests(core: &ICoreWebView2, on: bool) {
     for (kind, _) in KINDS {
         unsafe {
             let _ = core.RemoveWebResourceRequestedFilter(w!("*"), kind);
-            if on {
+            if on || kind == COREWEBVIEW2_WEB_RESOURCE_CONTEXT_DOCUMENT && asks_privacy() {
                 let _ = core.AddWebResourceRequestedFilter(w!("*"), kind);
             }
         }
@@ -296,7 +296,7 @@ fn frame_asks(core: &ICoreWebView2, tab: TabId, line: &str, about: &serde_json::
     call_on(core, line, w!("Fetch.continueRequest"), json!({ "requestId": id }))
 }
 
-/// Gives a tab the script that keeps advertisements out of YouTube, or takes it away. It counts from the next page on.
+/// Gives a tab the scripts that stay from page to page: the wish for privacy, and what keeps advertisements out of YouTube. It counts from the next page on.
 pub fn watch_films(core: &ICoreWebView2, tab: TabId) {
     let (script, old, turn) = GUARD.with_borrow_mut(|g| {
         let on = Url::parse("https://www.youtube.com/").is_ok_and(|u| g.works_on(&u));
@@ -308,7 +308,8 @@ pub fn watch_films(core: &ICoreWebView2, tab: TabId) {
             hosts.push("localhost");
         }
         let rules = json!({ "hosts": hosts, "cut": film.cut, "own": film.own }).to_string();
-        let mut script = String::new();
+        // It stands with those that stay from page to page. One that is made anew for a visit can come too late for it.
+        let mut script = if asks_privacy() { PRIVACY.to_owned() } else { String::new() };
         if !g.unheard.is_empty() {
             script += &include_str!("../ui/light.js").replace("/*HOSTS*/", &json!(hosts).to_string()).replace("/*UNHEARD*/", &json!(g.unheard).to_string());
         }
@@ -524,6 +525,22 @@ thread_local! {
     /// The font for all websites, if they don't keep their own.
     static FONT: RefCell<Option<String>> = const { RefCell::new(None) };
 }
+
+thread_local! {
+    static ASK_PRIVACY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Whether sites are told not to sell or share what they learn (Global Privacy Control).
+pub fn asks_privacy() -> bool {
+    ASK_PRIVACY.get()
+}
+
+pub fn ask_privacy(on: bool) {
+    ASK_PRIVACY.set(on);
+}
+
+/// The same wish, for scripts that look for it.
+const PRIVACY: &str = "try { Object.defineProperty(Navigator.prototype, 'globalPrivacyControl', { get: () => true, enumerable: true, configurable: true }); } catch {}\n";
 
 pub fn set_font(font: Option<&str>) {
     FONT.set(font.map(str::to_owned));

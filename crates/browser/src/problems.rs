@@ -75,7 +75,11 @@ pub fn watch(root: &Path) {
     ALLOWED.store(!update::load(root).quiet, Ordering::Relaxed);
     let usual = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        note(What::Stopped, &info.location().map(|l| format!("{}:{}", short(l.file()), l.line())).unwrap_or_default(), 0);
+        let place = info.location().map(|l| format!("{}:{}", short(l.file()), l.line())).unwrap_or_default();
+        // Inside a call from Windows a second one follows, which only says that the first couldn't go on.
+        if !place.starts_with("src/panicking.rs") {
+            note(What::Stopped, &place, 0);
+        }
         usual(info);
     }));
     unsafe {

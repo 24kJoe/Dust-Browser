@@ -456,12 +456,41 @@ pub fn copy_secret(hwnd: HWND, text: &str) -> bool {
     })
 }
 
-/// Copies a PNG the way browsers look for one.
+/// Copies a picture as PNG, which browsers look for, and as the plain picture that most other programs of Windows expect.
 pub fn copy_picture(hwnd: HWND, png: &[u8]) -> bool {
-    copy(hwnd, unsafe { RegisterClipboardFormatW(w!("PNG")) }, png)
+    const PLAIN: u32 = 8; // CF_DIB
+    let Some(plain) = plain_picture(png) else { return false };
+    copy_all(hwnd, &[(unsafe { RegisterClipboardFormatW(w!("PNG")) }, png), (PLAIN, &plain)])
+}
+
+/// The picture the way Windows keeps one: a header, and then the lines from the bottom up.
+fn plain_picture(png: &[u8]) -> Option<Vec<u8>> {
+    use windows::Win32::Graphics::{Gdi::{BI_RGB, BITMAPINFOHEADER}, Imaging::*};
+    unsafe {
+        let factory: IWICImagingFactory = CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER).ok()?;
+        let stream = factory.CreateStream().ok()?;
+        stream.InitializeFromMemory(png).ok()?;
+        let frame = factory.CreateDecoderFromStream(&stream, std::ptr::null(), WICDecodeMetadataCacheOnDemand).ok()?.GetFrame(0).ok()?;
+        let picture = WICConvertBitmapSource(&GUID_WICPixelFormat32bppBGR, &frame).ok()?;
+        let (mut width, mut height) = (0, 0);
+        picture.GetSize(&mut width, &mut height).ok()?;
+        let line = width as usize * 4;
+        let mut lines = vec![0; line * height as usize];
+        picture.CopyPixels(std::ptr::null(), line as u32, &mut lines).ok()?;
+        let header = BITMAPINFOHEADER { biSize: size_of::<BITMAPINFOHEADER>() as u32, biWidth: width as i32, biHeight: height as i32, biPlanes: 1, biBitCount: 32, biCompression: BI_RGB.0, biSizeImage: lines.len() as u32, ..Default::default() };
+        let mut all = std::slice::from_raw_parts((&raw const header).cast::<u8>(), size_of::<BITMAPINFOHEADER>()).to_vec();
+        all.reserve(lines.len());
+        lines.chunks_exact(line).rev().for_each(|l| all.extend_from_slice(l));
+        Some(all)
+    }
 }
 
 fn copy(hwnd: HWND, format: u32, bytes: &[u8]) -> bool {
+    copy_all(hwnd, &[(format, bytes)])
+}
+
+/// The same thing in several ways. The first is the one that has to work.
+fn copy_all(hwnd: HWND, ways: &[(u32, &[u8])]) -> bool {
     if in_background() {
         return true; // tests must not replace what the person has copied
     }
@@ -469,7 +498,7 @@ fn copy(hwnd: HWND, format: u32, bytes: &[u8]) -> bool {
         if OpenClipboard(Some(hwnd)).is_err() {
             return false;
         }
-        let copied = EmptyClipboard().and_then(|()| {
+        let put = |format: u32, bytes: &[u8]| {
             let memory = GlobalAlloc(GMEM_MOVEABLE, bytes.len())?;
             let place = GlobalLock(memory).cast::<u8>();
             if place.is_null() {
@@ -478,9 +507,13 @@ fn copy(hwnd: HWND, format: u32, bytes: &[u8]) -> bool {
             std::ptr::copy_nonoverlapping(bytes.as_ptr(), place, bytes.len());
             let _ = GlobalUnlock(memory);
             SetClipboardData(format, Some(HANDLE(memory.0))) // from here on Windows owns the memory
+        };
+        let copied = EmptyClipboard().is_ok() && ways.iter().enumerate().fold(true, |fine, (i, (format, bytes))| {
+            let done = put(*format, bytes).is_ok();
+            fine && (done || i > 0)
         });
         let _ = CloseClipboard();
-        copied.is_ok()
+        copied
     }
 }
 
@@ -1651,6 +1684,16 @@ pub fn bring_forward(hwnd: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_picture_of_a_page_is_copied_for_every_program() {
+        unsafe { let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED); }
+        let plain = plain_picture(include_bytes!("../../../dust-browser-web/public/icon-192.png")).expect("a picture");
+        let number = |at: usize| i32::from_le_bytes(plain[at..at + 4].try_into().expect("four bytes"));
+        assert_eq!((number(0), number(4), number(8), plain.len()), (40, 192, 192, 40 + 192 * 192 * 4));
+        assert!(plain[40..].iter().any(|b| *b > 40));
+        assert!(plain_picture(b"no picture").is_none());
+    }
 
     #[test]
     fn a_window_never_reaches_behind_the_taskbar_or_off_the_screen() {

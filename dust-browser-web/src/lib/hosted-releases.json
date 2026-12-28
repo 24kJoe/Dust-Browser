@@ -1,18 +1,25 @@
 [
  {
-  "version": "0.12.1",
+  "version": "0.13.0",
   "channel": "stable",
-  "publishedAt": "2026-12-28T00:42:31.731Z",
-  "notes": "- Tabs in a group follow the round corners and the shape of tabs you chose\n- The names of groups follow them too, in the tabs and in the bookmarks bar\n- Dust also starts on copies of Windows that lack the database engine\n- Dust looks for new versions by itself soon after it opens and every two hours, and tries again when there was no network\n- A new version that was loaded before the computer was shut down goes in the next time Dust opens",
+  "publishedAt": "2026-12-28T08:05:56.527Z",
+  "notes": "An assistant that is off until you switch it on, with Claude and a key of your own, or a model on your computer.\nHundreds of tabs without a hang, and a task manager of Dust's own (Shift+Esc).\nYour own fonts for Dust and for websites, dark websites, and a switch for smooth scrolling.\nWebsites are asked not to sell your data. Cookies of other sites can be blocked, and history, cookies and files can go when the last window is closed.\nThe menu behind the lock names every site with cookies on the page.\nThe side lists of the main menu stay open on the way to them, and menus of groups and of the homepage are fully translated.",
   "files": [
    {
     "name": "DustSetup-x64.exe",
     "platform": "windows",
     "arch": "x64",
-    "size": 6842176,
-    "sha256": "5519c709316d2993007c10d838ed359bd4eb3f8a77ea1da8660ff2963addf9ff"
+    "size": 7031057,
+    "sha256": "99a76006854160eddbe55c8cf371017a27cb9fa22749736a0bb453d0aa01d4b0"
    }
   ]
+ },
+ {
+  "version": "0.12.1",
+  "channel": "stable",
+  "publishedAt": "2026-12-28T00:42:31.731Z",
+  "notes": "- Tabs in a group follow the round corners and the shape of tabs you chose\n- The names of groups follow them too, in the tabs and in the bookmarks bar\n- Dust also starts on copies of Windows that lack the database engine\n- Dust looks for new versions by itself soon after it opens and every two hours, and tries again when there was no network\n- A new version that was loaded before the computer was shut down goes in the next time Dust opens",
+  "files": []
  },
  {
   "version": "0.12.0",

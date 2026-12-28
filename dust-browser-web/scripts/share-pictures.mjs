@@ -15,14 +15,15 @@ const edge=["C:/Program Files/Google/Chrome/Application/chrome.exe","C:/Program 
 if(!edge)throw Error("Chrome is needed to draw the pictures.");
 const colors={dust:["#dfe5fa","#f1dff2"],"dust-dark":["#2a3046","#3a2c40"],aurora:["#c4e9e1","#d5ddf5"],dunes:["#f3ddd0","#f4e7cd"],ocean:["#c9def4","#c6e8ec"],rose:["#f5d5df","#f3dfcf"],forest:["#cfe0d7","#e2e8cf"],settings:["#dfe5fa","#f1dff2"]};
 const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"})[c]);
-const page=({title,shot,lang})=>{const [one,two]=colors[shot],rtl=lang==="ar",dark=shot==="dust-dark";return `<!doctype html><html lang="${lang}" dir="${rtl?"rtl":"ltr"}"><meta charset="utf-8"><style>
+// An article shows the page of Dust that it is about, whole and in its own language.
+const page=({title,shot,page:own,lang})=>{const [one,two]=colors[shot],rtl=lang==="ar",dark=shot==="dust-dark";return `<!doctype html><html lang="${lang}" dir="${rtl?"rtl":"ltr"}"><meta charset="utf-8"><style>
 @font-face{font-family:M;src:url(${file("fonts/manrope-bold.ttf")})}@font-face{font-family:A;src:url(${file("fonts/arabic-bold.ttf")})}
 *{box-sizing:border-box;margin:0}body{width:1200px;height:630px;overflow:hidden;position:relative;background:linear-gradient(105deg,${one},${two});font-family:${rtl?"A,M":"M,A"};color:${dark?"#fff":"#171a21"}}
-.words{position:absolute;inset-inline-start:64px;top:0;bottom:0;width:520px;display:flex;flex-direction:column;justify-content:center;gap:34px}
+.words{position:absolute;inset-inline-start:64px;top:0;bottom:0;width:${own?490:520}px;display:flex;flex-direction:column;justify-content:center;gap:34px}
 .brand{display:flex;align-items:center;gap:16px;font:700 32px M}.brand img{width:56px}
 h1{font-size:${title.length>52?46:title.length>34?54:64}px;line-height:${rtl?1.45:1.14};letter-spacing:${rtl?0:"-.035em"};text-wrap:balance}
-.shot{position:absolute;inset-inline-start:624px;top:92px;width:900px;border-radius:18px;box-shadow:0 0 0 1px #10172614,0 36px 90px -20px #10172666}</style>
-<div class="words"><div class="brand" dir="ltr" style="align-self:flex-start"><img src="${file("icon.svg")}">Dust</div><h1>${esc(title)}</h1></div><img class="shot" src="${file("shots/"+shot+".webp")}"></html>`};
+.shot{position:absolute;inset-inline-start:${own?590:624}px;top:${own?66:92}px;width:${own?690:900}px;border-radius:18px;box-shadow:0 0 0 1px #10172614,0 36px 90px -20px #10172666}</style>
+<div class="words"><div class="brand" dir="ltr" style="align-self:flex-start"><img src="${file("icon.svg")}">Dust</div><h1>${esc(title)}</h1></div><img class="shot" src="${own?file(`../scripts/article-shots/${own}-${lang}.webp`):file("shots/"+shot+".webp")}"></html>`};
 
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),"dust-share-")),port=13900+Math.floor(Math.random()*400);
 const child=spawn(edge,["--headless=new","--user-data-dir="+dir,"--remote-debugging-port="+port,"--no-first-run","--allow-file-access-from-files","about:blank"],{stdio:"ignore"});

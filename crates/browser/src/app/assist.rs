@@ -20,6 +20,13 @@ struct Coming {
     got: String,
 }
 
+/// Whatever ends a conversation also ends the answer that is on its way.
+impl Drop for Coming {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+    }
+}
+
 /// How much of the processor each process had, to tell how busy it is.
 #[derive(Default)]
 pub(super) struct Busy {
@@ -74,14 +81,20 @@ impl App {
                 let look = self.look.save(&self.data_dir);
                 self.check(look);
                 if !on {
-                    self.talks.clear();
+                    self.forget_talks();
                     for w in self.windows.iter_mut().filter(|w| w.panel == Some(Panel::Assistant)) {
                         w.panel = None;
                     }
                 }
                 saved
             }
-            AssistCommand::Who { who } => self.assistant.set_who(who),
+            AssistCommand::Who { who } => {
+                // What was said to a model on this computer must not go to Claude with the next question.
+                if who != self.assistant.who() {
+                    self.forget_talks();
+                }
+                self.assistant.set_who(who)
+            }
             AssistCommand::Model { model } => self.assistant.set_model(&model),
             AssistCommand::Here { model } => self.assistant.set_here(&model),
             AssistCommand::Key { key } => {
@@ -113,6 +126,13 @@ impl App {
             AssistCommand::Forget => { self.talks.remove(&id); return }
         };
         self.check(saved);
+    }
+
+    fn forget_talks(&mut self) {
+        self.talks.clear();
+        for w in &self.windows {
+            w.send(&json!({ "type": "assist_forgotten" }));
+        }
     }
 
     fn look_for_models(&self, window: WindowId) {
@@ -166,6 +186,11 @@ impl App {
         let key = self.assistant.key().and_then(seal::open);
         let Some(talk) = self.talks.get_mut(&window) else { return };
         let Some(stop) = talk.coming.as_ref().filter(|c| c.number == number).map(|c| c.stop.clone()) else { return };
+        // Stopped while the page was still being read: nothing is sent.
+        if stop.load(Ordering::Relaxed) {
+            talk.coming = None;
+            return self.say_end(window, "stopped");
+        }
         // A page that went along before is still known, so it isn't sent a second time.
         let known = page.is_some() && talk.turns.iter().rev().find_map(|t| match t { Turn::Asked { page: Some(p), .. } => Some(p), _ => None }) == page.as_ref();
         let said = page.as_ref().map(|p| json!({ "title": p.title, "words": p.text.split_whitespace().count(), "cut": p.cut, "known": known }));

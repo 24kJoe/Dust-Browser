@@ -135,6 +135,7 @@ function ask(text) {
 }
 function heardAssist(data) {
   const last = talk.at(-1);
+  if (data.type === "assist_forgotten") { talk = []; answering = false; drawTalk(); return syncPanel(); }
   if (data.type === "assist_models") return showModels(data.found);
   if (last?.who !== "it" || last.end) return;
   if (data.type === "assist_page") { talk.at(-2).page = data.page; return drawTalk(); }
@@ -241,11 +242,11 @@ function aiSettings() {
   only(skills, on);
   follow(skills, s => { const now = JSON.stringify(s.assistant.skills); if (now !== shown) { shown = now; drawSkills(); } });
 
-  const google = segments(tr("AI in Google's results"), [["Usual", tr("As Google does it")], ["Links", tr("Only links")], ["Mode", tr("AI Mode")]], s => s.search_ai, v => choose("search_ai", v));
+  const google = list([["Usual", tr("As Google does it")], ["Links", tr("Only links")], ["Mode", tr("AI Mode")]], s => s.search_ai, v => choose("search_ai", v), "search-ai");
   const googleLine = option(tr("AI in Google's results"), "", google, "google search ai mode overview"), googleWords = el("small");
   googleLine.querySelector(".words").append(follow(googleWords, s => {
     const is = s.engine === "Google";
-    for (const b of google.querySelectorAll("button")) b.disabled = !is;
+    google.disabled = !is;
     googleWords.textContent = is ? tr("\"Only links\" opens Google's own page without written answers. \"AI Mode\" sends every search to Google's assistant. This works without the switch above.") : tr("Your search engine is {0}. This choice is only for Google.", s.engine);
   }));
   return [

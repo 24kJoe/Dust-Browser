@@ -1,7 +1,7 @@
 //! Engine and window callbacks only queue events. They are handled one at a time, never nested.
 
 use crate::{extensions::Candidate, shortcuts::Shortcut, tools::ToolsSide};
-use browser_core::{Url, look::Look, media::Media, reader::Article, stores::{Choice, PageEntry, Theme}};
+use browser_core::{Url, look::Look, media::Media, reader::Article, site_rules::CookieSite, stores::{Choice, PageEntry, Theme}};
 use serde::Deserialize;
 use std::{cell::{Cell, RefCell}, collections::VecDeque, sync::Mutex};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
@@ -112,6 +112,8 @@ pub enum Event {
     Icon { tab: TabId, page: String, png: Vec<u8> },
     SavePage { tab: TabId, request: SaveRequest },
     SaveFailed(TabId),
+    /// Cutting, copying or pasting from the menu found nothing to work on. What to do instead.
+    NothingToEdit { tab: TabId, advice: &'static str },
     /// What a page looks like now, as PNG. Empty when that didn't work.
     Picture { tab: TabId, png: Vec<u8> },
     PopupReady(Result<ICoreWebView2Controller>),
@@ -147,6 +149,10 @@ pub enum Event {
     HelperReady(Result<ICoreWebView2Controller>),
     /// Something was deleted from the profile, or not. The text says what it was.
     Cleared { ok: bool, what: Cleared },
+    /// The view that clears up after the last window is there.
+    SweepReady(Result<ICoreWebView2Controller>),
+    /// What should go with the last window is gone, or could not go.
+    Swept,
     Media { tab: TabId, media: Option<Media> },
     /// The engine accepted an extension under this number, or said why not.
     ExtensionAdded(std::result::Result<String, String>),
@@ -154,9 +160,9 @@ pub enum Event {
     /// The button on a page that may be one of Chrome's store was pressed.
     StorePressed(TabId),
     Distant(Distant),
-    /// How many cookies the page's site has.
-    Cookies { tab: TabId, count: usize },
-    SiteCleared { tab: TabId, ok: bool },
+    /// Which sites have cookies on the page.
+    Cookies { tab: TabId, sites: Vec<CookieSite> },
+    SiteCleared { tab: TabId, ok: bool, whole: bool },
     /// A tab in focus mode was about to leave its sites.
     Strayed { tab: TabId, url: Url },
     /// The time of a focus session may be up.
