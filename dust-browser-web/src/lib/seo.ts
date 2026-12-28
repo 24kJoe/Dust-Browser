@@ -119,7 +119,7 @@ const metadataImage=(path:string,lang:Language)=>origin+"/share/"+(entryOf(path)
 
 /** The pictures that scripts/share-pictures.mjs draws, each with a real picture of Dust. */
 export function sharePictures(){
- const shots:Record<string,string>={download:"aurora",personalization:"dunes",productivity:"forest","privacy-protection":"dust-dark","passwords-extensions":"settings","whats-new":"ocean",blog:"rose",help:"settings","first-ten-minutes-with-dust":"aurora","what-dust-tells-us-when-it-fails":"dust-dark","separate-your-work-and-personal-browsing":"forest","understand-your-privacy-controls":"ocean","how-dust-releases-work":"dunes"};
+ const shots:Record<string,string>={download:"aurora",personalization:"dunes",productivity:"forest","privacy-protection":"dust-dark","passwords-extensions":"settings","whats-new":"ocean",blog:"rose",help:"settings","dust-0-12-1-updates-by-itself":"dust","bring-everything-from-your-old-browser":"aurora","how-dust-saves-memory":"settings","dust-0-12-is-here":"ocean","dust-on-an-old-computer":"dust-dark","passwords-that-stay-with-you":"settings","fewer-ads-fewer-fake-windows":"dust-dark","dust-0-11-3-lighter-on-laptops":"forest","tabs-at-the-side-and-groups":"rose","dust-0-11-2-opens-faster":"dunes","first-ten-minutes-with-dust":"aurora","what-dust-tells-us-when-it-fails":"dust-dark","separate-your-work-and-personal-browsing":"forest","understand-your-privacy-controls":"ocean","how-dust-releases-work":"dunes"};
  return [...Object.values(pages),...posts.map(p=>({...p,image:p.id}))].filter(e=>e.image).flatMap(e=>languages.map(lang=>({name:e.image+"-"+lang,title:pick(e.title,lang),shot:shots[e.image!]??"dust",lang})));
 }
 export function sitemapEntries():MetadataRoute.Sitemap{

@@ -1,9 +1,11 @@
 import {gte,lt,sql} from "drizzle-orm";
 import {z} from "zod";
 import {database,type Environment} from "./db/client";
-import {dailyMetrics} from "./db/schema";
+import {dailyMetrics,supportLimits} from "./db/schema";
 import {metricKinds,metricPlatforms,metricChannels,metricDay,metricChannel,metricPlatform,emptyCounts,type MetricKind,type MetricReport} from "../lib/metrics";
 const RETENTION_DAYS=90;
+/** Nobody can fill the numbers or the database without end. It counts for all together, so no address is needed. */
+const HOURLY=3000;
 let lastPrune="";
 export function privacySignal(req:Request){
  return req.headers.get("sec-gpc")==="1"||req.headers.get("dnt")==="1"||new URL(req.url).searchParams.get("measure")==="0";
@@ -13,7 +15,9 @@ export function optedIn(req:Request){return !privacySignal(req)&&req.headers.get
 export async function recordMetric(env:Environment,kind:MetricKind,platform:unknown,channel:unknown){
  if(!env.DATABASE_URL||!metricKinds.includes(kind))return false;
  try {
-  const db=database(env),day=metricDay();
+  const db=database(env),day=metricDay(),window=Math.floor(Date.now()/3_600_000);
+  const [used]=await db.insert(supportLimits).values({key:"metrics-global",window,count:1}).onConflictDoUpdate({target:supportLimits.key,set:{window,count:sql`case when ${supportLimits.window} = ${window} then ${supportLimits.count} + 1 else 1 end`}}).returning({count:supportLimits.count});
+  if(used.count>HOURLY)return false;
   // One bounded UTC-day/category counter. No raw event records, client IDs, IPs,
   // URLs, user agents, versions or precise timestamps are persisted.
   await db.insert(dailyMetrics).values({day,kind,platform:metricPlatform(platform),channel:metricChannel(channel),count:1}).onConflictDoUpdate({target:[dailyMetrics.day,dailyMetrics.kind,dailyMetrics.platform,dailyMetrics.channel],set:{count:sql`${dailyMetrics.count}+1`}});

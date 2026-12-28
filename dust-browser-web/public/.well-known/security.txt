@@ -1,0 +1,5 @@
+Contact: https://dust-browser.vercel.app/security
+Policy: https://dust-browser.vercel.app/security
+Expires: 2027-12-01T00:00:00.000Z
+Preferred-Languages: ar, en, es
+Canonical: https://dust-browser.vercel.app/.well-known/security.txt
