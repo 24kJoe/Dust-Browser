@@ -37,13 +37,12 @@ function Content({path}:{path:string}){
  return <RoutedPage slug={first}/>;
 }
 
-/** An article from the administration when there is a database, and the one that came with the website when there is none. */
+/** An article from the administration when it is there, and otherwise the one that came with the website. */
 async function find(slug:string):Promise<Post|null>{
  if(!validArticleSlug(slug))return null;
  const own=findPost(slug)??null;
  if(process.env.DUST_SITE_EXPORT==="1"||!process.env.DATABASE_URL)return own;
  const r=await handleContent(new Request(siteOrigin()+"/api/v1/content/posts/"+slug),process.env);
- if(r.status===404)return null;
  if(!r.ok)return own;
  const {post:p}=await r.json();
  return {id:p.slug,category:p.category,image:p.image,title:p.title,description:p.description,paragraphs:p.paragraphs,date:own?.date??p.publishedAt};

@@ -105,3 +105,8 @@ export const posts:Post[]=[
 ];
 export const postCategories={guides:["Guides","أدلة","Guías"],privacy:["Privacy","الخصوصية","Privacidad"],product:["Product","المنتج","Producto"]} as const;
 export const findPost=(id:string)=>posts.find(p=>p.id===id);
+/** The articles of the website together with those of the administration, newest first. One that is in both is shown as the administration has it. */
+export function withStored(stored:readonly Post[]):Post[]{
+ const own=posts.map(p=>{const s=stored.find(s=>s.id===p.id);return s?{...s,date:p.date}:p}),day=(p:Post)=>(p.date??"").slice(0,10);
+ return [...stored.filter(s=>!findPost(s.id)),...own].sort((a,b)=>day(b).localeCompare(day(a)));
+}
