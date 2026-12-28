@@ -37,6 +37,8 @@ pub struct Style {
     pub color: Option<String>,
     /// The colour that the frame of the window turns into at its other end.
     pub glow: Option<String>,
+    /// The light in the corner of the homepage. Without one it follows the colour of buttons.
+    pub shine: Option<String>,
     /// Parts with a colour of their own, separately for the light and the dark look.
     pub light: BTreeMap<String, String>,
     pub dark: BTreeMap<String, String>,
@@ -52,7 +54,7 @@ pub struct Style {
 
 impl Default for Style {
     fn default() -> Self {
-        Self { color: None, glow: None, light: BTreeMap::new(), dark: BTreeMap::new(), corners: 12, font: "dust".into(), frame: "float".into(), tabs: "pill".into(), search_shadow: true, search_border: true, home_greeting: true, text_shadow: true }
+        Self { color: None, glow: None, shine: None, light: BTreeMap::new(), dark: BTreeMap::new(), corners: 12, font: "dust".into(), frame: "float".into(), tabs: "pill".into(), search_shadow: true, search_border: true, home_greeting: true, text_shadow: true }
     }
 }
 
@@ -91,7 +93,7 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, side_tabs: false, full_address: true,
-            bookmarks_bar: true, clock: false, motes: true, moving: false, home_bookmarks: false, picture: false, scene: String::new(), dim: 30,
+            bookmarks_bar: true, clock: true, motes: false, moving: false, home_bookmarks: false, picture: false, scene: String::new(), dim: 30,
         }
     }
 }
@@ -100,6 +102,7 @@ impl Style {
     fn clean(&mut self) {
         self.color = self.color.take().and_then(|c| tidy(&c));
         self.glow = self.glow.take().and_then(|c| tidy(&c));
+        self.shine = self.shine.take().and_then(|c| tidy(&c));
         for own in [&mut self.light, &mut self.dark] {
             *own = std::mem::take(own).into_iter().filter(|(part, _)| PARTS.contains(&part.as_str())).filter_map(|(part, c)| Some((part, tidy(&c)?))).collect();
         }
@@ -127,8 +130,8 @@ impl Look {
         }
         look.clean();
         if !dir.join("look.json").exists() {
-            // The homepage begins empty, but not for those who know it with these.
-            (look.clock, look.home_bookmarks) = { let used = crate::stores::was_used(dir); (used, used) };
+            // The homepage begins with the time and no bookmarks, but not for those who know it with them.
+            look.home_bookmarks = crate::stores::was_used(dir);
             look.save(dir)?;
         }
         Ok(look)

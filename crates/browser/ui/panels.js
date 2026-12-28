@@ -539,13 +539,13 @@ function setLook(change) {
   clearTimeout(lookTimer);
   lookTimer = setTimeout(() => send("set_look", { look }), 30);
 }
-const PLAIN = { color: null, glow: null, light: {}, dark: {}, corners: 12, font: "dust", frame: "float", tabs: "pill" };
+const PLAIN = { color: null, glow: null, shine: null, light: {}, dark: {}, corners: 12, font: "dust", frame: "float", tabs: "pill" };
 /** Whole looks: a colour, the one it turns into, a background, round corners and letters. What fits together was chosen by eye. */
 const THEMES = [
   ["Dust", null, null, "plain", 12, "dust"], [tr("Midnight"), "#4659c9", "#8a4fd0", "nebula", 14, "dust"], [tr("Ocean"), "#2f78d8", "#1fa3b4", "silk", 14, "dust"], [tr("Dunes"), "#c96f4a", "#d9a441", "dunes", 12, "dust"],
   [tr("Northern lights"), "#12897a", "#7a5be0", "aurora", 16, "dust"], [tr("Rose"), "#cf4f86", "#e08a5a", "velvet", 18, "rounded"], [tr("Forest"), "#3f8060", "#7f9a3c", "mist", 12, "dust"], [tr("Ember"), "#c7403c", "#e0862f", "ember", 10, "dust"],
   [tr("Lavender"), "#8f82d8", "#d884b8", "plain", 20, "rounded"], [tr("Mint"), "#1f9a84", "#4aa7d8", "plain", 16, "dust"], [tr("Graphite"), "#6b6b6b", "#6b6b6b", "marble", 6, "system"], [tr("Paper"), "#a08a5c", "#b5a27c", "plain", 4, "book"],
-].map(([name, color, glow, scene, corners, font]) => ({ name, scene, style: { color, glow, corners, font } }));
+].map(([name, color, glow, scene, corners, font]) => ({ name, scene, style: { color, glow, shine: null, corners, font } }));
 const wears = ({ scene, style }) => (state.look.scene || (state.look.picture ? "" : "plain")) === scene && Object.entries(style).every(([k, v]) => state.look.style[k] === v) && !Object.keys(state.look.style[state.dark ? "dark" : "light"]).length;
 /** The gallery, for the panel and for the settings. `follow` is told how to bring it up to date. */
 function themeGallery(follow) {
@@ -589,6 +589,13 @@ function customize() {
   const anyColor = follow(el("input", { type: "color", ariaLabel: tr("Any color"), oninput: e => setLook(l => { l.style.color = e.target.value; }) }), n => { n.value = state.look.style.color ?? state.colors.accent; });
 
   const glow = follow(el("input", { type: "color", ariaLabel: tr("The color it turns into"), oninput: e => setLook(l => { l.style.glow = e.target.value; }) }), n => { n.value = state.look.style.glow ?? state.colors["strip-end"]; });
+
+  // Only the light in the corner of the homepage.
+  const shine = follow(el("input", { type: "color", ariaLabel: tr("Glow color"), oninput: e => setLook(l => { l.style.shine = e.target.value; }) }), n => { n.value = state.look.style.shine ?? state.colors.accent; });
+  shine.id = "shine";
+  const noShine = icon("\uE7A7", tr("{0~}: back to normal", tr("Glow color")), () => setLook(l => { l.style.shine = null; }));
+  const shining = setting(tr("Glow color"), noShine, shine);
+  syncs.push(() => { noShine.disabled = !state.look.style.shine; shining.hidden = chosen() !== "plain"; });
 
   const which = heading("");
   syncs.push(() => { which.textContent = state.dark ? tr("Every part, dark look") : tr("Every part, light look"); });
@@ -671,7 +678,7 @@ function customize() {
     if (filled) return;
     filled = true;
     const pictures = samplesOf();
-    scenes.append(sceneTile("plain", tr("Only dust"), null, () => setLook(l => { l.scene = "plain"; })), ...Object.entries(SCENES).map(([name, [label]], i) => sceneTile(name, label, pictures[i], () => setLook(l => { l.scene = name; }))), own);
+    scenes.append(sceneTile("plain", tr("Corner light"), null, () => setLook(l => { l.scene = "plain"; })), ...Object.entries(SCENES).map(([name, [label]], i) => sceneTile(name, label, pictures[i], () => setLook(l => { l.scene = name; }))), own);
   };
   syncs.push(() => {
     own.hidden = !state.look.picture;
@@ -679,7 +686,7 @@ function customize() {
     for (const b of scenes.children) b.ariaPressed = String(b.dataset.scene === chosen());
   });
   const motes = lookFlip(tr("Dust in the air"), "motes"), moving = lookFlip(tr("Moving background"), "moving");
-  syncs.push(() => { dim.hidden = chosen() === "plain"; motes.hidden = chosen() !== "plain"; });
+  syncs.push(() => { dim.hidden = chosen() === "plain"; motes.hidden = chosen() !== "plain"; moving.hidden = chosen() === "plain" && !state.look.motes; });
 
   const every = el("details", { className: "every" }, el("summary", { textContent: tr("Color every part yourself") }), which, ...parts, el("p", { textContent: tr("Text that would be hard to read gets a clearer color.") }));
   const tabs = {
@@ -690,7 +697,7 @@ function customize() {
     colors: [tr("Colors"), [
       heading(tr("Color")), el("div", { className: "swatches" }, ...swatches), setting(tr("Any color you like"), anyColor), setting(tr("Turns into"), glow), every,
       heading(tr("Shape and letters")), range(tr("Round corners"), 20, () => state.look.style.corners, v => setLook(l => { l.style.corners = v; })), setting(tr("Letters"), font)]],
-    background: [tr("Background"), [scenes, button(tr("Choose your own picture"), () => file.click(), "soft wide"), file, problem, noPicture, moving, dim, motes]],
+    background: [tr("Background"), [scenes, button(tr("Choose your own picture"), () => file.click(), "soft wide"), file, problem, noPicture, shining, moving, dim, motes]],
     toolbar: [tr("Toolbar"), [segments(tr("Space"), [["compact", tr("Compact")], ["normal", tr("Normal")], ["roomy", tr("Roomy")]], () => state.look.density, d => setLook(l => { l.density = d; })),
       lookFlip(tr("Bookmarks bar"), "bookmarks_bar"), lookFlip(tr("Tabs at the side"), "side_tabs"), lookFlip(tr("Address on the left"), "address_left"), lookFlip(tr("Full address"), "full_address"), heading(tr("Buttons")), list]],
     home: [tr("Homepage"), [lookFlip(tr("Clock and date"), "clock"),

@@ -549,10 +549,12 @@ const views = {
     form.onsubmit = e => { e.preventDefault(); if (input.value.trim()) send("go", { text: input.value }); };
     const { look } = state, scene = look.scene in SCENES && !state.private ? look.scene : "", pictured = !!scene || look.picture && !look.scene && !state.private;
     const home = el("section", { className: `home${pictured ? " pictured" : ""}` });
-    if (look.clock) home.append(el("div", { className: "clock" }), el("div", { className: "date" }));
-    else if (!state.private) home.append(el("div", { className: "hello", textContent: hello() }));
+    const greeting = state.private ? [] : [el("div", { className: "hello", textContent: hello() })];
     if (state.private) home.append(el("p", { className: "private-note", textContent: tr("This is a private window. It doesn't keep history or cookies once all private windows are closed. Websites, your network and your internet provider can still see your visits, and downloaded files stay on this computer.") }));
-    home.append(form, el("div", { id: "sites" }));
+    // The hours stand on the minutes, and the rest beside them.
+    if (look.clock) home.append(el("div", { className: "now" }, el("div", { className: "clock", role: "img" }, el("span"), el("span")), el("div", { className: "beside" }, ...greeting, el("div", { className: "date" }), form)));
+    else home.append(...greeting, form);
+    home.append(el("div", { id: "sites" }));
     send("home");
     const moves = look.moving && !state.light, air = el("div", { className: `air${pictured ? "" : " plain"}${moves ? " moves" : ""}`, ariaHidden: "true" });
     if (pictured) {
@@ -754,7 +756,13 @@ function showClock() {
   const now = new Date();
   // Writing the same again would still make the page draw it again.
   const say = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-  say(clock, now.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }));
+  const parts = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" }).formatToParts(now), part = type => parts.find(p => p.type === type).value.padStart(2, "0");
+  say(clock.children[0], part("hour"));
+  say(clock.children[1], part("minute"));
+  const whole = now.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" });
+  if (clock.ariaLabel !== whole) clock.ariaLabel = clock.title = whole;
+  const greeting = document.querySelector(".now .hello");
+  if (greeting) say(greeting, hello());
   say(document.querySelector(".date"), now.toLocaleDateString(LOCALE, { weekday: "long", month: "long", day: "numeric" }));
 }
 setInterval(showClock, 1000);

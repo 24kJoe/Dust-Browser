@@ -216,7 +216,8 @@ My theme {0} | مظهري {0} | Mi tema {0}
 {0} (in use) | {0} (مُستخدم) | {0} (en uso)
 Delete {0} | حذف {0} | Eliminar {0}
 Your picture | صورتك | Tu imagen
-Only dust | غبار فقط | Solo polvo
+Corner light | ضوء الزاوية | Luz en la esquina
+Glow color | لون التوهج | Color del resplandor
 Silk | حرير | Seda
 Ember | جمر | Brasas
 Velvet | مخمل | Terciopelo

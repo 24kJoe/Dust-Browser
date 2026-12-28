@@ -1,0 +1,4 @@
+A new tab page with a large clock and a soft light in the corner, in a color you choose.
+F11 fills the screen with the video you are watching.
+Dust remembers the zoom of every website.
+A new logo.

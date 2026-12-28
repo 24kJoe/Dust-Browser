@@ -209,9 +209,10 @@ h2 { margin: 28px 0 8px; font-size: 14px; font-weight: 600; }
 p { margin: 0 0 16px; line-height: 1.5; color: var(--muted); max-width: 62ch; overflow-wrap: anywhere; }
 
 #view:has(.home) { position: relative; }
-/* Behind a homepage without a picture: the two colours of the theme, as light. */
-.air.plain { background: radial-gradient(60% 70% at 12% 0%, color-mix(in srgb, var(--accent) 26%, transparent), transparent), radial-gradient(55% 65% at 92% 8%, color-mix(in srgb, var(--strip-end) 90%, var(--accent)), transparent 85%), radial-gradient(70% 60% at 60% 112%, color-mix(in srgb, var(--accent) 17%, transparent), transparent); }
-.dark .air.plain { background: radial-gradient(60% 70% at 12% 0%, color-mix(in srgb, var(--accent) 17%, transparent), transparent), radial-gradient(55% 65% at 92% 8%, var(--strip-end), transparent 85%), radial-gradient(70% 60% at 60% 112%, color-mix(in srgb, var(--accent) 12%, transparent), transparent); }
+/* Behind a homepage without a picture, and on its sample in Customize: a light in the corner, in the colour of the theme. */
+.air.plain, .scene[data-scene=plain] { --corner: 100%; --glow: oklch(from var(--shine, var(--accent)) .8 min(c * .55, .1) h); background: radial-gradient(circle farthest-side at var(--corner) 100%, var(--glow), color-mix(in srgb, var(--glow) 46%, transparent) 38%, transparent 82%) var(--page); }
+.dark :is(.air.plain, .scene[data-scene=plain]) { --glow: oklch(from var(--shine, var(--accent)) .47 min(c * 1.25, .11) h); }
+[dir=rtl] :is(.air.plain, .scene[data-scene=plain]) { --corner: 0%; }
 .home { --home-field: var(--page); --home-text: var(--page-text); }
 .dark .home { --home-field: var(--field); --home-text: var(--field-text); }
 .hello { margin: 0 0 30px; font-size: clamp(34px, 5vw, 54px); font-weight: 700; line-height: 1.1; letter-spacing: -.045em; text-align: center; text-wrap: balance; }
@@ -219,7 +220,7 @@ p { margin: 0 0 16px; line-height: 1.5; color: var(--muted); max-width: 62ch; ov
 /* Many sites have black icons, which need something light behind them. */
 .dark .tile .face:has(img) { background: #e9ecf6; }
 .dark .site img { filter: drop-shadow(0 0 .6px #fff) drop-shadow(0 0 .6px #fff); }
-.home { position: relative; max-width: 760px; margin: 0 auto; padding: 17vh 24px 48px; }
+.home { position: relative; container-type: inline-size; max-width: 760px; margin: 0 auto; padding: 17vh 24px 48px; }
 /* The dust is drawn once and stands still, so an open homepage uses no power. */
 .motes { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 /* A moving background: whole layers that glide, so nothing is ever drawn again. They are so slow that 15 small steps a second look the same
@@ -233,8 +234,13 @@ p { margin: 0 0 16px; line-height: 1.5; color: var(--muted); max-width: 62ch; ov
 @keyframes glide-far { 0% { transform: translate(-1.5%, 2%); } 25% { transform: translate(-1.048%, 1.419%); } 50% { transform: translate(0.25%, -0.25%); } 75% { transform: translate(1.548%, -1.92%); } 100% { transform: translate(2%, -2.5%); } }
 @keyframes glide-middle { 0% { transform: translate(3%, 3.5%) rotate(-1deg); } 25% { transform: translate(2.226%, 2.532%) rotate(-0.742deg); } 50% { transform: translate(0%, -0.25%) rotate(0deg); } 75% { transform: translate(-2.226%, -3.032%) rotate(0.742deg); } 100% { transform: translate(-3%, -4%) rotate(1deg); } }
 @keyframes glide-near { 0% { transform: translate(-5%, 5.5%) rotate(1.5deg); } 25% { transform: translate(-3.71%, 4.081%) rotate(1.113deg); } 50% { transform: translate(0%, 0%) rotate(0deg); } 75% { transform: translate(3.71%, -4.081%) rotate(-1.113deg); } 100% { transform: translate(5%, -5.5%) rotate(-1.5deg); } }
-.clock { font: 700 92px/1 var(--font); letter-spacing: -.055em; text-align: center; font-variant-numeric: tabular-nums; }
-.date { margin: 10px 0 30px; font-size: 16px; color: var(--muted); text-align: center; }
+.now { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: 36px; }
+.clock { display: grid; font: 700 124px/.86 var(--font); letter-spacing: -.045em; text-align: end; font-variant-numeric: tabular-nums; }
+.clock span:last-child { color: var(--ink); }
+.now .hello { margin: 0; font-size: 24px; letter-spacing: -.025em; text-align: start; }
+.date { margin: 4px 0 18px; font-size: 15px; color: var(--muted); }
+@container (max-width: 560px) { .now { gap: 22px; } .clock { font-size: 84px; } .now .hello { font-size: 20px; } }
+@container (max-width: 400px) { .now { grid-template-columns: minmax(0, 1fr); gap: 16px; } .clock { justify-content: start; } }
 .home form { position: relative; }
 .home form::before { content: "\E721"; font: 16px "Dust Icons", "Segoe Fluent Icons", "Segoe MDL2 Assets"; position: absolute; inset-inline-start: 24px; top: 22px; color: var(--field-muted); }
 .home input { width: 100%; height: 60px; padding-block: 0 0; padding-inline: 56px 24px; font-size: 16px; border: 1px solid color-mix(in srgb, var(--line) 70%, transparent); border-radius: min(30px, calc(var(--r) * 2.9)); background: var(--home-field); color: var(--home-text); box-shadow: var(--lift); transition: box-shadow var(--move) var(--ease-out); user-select: text; }
@@ -264,7 +270,7 @@ p { margin: 0 0 16px; line-height: 1.5; color: var(--muted); max-width: 62ch; ov
 .tile .remove:hover:enabled { background: var(--field); }
 #sites > .tiles:first-child { margin-top: 28px; }
 .tile .remove { transition: opacity .12s ease; }
-.tile.add .face { background: transparent; border: 1.5px dashed var(--line); color: var(--muted); font-size: 18px; }
+.tile.add .face { background: transparent; border: 1.5px dashed color-mix(in srgb, var(--page-text) 34%, transparent); color: var(--muted); font-size: 18px; }
 .tile.add .open:hover .face, .tile.add .open:focus-visible .face { background: var(--field); color: var(--field-ink); }
 dialog { width: min(400px, calc(100vw - 32px)); padding: 20px; border: 1px solid var(--line); border-radius: var(--large); background: var(--bar); --text: var(--bar-text); --muted: var(--bar-muted); --ink: var(--bar-ink); color: var(--text); box-shadow: 0 16px 48px rgb(0 0 0 / .28); opacity: 0; transform: translateY(8px) scale(.98); transition: opacity var(--move) var(--ease-out), transform var(--move) var(--ease-out), overlay var(--move) allow-discrete, display var(--move) allow-discrete; }
 dialog::backdrop { background: rgb(0 0 0 / .32); opacity: 0; transition: opacity var(--move) ease, overlay var(--move) allow-discrete, display var(--move) allow-discrete; }
@@ -320,7 +326,7 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 .card .actions button { margin: 0; }
 @media (max-width: 1080px) { #toolbar { grid-template-columns: auto minmax(180px, 1fr) auto; } #people [aria-pressed=false] { padding-inline-end: 3px; } #people [aria-pressed=false] .name { display: none; } }
 @media (max-width: 760px) { #toolbar { gap: 6px; } #people { margin-inline-end: 4px; padding-inline-end: 4px; } #people button { padding-inline-end: 3px; } #people .name { display: none; } #people [aria-pressed=true] { box-shadow: none; padding-inline: 3px; } button.caption { width: 38px; } #captions { padding-inline-start: 16px; } }
-@media (max-height: 620px) { .home { padding-top: 5vh; } .clock { font-size: 56px; } }
+@media (max-height: 620px) { .home { padding-top: 5vh; } .clock { font-size: 84px; } }
 @media (prefers-reduced-motion: reduce) { .tile .face, #tabs.sorting .tab { transition: none; } dialog, dialog[open] { transform: none; } .tile .open:hover .face { transform: none; } #prompt, #dialog, #notice, #blocked, #store, #stray, #over { transition: opacity .2s ease; transform: none; } .motes, .moves > * { animation: none !important; } .tab.loading .site { animation-duration: 3s; } }
 
 @media (max-width: 620px) { #home { display: none; } }
@@ -425,8 +431,9 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 .backdrop, .shade { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .shade { background: #000; }
 .pictured .tile.add .face { border-color: #fff8; background: #fff2; color: #fff; }
-.pictured > .hello { color: #fff; text-shadow: 0 2px 18px #0008; }
-.pictured > .clock, .pictured > .date, .pictured .open span, .pictured h2, .pictured p { color: #fff; text-shadow: 0 1px 6px #0009; }
+.pictured .hello { color: #fff; text-shadow: 0 2px 18px #0008; }
+.pictured .clock span:last-child { color: color-mix(in srgb, var(--accent) 45%, #fff); }
+.pictured .clock, .pictured .date, .pictured .open span, .pictured h2, .pictured p { color: #fff; text-shadow: 0 1px 6px #0009; }
 @media (max-width: 760px) { #panel { width: 300px; } .file { grid-template-columns: 44px minmax(0, 1fr); } .file .does { grid-column: 1 / -1; } }
 .sheet-gap { height: 20px; }
 .person.soft { background: var(--field); color: var(--field-muted); }
@@ -583,7 +590,7 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 .sheet-part > h3:first-child { margin-top: 0; }
 .scenes { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 14px; }
 .scene { position: relative; aspect-ratio: 33 / 20; height: auto; padding: 0; border-radius: var(--large); overflow: hidden; background: var(--page); color: var(--page-text); }
-.scene:hover:enabled { background: var(--page); }
+.scene:not([data-scene=plain]):hover:enabled { background: var(--page); }
 .scene[hidden] { display: none; }
 .scene img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .scene span { position: absolute; inset-inline-start: 10px; bottom: 7px; font-size: 12px; font-weight: 600; }

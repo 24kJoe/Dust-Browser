@@ -5,7 +5,7 @@ const FONTS = {
   system: [tr("Windows"), '"Segoe UI Variable Text", "Segoe UI", sans-serif'], rounded: [tr("Friendly"), '"Trebuchet MS", "Segoe UI", sans-serif'],
   classic: [tr("Classic"), 'Tahoma, Verdana, sans-serif'], book: [tr("Book"), '"Sitka Text", Georgia, serif'], mono: [tr("Typewriter"), '"Cascadia Mono", Consolas, monospace'],
 };
-function paint({ dark, private: secret, colors, corners, font, frame, tabs, search_shadow = true, search_border = true, home_greeting = true, text_shadow = true, light = false, bare = false }) {
+function paint({ dark, private: secret, colors, corners, font, frame, tabs, search_shadow = true, search_border = true, home_greeting = true, text_shadow = true, shine = null, light = false, bare = false }) {
   const root = document.documentElement;
   root.classList.add("painted");
   root.classList.toggle("dark", dark);
@@ -18,6 +18,8 @@ function paint({ dark, private: secret, colors, corners, font, frame, tabs, sear
   root.dataset.textShadow = String(text_shadow);
   Object.assign(root.dataset, { frame: frame ?? "float", tabs: tabs ?? "pill" });
   for (const [name, color] of Object.entries(colors)) root.style.setProperty(`--${name}`, color);
+  // A private window keeps its own colours.
+  if (shine && !secret) root.style.setProperty("--shine", shine); else root.style.removeProperty("--shine");
   root.style.setProperty("--r", `${corners}px`);
   // One of this computer's own. The program lets only names through that can't end the text here.
   root.style.setProperty("--font", font?.startsWith("own:") ? `"${font.slice(4)}", "Segoe UI Variable Text", "Segoe UI", sans-serif` : (FONTS[font] ?? FONTS.dust)[1]);

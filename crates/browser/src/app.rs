@@ -49,6 +49,7 @@ use browser_core::{
     say,
     suggest::{self, Found, Source},
     words::{self, Language, tr},
+    zoom::{Zooms, step, zoomed_as},
 };
 use serde_json::json;
 use std::{collections::{HashMap, HashSet}, path::PathBuf, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
@@ -86,6 +87,7 @@ pub struct Data {
     settings: SettingsStore,
     assistant: browser_core::assistant::Assistant,
     rules: SiteRules,
+    zooms: Zooms,
     passwords: Passwords,
     forms: browser_core::form_fill::Forms,
     screen: browser_core::screen::ScreenTime,
@@ -123,6 +125,7 @@ impl Data {
             settings: SettingsStore::open(dir)?,
             assistant: browser_core::assistant::Assistant::open(dir)?,
             rules: SiteRules::open(dir)?,
+            zooms: Zooms::open(dir)?,
             passwords: { crate::shortcuts::load(dir)?; Passwords::open(dir)? },
             forms: browser_core::form_fill::Forms::open(dir)?,
             screen: browser_core::screen::ScreenTime::open(dir)?,
@@ -323,6 +326,7 @@ pub struct App {
     favorites: FavoritesStore,
     settings: SettingsStore,
     rules: SiteRules,
+    zooms: Zooms,
     screen: browser_core::screen::ScreenTime,
     watch: time::Watch,
     passwords: Passwords,
@@ -430,6 +434,7 @@ impl App {
             favorites: data.favorites,
             settings: data.settings,
             rules: data.rules,
+            zooms: data.zooms,
             passwords: data.passwords,
             forms: data.forms,
             sure: None,
@@ -994,8 +999,10 @@ impl App {
                 let Some(t) = self.find_tab(tab) else { return };
                 let playing = t.playing;
                 t.sync();
+                let (hidden, same) = (t.hidden.is_some(), t.playing == playing);
+                self.zoom_arrived(tab);
                 // Many pages change their titles all the time. While nobody sees them, the row hears of all of them together.
-                if t.hidden.is_some() && t.playing == playing {
+                if hidden && same {
                     return crate::events::wake_once(crate::events::STIR_TIMER, 250);
                 }
             }
@@ -1138,6 +1145,12 @@ impl App {
             Event::SweepReady(result) => self.sweep_ready(result),
             Event::Swept => self.swept(),
             Event::Media { tab, media } => self.media_answer(tab, media),
+            // Without a video, the whole window takes the screen.
+            Event::FilmScreen { tab, done } => {
+                if !done && let Some(w) = self.window_of(tab).filter(|w| w.active == tab) {
+                    w.wants_fullscreen = true;
+                }
+            }
             Event::ExtensionAdded(result) => self.extension_added(result),
             Event::ExtensionRemoved { id, ok } => self.extension_removed(&id, ok),
             Event::StorePressed(tab) => {
@@ -1237,7 +1250,10 @@ impl App {
         w.last_layout = None;
         let Some((policy, opened)) = w.tabs.iter().find(|t| t.id == id).map(|t| (t.policy.clone(), t.opener.is_some())) else { return };
         let (keeps, watches) = (self.keeps(private), self.settings.watches());
-        let (folder, zoom) = (self.download_folder(), self.settings.zoom());
+        let folder = self.download_folder();
+        // A page that is on its way has its size from the start.
+        let going = self.find_tab(id).and_then(|t| t.pending.clone());
+        let zoom = self.zooms.of(going.as_ref()).unwrap_or(self.settings.zoom());
         let unchecked = if private { None } else { self.unchecked_extensions() };
         let result = result.and_then(|controller| {
             // The tab may have moved to another window while its view was starting.
@@ -1264,6 +1280,7 @@ impl App {
         let darken = dark && self.settings.dark_sites();
         if let Some(t) = self.find_tab(id) {
             t.creating = false;
+            t.zoomed = going.as_ref().and_then(zoomed_as).map(str::to_owned);
             match result {
                 Ok((controller, core)) => unsafe {
                     engine::set_dark(&core, dark);
@@ -1958,7 +1975,21 @@ impl App {
             Shortcut::FocusMode => {
                 self.switch_focus(id);
             }
-            Shortcut::FullScreen => w.wants_fullscreen = !w.wants_fullscreen,
+            Shortcut::FullScreen => {
+                let whole = std::mem::take(&mut w.wants_fullscreen);
+                // Leaving the full screen of the window asks the page only when a video of it has the screen as well.
+                if whole && !w.tab().is_some_and(|t| t.wants_fullscreen()) {
+                    return;
+                }
+                // The engine gives the screen only to a page that has the keyboard, which may be in the toolbar or a menu.
+                if !window::in_background() && let Some(controller) = w.tab().filter(|t| t.is_web()).and_then(|t| t.controller.as_ref()) {
+                    let _ = unsafe { controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC) };
+                }
+                let asked = w.tab().filter(|t| t.is_web()).and_then(|t| t.core.as_ref().map(|core| engine::film_screen(core, t.id)));
+                if !matches!(asked, Some(Ok(()))) {
+                    w.wants_fullscreen = !whole;
+                }
+            }
             Shortcut::FocusAddress | Shortcut::Search => w.focus_ui("address"),
             Shortcut::Home => {
                 self.show(id, View::Start);
@@ -2036,12 +2067,37 @@ impl App {
     }
 
     fn zoom(&mut self, window: WindowId, factor: f64) {
-        let usual = f64::from(self.settings.zoom()) / 100.0;
-        self.page(window, |controller, _| unsafe {
-            let mut now = 1.0;
-            let _ = controller.ZoomFactor(&mut now);
-            let _ = controller.SetZoomFactor(if factor == 0.0 { usual } else { (now * factor).clamp(0.25, 5.0) });
-        });
+        let usual = self.settings.zoom();
+        let Some(w) = self.window(window) else { return };
+        let private = w.private;
+        let Some((page, controller)) = w.tab().and_then(|t| Some((t.committed.clone(), t.controller.clone()?))) else { return };
+        let mut now = 1.0;
+        let _ = unsafe { controller.ZoomFactor(&mut now) };
+        let size = step(now, factor, usual);
+        let _ = unsafe { controller.SetZoomFactor(f64::from(size.unwrap_or(usual)) / 100.0) };
+        // A private window leaves nothing behind.
+        let Some(page) = page.filter(|p| !private && zoomed_as(p).is_some()) else { return };
+        let saved = self.zooms.set(&page, size);
+        self.check(saved);
+        // The other tabs of the site follow.
+        for t in self.windows.iter().filter(|w| !w.private).flat_map(|w| &w.tabs).filter(|t| t.committed.as_ref().and_then(zoomed_as) == zoomed_as(&page)) {
+            t.set_zoom(size.unwrap_or(usual));
+        }
+    }
+
+    /// Gives a page the size that its site has, when the tab came from another site.
+    fn zoom_arrived(&mut self, tab: TabId) {
+        let Some(t) = self.find_tab(tab) else { return };
+        let Some(page) = t.committed.clone() else { return };
+        let site = zoomed_as(&page).map(str::to_owned);
+        if t.zoomed == site {
+            return;
+        }
+        t.zoomed = site;
+        let size = self.zooms.of(Some(&page)).unwrap_or(self.settings.zoom());
+        if let Some(t) = self.find_tab(tab) {
+            t.set_zoom(size);
+        }
     }
 
     /// Opens the popup in the colours of its window.

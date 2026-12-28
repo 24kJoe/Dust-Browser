@@ -37,6 +37,9 @@ const pages = {
   "/letters": `<title>Letters</title><style>.icon { font-family: Signs }</style><p>Words</p><code>code</code><span class="icon">x</span>`,
   "/typed-secrets?secret=1": `<title>Typed secrets</title><p>Seen words</p><p style="display:none">hidden words</p><input value="typed-in name"><input type="password" value="typed-in password"><textarea>typed-in text</textarea>`,
   "/busy": `<title>Busy</title><script>window.n = 0; setInterval(() => n++, 50)</script>`,
+  "/full-own": `<title>Full own</title><body style="margin:0"><div id="box" style="position:relative;width:500px;height:280px"><video id="film" src="/tone.wav" loop style="width:500px;height:280px;background:#123"></video><button class="ytp-fullscreen-button" onclick="box.requestFullscreen()" style="position:absolute;right:0;bottom:0">x</button></div>`,
+  "/full-bare": `<title>Full bare</title><body style="margin:0"><video id="film" src="/tone.wav" loop style="width:500px;height:280px;background:#123"></video>`,
+  "/full-frame": `<title>Full frame</title><body style="margin:0"><iframe id="frame" allowfullscreen src="http://other.test/full-bare" style="border:0;width:500px;height:280px"></iframe>`,
   "/player": `<title>Player</title><audio id="a" loop src="/tone.wav"></audio><script>navigator.mediaSession.metadata = new MediaMetadata({ title: "A <b>song</b>", artist: "The band" })</script>`,
   "/login": `<title>Login</title><form action="/second"><input id="user" name="user" autocomplete="username"><input id="pass" type="password" name="pass" autocomplete="current-password"><button id="go">Go</button></form>`,
   "/contact": `<title>Contact</title><form onsubmit="event.preventDefault();history.pushState({},'', '/contact/done');this.replaceWith(document.createTextNode('Done'))"><input id="email" type="email" autocomplete="email"><input id="city" autocomplete="address-level2"><input id="card" name="credit_card"><button id="go">Continue</button></form>`,
@@ -731,7 +734,7 @@ if (withKeys) {
     await send("shortcut", { name: "home" });
     await until("homepage", async () => (await state()).view === "start");
     await until("favorite with its icon", async () => run(await ui(), `document.querySelector(".tile:not(.add) .face img") && document.querySelector(".tile:not(.add) .open span").textContent === "Icon"`));
-    same(await run(await ui(), `/\\d/.test(document.querySelector(".clock").textContent)`), true, "clock");
+    same(await run(await ui(), `[...document.querySelectorAll(".clock span")].map(n => /^\\d\\d$/.test(n.textContent)).join() + !!document.querySelector(".now .beside #home-search")`), "true,truetrue", "hours on minutes, beside the search");
     await editing(await ui(), "#home-search");
     await send("back");
     await until("back to the page", async () => { const s = await state(); return s.view === "web" && s.address.endsWith("/icon"); });
@@ -886,6 +889,29 @@ if (withKeys) {
     same([await ghost(), (await state()).active], [null, tabs[2].id], "afterwards");
     for (const t of tabs.slice(1)) await send("close_tab", { id: t.id });
     await until("one tab", async () => (await state()).tabs.length === 1); await still();
+  });
+  await test("F11 lets the video that is watched fill the screen, and the window when there is none", async () => {
+    const full = async (what, on) => until(what, async () => !!(await state()).fullscreen === on), f11 = async () => { await cdp(await site("/full-") ?? await site(base), "Page.bringToFront"); await send("shortcut", { name: "full_screen" }); }; // the engine gives the screen only to a page with the keyboard
+    const element = async part => run(await site(part), "document.fullscreenElement?.id ?? null"), play = async (part, more = "") => run(await site(part), more + "film.play()", { userGesture: true });
+    await go(base + "/full-own", "Full own");
+    await f11(); await full("the window, as nothing plays", true); same(await element("/full-own"), null, "not begun"); await f11(); await full("window back", false);
+    await play("/full-own"); await f11(); await full("video", true); same(await element("/full-own"), "box", "with the site's own controls");
+    await f11(); await full("video back", false); same(await element("/full-own"), null, "left");
+    await cdp(await site("/full-own"), "Page.bringToFront"); await run(await site("/full-own"), "box.requestFullscreen()", { userGesture: true }); await full("by the page", true); await f11(); await full("left what the page began", false);
+    await go(base + "/full-bare", "Full bare"); await play("/full-bare"); await f11(); await full("bare video", true); same(await element("/full-bare"), "film", "the video itself"); await f11(); await full("bare back", false);
+    await play("/full-bare", "film.muted = true;"); await f11(); await full("window", true); same(await element("/full-bare"), null, "a silent decoration"); await f11(); await full("window back again", false);
+    await go(base + "/full-frame", "Full frame"); await run(await site("/full-frame"), "frame.focus()"); await f11(); await full("framed", true); same(await element("/full-frame"), "frame", "player of another site"); await f11(); await full("framed back", false);
+    await go(base, "Home");
+  });
+  await test("a site keeps the size it was given, in every tab and after a restart", async () => {
+    const other = base.replace("127.0.0.1", "localhost"), wide = async part => run(await site(part), "devicePixelRatio"), near = async (what, part, size) => until(what, async () => Math.abs(await wide(part) / usual - size) < .02);
+    await go(base + "/second", "Second"); await until("shown", async () => site("/second")); const usual = await wide("/second");
+    await go(other + "/link", "Link"); for (let i = 0; i < 2; i++) await send("shortcut", { name: "zoom_in" }); await near("larger", other, 1.21);
+    await go(base + "/second", "Second"); await near("another site is not", base + "/second", 1); await go(other + "/link", "Link"); await near("again", other, 1.21);
+    const id = (await state()).active; await send("go", { text: other + "/second", new_tab: true }); await until("second tab", async () => (await state()).active !== id && await site(other + "/second")); await near("a new tab too", other + "/second", 1.21);
+    await send("shortcut", { name: "zoom_out" }); await near("smaller", other + "/second", 1.1); await near("the other tab follows", other + "/link", 1.1);
+    await send("close_tab", { id }); await go(base, "Home"); await sleep(300); await stop(); await launch(); await go(other + "/second", "Second"); await near("after a restart", other, 1.1);
+    await send("shortcut", { name: "zoom_reset" }); await near("usual", other, 1); await go(base, "Home"); await go(other + "/second", "Second"); await sleep(300); await near("stays usual", other, 1); await go(base, "Home");
   });
   await test("full screen, reload and new windows work", async () => {
     await send("shortcut", { name: "full_screen" });
@@ -2012,7 +2038,14 @@ if (!withKeys && (!wantedPart || wantedPart === 11)) {
     await send("panel", { name: null }); await send("new_tab"); await panel("customize"); same(await run(await ui(), `[...document.querySelectorAll(".part-tabs button")].map(b => b.textContent)`), ["Themes", "Colors", "Background", "Toolbar", "Homepage"], "parts");
     await click('[data-tab="background"]'); await seen("pictures", `document.querySelectorAll(".scene img[src*='scenes/']").length === 8 && [...document.querySelectorAll(".scene img[src*='scenes/']")].every(i => i.naturalWidth > 100)`); same(await run(await ui(), `[...document.querySelectorAll("[data-sheet]")].filter(n => !n.hidden).length`), 1, "one part at a time");
     await click('[data-scene="aurora"]'); await until("behind the homepage", async () => run(await ui(), `(b => b?.naturalWidth > 600 && getComputedStyle(document.querySelector(".pictured .open span")).color === "rgb(255, 255, 255)")(document.querySelector(".backdrop"))`)); same((await state()).look.scene, "aurora", "kept");
-    await click('[data-scene="plain"]'); await seen("only dust", `!document.querySelector(".backdrop") && !!document.querySelector(".motes")`); await send("panel", { name: null });
+    await click('[data-scene="plain"]'); await seen("the light in the corner", `!document.querySelector(".backdrop") && getComputedStyle(document.querySelector(".air.plain")).backgroundImage.includes("radial-gradient")`); await send("panel", { name: null });
+  });
+  await test("the light in the corner gets a color of its own, and follows the theme again", async () => {
+    const back = () => run(ui_, `getComputedStyle(document.querySelector(".air.plain")).backgroundImage`), ui_ = await ui();
+    await run(ui_, `setLook(l => { l.scene = "plain"; l.style.shine = null; })`); await panel("customize"); await click('[data-tab="background"]'); const usual = await back(), accent = (await state()).colors.accent;
+    await run(ui_, `(n => { n.value = "#d46a2a"; n.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector("#shine"))`);
+    await until("kept", async () => (await state()).look.style.shine === "#d46a2a"); await until("another light", async () => await back() !== usual); same((await state()).colors.accent, accent, "only the light");
+    await run(ui_, `document.querySelector("#shine").parentNode.querySelector("button").click()`); await until("as usual", async () => (await state()).look.style.shine === null && await back() === usual); await send("panel", { name: null });
   });
   await test("the background moves only for those who want it, and rests behind another window", async () => {
     const setLook = async change => run(await ui(), `setLook(look => { ${change} })`), moving = `document.querySelector(".air").getAnimations({ subtree: true }).filter(a => a.animationName?.startsWith("glide"))`;
@@ -2556,8 +2589,8 @@ if (!withKeys && (!wantedPart || wantedPart === 17)) {
     same(/menus (\d+) -> \1/.test(out), true, "no menu of Windows " + out); await popupKey("Escape", 27); await popupGone();
   });
   const own = async () => run(await ui(), `[...document.querySelectorAll("#own-sites .tile:not(.add) .open")].map(b => b.lastChild.textContent)`);
-  await test("the homepage begins without a clock, bookmarks and frequent sites, and is remembered as a tab", async () => {
-    await send("shortcut", { name: "new_tab" }); await until("home", async () => (await state()).view === "start"); const s = await state(); same([s.look.clock, s.look.home_bookmarks, s.settings.frequent], [false, false, false], "off at first");
+  await test("the homepage begins with the clock, and without dust, bookmarks and frequent sites, and is remembered as a tab", async () => {
+    await send("shortcut", { name: "new_tab" }); await until("home", async () => (await state()).view === "start"); const s = await state(); same([s.look.clock, s.look.motes, s.look.home_bookmarks, s.settings.frequent], [true, false, false, false], "at first");
     const n = s.tabs.length, at = s.tabs.findIndex(t => t.id === s.active); await sleep(400); await stop(); await launch(); const after = await state(); same([after.tabs.length, after.tabs.findIndex(t => t.id === after.active), after.view], [n, at, "start"], "after a restart");
   });
   await test("a tab goes to the homepage with one press, and a site there gets a name, a picture and another place", async () => {

@@ -71,7 +71,7 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 ## 0.4
 
 - The lock is a button. Its verdict and certificate come from the engine's own check (`Security.visibleSecurityStateChanged`), never from the address alone. Anything unclear counts as not secure, and a verdict is dropped as soon as another site shows.
-- The logo is a gray planet with a white ring of dust on black. `node design/logo/icon.mjs` draws `crates/browser/assets/dust.ico`; small sizes use a simpler drawing.
+- The logo is a white planet of waves that turns into dust, on black. It is made from `design/logo/dust.png`, the picture in sand colours that was chosen. `node design/logo/icon.mjs` makes `dust.svg`, the icon of the program, the sign on Dust's own pages and the icons of the website; sizes up to 32 use a simpler drawing. The installer calls the icon `dust-waves.ico`, because Windows remembers pictures by name.
 
 ## 0.5
 
@@ -178,6 +178,8 @@ Asked for: everything reachable without shortcuts, full control over colors, a b
 **Profiles** show a name and a face. The pencil appears on hover and with the keyboard, and opens the rest. A profile can have an icon on the desktop.
 
 **Customize** has four parts. Eight backgrounds (`ui/scenes.js`) are painted by a shader once, kept as a picture, and the graphics card is let go, so an open homepage does no work.
+
+**The homepage's own look** (chosen 2026-12-28 from sixteen sketches). Behind it is "Corner light": one glow in the lower corner at the end of the line, mixed from the theme's accent, so it follows every theme, light and dark. "Glow color" in Customize > Background gives it a color of its own; choosing a theme takes that away again. How bright it is stays Dust's choice, so that text can be read. The clock has the hours on the minutes, the minutes in the accent, and the greeting, the date and the search beside them. It keeps the 12 or 24 hours of the computer; the whole time with AM or PM is its tooltip and its name for screen readers. New profiles begin with the clock and without dust in the air. Profiles that exist keep what they had. Considered and left: dunes, a horizon, contour lines, and busier pictures; simple was wanted.
 
 ## Languages: English, Arabic and Spanish
 

@@ -154,6 +154,8 @@ pub enum Event {
     /// What should go with the last window is gone, or could not go.
     Swept,
     Media { tab: TabId, media: Option<Media> },
+    /// Whether a video of the page took the screen, or gave it back, after F11.
+    FilmScreen { tab: TabId, done: bool },
     /// The engine accepted an extension under this number, or said why not.
     ExtensionAdded(std::result::Result<String, String>),
     ExtensionRemoved { id: String, ok: bool },

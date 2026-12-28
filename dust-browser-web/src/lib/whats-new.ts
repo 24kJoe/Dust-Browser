@@ -3,6 +3,17 @@ export type Words=readonly [en:string,ar:string,es:string];
 export type Scene="themes"|"frame"|"address"|"profiles"|"updates";
 export type Story={version:string;lead:Words;parts:readonly {scene:Scene;title:Words;text:Words}[];more:readonly Words[]};
 export const stories:readonly Story[]=[{
+ version:"0.14.0",
+ lead:["A calmer new tab page, F11 for the video you are watching, and a new logo.", "صفحة علامة تبويب جديدة أهدأ، وF11 للفيديو الذي تشاهده، وشعار جديد.", "Una página de nueva pestaña más tranquila, F11 para el vídeo que estás viendo y un logotipo nuevo."],
+ parts:[
+  {scene:"themes",title:["A new tab page with a corner of light", "صفحة جديدة بضوء في الزاوية", "Una página nueva con luz en la esquina"],text:["A large clock stands beside the greeting and the search, and a soft light comes from one corner. Choose the color of that light under Customize, Background.", "ساعة كبيرة بجانب التحية والبحث، وضوء ناعم يأتي من إحدى الزوايا. اختر لون هذا الضوء من التخصيص ثم الخلفية.", "Un reloj grande junto al saludo y la búsqueda, y una luz suave que viene de una esquina. Elige el color de esa luz en Personalizar, Fondo."]},
+  {scene:"frame",title:["F11 fills the screen with the video", "F11 يملأ الشاشة بالفيديو", "F11 llena la pantalla con el vídeo"],text:["Press F11 while a video plays and the video fills the screen, with the site's own controls where it has them. Press it again to leave. Without a video, the whole window goes full screen as before.", "اضغط F11 أثناء تشغيل فيديو فيملأ الشاشة، مع أزرار الموقع نفسه إن وُجدت. واضغطه مرة أخرى للخروج. ومن دون فيديو تصبح النافذة كلها بملء الشاشة كما كانت.", "Pulsa F11 mientras se reproduce un vídeo y este llena la pantalla, con los controles del propio sitio si los tiene. Púlsalo otra vez para salir. Sin vídeo, toda la ventana pasa a pantalla completa como antes."]},
+  {scene:"address",title:["Every website keeps its size", "لكل موقع حجمه", "Cada sitio conserva su tamaño"],text:["Dust remembers how far you zoomed in on a website, also after a restart. Other websites keep their own size, and Ctrl+0 goes back to normal.", "يتذكر Dust مقدار تكبيرك لكل موقع، حتى بعد إعادة التشغيل. وتحتفظ المواقع الأخرى بحجمها، ويعيد Ctrl+0 الحجم العادي.", "Dust recuerda cuánto ampliaste un sitio, también después de reiniciar. Los demás sitios conservan su tamaño, y Ctrl+0 vuelve al normal."]},
+ ],
+ more:[
+  ["A new logo: a white planet of waves that turns into dust.", "شعار جديد: كوكب أبيض من الأمواج يتحول إلى غبار.", "Un logotipo nuevo: un planeta blanco de olas que se convierte en polvo."],
+ ],
+},{
  version:"0.13.0",
  lead:["An assistant that is off until you want it, hundreds of tabs without a hang, and a task manager of Dust's own.", "مساعد لا يعمل إلا إذا أردته، ومئات علامات التبويب دون تعليق، ومدير مهام خاص بـ Dust.", "Un asistente apagado hasta que lo quieras, cientos de pestañas sin bloqueos y un administrador de tareas propio."],
  parts:[

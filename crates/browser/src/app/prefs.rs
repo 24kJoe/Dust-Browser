@@ -28,10 +28,9 @@ impl App {
         self.check(saved);
         match choice {
             Choice::Zoom(percent) => {
-                for controller in self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.controller.as_ref()) {
-                    unsafe {
-                        let _ = controller.SetZoomFactor(f64::from(percent.clamp(50, 300)) / 100.0);
-                    }
+                // A site that the person gave a size of its own keeps it.
+                for t in self.windows.iter().flat_map(|w| &w.tabs) {
+                    t.set_zoom(self.zooms.of(t.committed.as_ref()).unwrap_or(percent.clamp(50, 300)));
                 }
             }
             Choice::AskDownload(on) => engine::ask_where(on),
