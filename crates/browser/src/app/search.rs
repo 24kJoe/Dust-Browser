@@ -23,8 +23,14 @@ impl App {
     }
 
     /// The same with what was chosen about the engine's own AI. Only for searches that go out: the engine is known by the other one.
-    pub(super) fn search_start(&self, private: bool) -> &str {
-        self.settings.searching(self.search_prefix(private))
+    pub(super) fn search_start(&self, private: bool) -> String {
+        let start = self.settings.searching(self.search_prefix(private));
+        self.search_language().map_or_else(|| start.to_owned(), |l| address::in_language(start, l))
+    }
+
+    /// Engines answer in the language of Dust. Where Windows speaks one that Dust doesn't, they decide by themselves.
+    fn search_language(&self) -> Option<Language> {
+        self.settings.language().or_else(window::known_language)
     }
 
     /// Offers open tabs, favorites and visited pages for what is being typed, and what the engine thinks it may become.
@@ -36,7 +42,7 @@ impl App {
         self.typing.marked = false;
         self.typing.place = Some((Anchor { x, y: y + window::top_strip(hwnd), side: Side::Left }, width));
         if self.asks(&text, private) && !self.typing.known.iter().any(|(asked, _)| *asked == self.question(&text)) {
-            guesses::ask(guesses::Question { prefix: self.search_prefix(private).to_owned(), text: text.clone(), window: dispatcher().0 as isize });
+            guesses::ask(guesses::Question { prefix: self.search_prefix(private).to_owned(), language: self.search_language(), text: text.clone(), window: dispatcher().0 as isize });
         }
         self.show_suggestions(window, text);
     }
@@ -92,9 +98,9 @@ impl App {
             .filter(|t| t.id != active && t.is_web())
             .filter_map(|t| Some((Source::Tab(t.id), entry(t.page()?, t.label()))))
             .collect();
-        // Private windows show no visited sites.
+        // Private windows show neither visited sites nor bookmarks.
         let history = self.history.all().filter(|_| !private).map(|p| (Source::History, p));
-        let favorites = self.favorites.search("").into_iter().map(|p| (Source::Favorite, p));
+        let favorites = self.favorites.search("").into_iter().filter(|_| !private).map(|p| (Source::Favorite, p));
         let found = suggest::find(&text, tabs.iter().map(|(s, p)| (*s, p)).chain(favorites).chain(history), if asks { PAGES } else { SUGGESTIONS });
         let mut offers: Vec<Offer> = found.into_iter().map(Offer::Page).collect();
         if asks {
@@ -142,7 +148,7 @@ impl App {
             Some(Offer::Page(f)) => self.command(window, Command::Open { url: f.page.url.clone() }),
             Some(Offer::Search(words)) => {
                 let private = self.window(window).is_some_and(|w| w.private);
-                let url = address::search(words, self.search_start(private));
+                let url = address::search(words, &self.search_start(private));
                 self.command(window, Command::Open { url: url.into() });
             }
             None => {}

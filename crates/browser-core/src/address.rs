@@ -1,5 +1,6 @@
 //! Turns what was typed in the address bar into a page to open.
 
+use crate::words::Language;
 use percent_encoding::{AsciiSet, NON_ALPHANUMERIC, utf8_percent_encode};
 use std::net::Ipv4Addr;
 use url::{Host, Url};
@@ -65,6 +66,22 @@ pub fn search(words: &str, search_prefix: &str) -> Url {
 /// Puts words at the end of an address.
 pub fn with_words(prefix: &str, words: &str) -> String {
     format!("{prefix}{}", utf8_percent_encode(words, QUERY))
+}
+
+/// The same search with results in this language. Every engine has its own word for it.
+pub fn in_language(search_prefix: &str, language: Language) -> String {
+    let engine = Url::parse(search_prefix).ok();
+    let code = language.code();
+    let wish = match engine.as_ref().and_then(Url::host_str) {
+        Some("www.google.com") => format!("hl={code}"),
+        Some("www.bing.com") => format!("setlang={code}"),
+        Some("search.brave.com") => format!("lang={code}"),
+        Some("duckduckgo.com") => format!("kad={}", match language { Language::En => "en_US", Language::Ar => "ar_SA", Language::Es => "es_ES" }),
+        _ => return search_prefix.to_owned(),
+    };
+    // The words that are searched for stay at the end.
+    let at = search_prefix.rfind(['?', '&']).map_or(search_prefix.len(), |at| at + 1);
+    format!("{}{wish}&{}", &search_prefix[..at], &search_prefix[at..])
 }
 
 /// What was searched for, if this is a page of results from the search engine with this prefix.

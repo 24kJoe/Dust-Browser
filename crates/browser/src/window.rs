@@ -687,13 +687,25 @@ pub fn is_occupied() -> bool {
     !in_background() && unsafe { SHQueryUserNotificationState() }.is_ok_and(|s| [QUNS_BUSY, QUNS_PRESENTATION_MODE, QUNS_RUNNING_D3D_FULL_SCREEN].contains(&s))
 }
 
-/// The sound that the person chose in Windows for notifications.
-pub fn chime() {
-    use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_NODEFAULT, SND_SYSTEM};
-    if !in_background() {
-        unsafe {
-            let _ = PlaySoundW(w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM);
-        }
+/// Plays the sound of a notification: one of Dust's own, or the one that the person chose in Windows.
+pub fn chime(tune: &'static str) {
+    use windows::Win32::Media::Audio::{PlaySoundW, SND_ALIAS, SND_ASYNC, SND_MEMORY, SND_NODEFAULT, SND_SYSTEM};
+    // Windows goes on reading while it plays, so a sound that was made once stays. There are few, and all are small.
+    static MADE: std::sync::Mutex<Vec<(&str, &[u8])>> = std::sync::Mutex::new(Vec::new());
+    if in_background() {
+        return;
+    }
+    let mut made = MADE.lock().unwrap_or_else(|e| e.into_inner());
+    let file = made.iter().find(|(name, _)| *name == tune).map(|(_, file)| *file).or_else(|| {
+        let file: &'static [u8] = browser_core::tunes::wave(tune)?.leak();
+        made.push((tune, file));
+        Some(file)
+    });
+    unsafe {
+        let _ = match file {
+            Some(file) => PlaySoundW(PCWSTR(file.as_ptr().cast()), None, SND_MEMORY | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM),
+            None => PlaySoundW(w!("Notification.Default"), None, SND_ALIAS | SND_ASYNC | SND_NODEFAULT | SND_SYSTEM),
+        };
     }
 }
 
@@ -1279,15 +1291,6 @@ pub fn quit() {
     unsafe { PostQuitMessage(0) };
 }
 
-pub fn close_unseen(dispatcher: HWND) -> bool {
-    let process = process_of(dispatcher);
-    let windows: Vec<HWND> = family().into_iter().filter(|w| process_of(*w) == process).collect();
-    if windows.is_empty() || !windows.iter().all(|w| waits(*w) || unsafe { !GetPropW(*w, WAITING).is_invalid() }) {
-        return false;
-    }
-    windows.into_iter().all(|w| unsafe { PostMessageW(Some(w), WM_CLOSE, WPARAM(0), LPARAM(0)).is_ok() })
-}
-
 pub fn is_minimized(hwnd: HWND) -> bool {
     unsafe { IsIconic(hwnd).as_bool() }
 }
@@ -1490,14 +1493,20 @@ pub fn cast(hwnd: HWND) -> bool {
 
 /// The language in which Windows itself speaks, if Dust speaks it too. Tests ask for one by name.
 pub fn ui_language() -> Language {
+    known_language().unwrap_or_default()
+}
+
+/// The same, or nothing when Windows speaks one that Dust doesn't.
+pub fn known_language() -> Option<Language> {
     if in_background() {
-        return std::env::var("BROWSER_TEST_LANGUAGE").ok().and_then(|l| Language::named(&l)).unwrap_or_default();
+        return std::env::var("BROWSER_TEST_LANGUAGE").ok().and_then(|l| Language::named(&l));
     }
     // The low ten bits are the language, the others the country.
     match unsafe { windows::Win32::Globalization::GetUserDefaultUILanguage() } & 0x3FF {
-        0x01 => Language::Ar,
-        0x0A => Language::Es,
-        _ => Language::En,
+        0x01 => Some(Language::Ar),
+        0x0A => Some(Language::Es),
+        0x09 => Some(Language::En),
+        _ => None,
     }
 }
 

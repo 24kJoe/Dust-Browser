@@ -146,6 +146,15 @@ impl App {
         self.send_time(window);
     }
 
+    /// Milliseconds in front of websites today: all of them, and those in focus sessions.
+    pub(super) fn looked_today(&self) -> Option<[u64; 2]> {
+        if !self.settings.count_time() || self.is_guest() {
+            return None;
+        }
+        let today = self.screen.days().get(&window::local_day().0);
+        Some(today.map_or([0, 0], |d| d.sites.values().fold([0, 0], |sum, ms| [sum[0] + ms[0], sum[1] + ms[1]])))
+    }
+
     pub(super) fn send_time(&mut self, window: WindowId) {
         self.count_time();
         let (day, _) = window::local_day();

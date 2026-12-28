@@ -38,6 +38,9 @@ pub struct Person {
     pub id: String,
     pub name: String,
     pub color: String,
+    /// Whether it stands beside the tabs. The person takes it away there by closing it, and it is back when it is opened.
+    #[serde(default)]
+    pub open: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,7 +64,7 @@ impl Profiles {
         let mut p: Self = json_file::load(&root.join("profiles.json"))?;
         p.list.retain(|x| is_id(&x.id) && x.id != GUEST);
         if p.get(FIRST).is_none() {
-            p.list.insert(0, Person { id: FIRST.into(), name: "Me".into(), color: "teal".into() });
+            p.list.insert(0, Person { id: FIRST.into(), name: "Me".into(), color: "teal".into(), open: false });
         }
         if p.get(&p.start).is_none() {
             p.start = FIRST.into();
@@ -89,7 +92,7 @@ impl Profiles {
             }
         };
         let name = Some(short(name, 40)).filter(|n| !n.is_empty()).unwrap_or_else(|| crate::say!("Profile {0}", self.list.len() + 1));
-        self.list.push(Person { id: id.clone(), name, color: color(wanted) });
+        self.list.push(Person { id: id.clone(), name, color: color(wanted), open: false });
         id
     }
 
@@ -98,6 +101,12 @@ impl Profiles {
         if let Some(from) = self.list.iter().position(|p| p.id == id) {
             let moved = self.list.remove(from);
             self.list.insert(to.min(self.list.len()), moved);
+        }
+    }
+
+    pub fn set_open(&mut self, id: &str, open: bool) {
+        if let Some(p) = self.list.iter_mut().find(|p| p.id == id) {
+            p.open = open;
         }
     }
 

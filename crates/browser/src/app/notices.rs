@@ -80,8 +80,9 @@ impl App {
     }
 
     fn show_notice(&mut self, notice: Notice) {
-        if !notice.text.silent && self.settings.notice_sound() {
-            window::chime();
+        let own = notice.from.as_ref().and_then(|(_, site)| self.rules.rule(site, "Notifications")).map_or("", |r| r.sound.as_str());
+        if let Some(tune) = browser_core::tunes::chosen(self.settings.notice_sound() && !notice.text.silent, self.settings.notice_tune(), own) {
+            window::chime(tune);
         }
         notice.text.shown();
         self.notices.list.push(notice);

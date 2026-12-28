@@ -71,7 +71,7 @@ Windows installer. Unsigned, so Windows may show an "unknown publisher" warning.
 ## 0.4
 
 - The lock is a button. Its verdict and certificate come from the engine's own check (`Security.visibleSecurityStateChanged`), never from the address alone. Anything unclear counts as not secure, and a verdict is dropped as soon as another site shows.
-- The logo is a gray planet with a white ring of dust on black. `node design/logo/icon.mjs` draws `crates/browser/assets/dust.ico`; small sizes use a simpler drawing.
+- The logo is a D with a ring around it, in shades of white on black. `design/logo/dust.webp` is the picture that was chosen (2026-12-29), and `icon.mjs` holds its traced shapes; `dust.png` is from the planet before it. `node design/logo/icon.mjs` makes `dust.svg`, the icon of the program, the sign on Dust's own pages and the icons of the website; sizes up to 48 use a bolder drawing. The installer calls the icon `dust-ring.ico`, because Windows remembers pictures by name.
 
 ## 0.5
 
@@ -179,6 +179,26 @@ Asked for: everything reachable without shortcuts, full control over colors, a b
 
 **Customize** has four parts. Eight backgrounds (`ui/scenes.js`) are painted by a shader once, kept as a picture, and the graphics card is let go, so an open homepage does no work.
 
+**The homepage's own look** (chosen 2026-12-28 from sixteen sketches). Behind it is "Corner light": one glow in the lower corner at the end of the line, mixed from the theme's accent, so it follows every theme, light and dark. "Glow color" in Customize > Background gives it a color of its own; choosing a theme takes that away again. How bright it is stays Dust's choice, so that text can be read. The clock has the hours on the minutes, the minutes in the accent, and the greeting, the date and the search beside them. It keeps the 12 or 24 hours of the computer; the whole time with AM or PM is its tooltip and its name for screen readers. New profiles begin with the clock and without dust in the air. Profiles that exist keep what they had. Considered and left: dunes, a horizon, contour lines, and busier pictures; simple was wanted.
+
+## Seventeen wishes (2026-12-28)
+
+**Themes and Customize.** Backgrounds are only light: dust in the air is off unless asked for. Themes come in two rows, the plain ones with a light in the corner and those with a scene, three of each until "Show more". A theme of one's own keeps its background too. Customize has six tabs and a search, ten fonts for Dust and for websites, and the color of the glow.
+
+**Profiles.** The row beside the tabs shows only profiles that are open, and can be hidden. A profile can be closed there and deleted on its page. The first one can't be deleted.
+
+**Tab layout** is Horizontal, Left or Right. Side tabs can be icons only, and open over the page while the mouse is there, so that the page never changes its width. A whole group can be pulled out by its name into a window of its own.
+
+**Task manager** (`ui/assist.js`). Three numbers and a bar at the top, then tabs with their icons, then Dust's own parts. Ordered by memory or by processor.
+
+**Screen time** is a line of the main menu, a toolbar button and a small sign on the homepage. All websites and focus sessions stand beside each other as two cards. Private windows count nothing.
+
+**Sounds of notifications** (`browser-core/tunes.rs`). Twelve sounds are worked out from tones, so there are no sound files. `Settings.notice_tune` holds for every site and `Rule.sound` for one. "Off" in the settings silences all of them.
+
+**Extensions in the toolbar.** Each stands on a tile of its own. One that is switched off has no button and can't be pinned; its place is remembered for when it is on again.
+
+**Private windows belong to no profile.** They show no face, history, bookmarks, homepage sites, extensions or screen time, and offer none of them in menus or suggestions. Nothing can be bookmarked there. Saved passwords can still be filled in when a sign-in box is clicked, but no new ones are kept. Their color is charcoal, whatever the theme, and their sign is a hat with glasses.
+
 ## Languages: English, Arabic and Spanish
 
 **One list** (`browser-core/words.txt`, read by `words.rs`) holds every text as `English | Arabic | Spanish`. The program and its pages use the same list, and the English text is the key, so the code stays readable. A test reads the code and fails when a text is missing from the list. A text that isn't there is shown in English.
@@ -188,3 +208,9 @@ Asked for: everything reachable without shortcuts, full control over colors, a b
 **Arabic** runs from right to left: tabs, toolbar, menus and panel are mirrored, and so are the window buttons, as in other browsers. The style sheets say "start" and "end" instead of left and right, and dragging counts from the edge where the row starts. Addresses, keys and names of websites keep their own direction. The engine's developer tools stay at the right.
 
 **To add a language**: a column in `words.txt`, a line in `Language`, and one in the chooser in `ui/settings.js`.
+
+## Groups that come back, search in Dust's language, faster typing (2026-12-29)
+
+- A window that only holds one group can be carried by the group's name onto another window's tabs. The group lands there whole, with its name, colour and living pages, never in the middle of another group. Private and normal windows don't mix.
+- Searches carry the language of Dust: `hl` for Google, `setlang` for Bing, `lang` for Brave Search, `kad` for DuckDuckGo. Where Windows speaks a language that Dust doesn't, and none was chosen, the engine decides.
+- Suggestions no longer compare each page with all pages found so far, and visits per site are counted once instead of at every new tab. With 3,000 visited pages a typed letter takes 2 ms instead of 259 ms.

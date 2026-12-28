@@ -15,7 +15,7 @@ MinVersion=10.0.22000
 OutputDir=..\dist
 OutputBaseFilename=DustSetup
 SetupIconFile=..\crates\browser\assets\dust.ico
-UninstallDisplayIcon={app}\dust-planet.ico
+UninstallDisplayIcon={app}\dust-waves.ico
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
@@ -37,11 +37,11 @@ Type: files; Name: "{userdesktop}\Browser.lnk"
 [Files]
 Source: "..\target\release\dust.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Windows remembers a shortcut's picture by its file name, so a new logo needs a new name.
-Source: "..\crates\browser\assets\dust.ico"; DestDir: "{app}"; DestName: "dust-planet.ico"; Flags: ignoreversion
+Source: "..\crates\browser\assets\dust.ico"; DestDir: "{app}"; DestName: "dust-waves.ico"; Flags: ignoreversion
 
 [Icons]
-Name: "{userprograms}\Dust"; Filename: "{app}\dust.exe"; IconFilename: "{app}\dust-planet.ico"
-Name: "{userdesktop}\Dust"; Filename: "{app}\dust.exe"; IconFilename: "{app}\dust-planet.ico"; Tasks: desktopicon
+Name: "{userprograms}\Dust"; Filename: "{app}\dust.exe"; IconFilename: "{app}\dust-waves.ico"
+Name: "{userdesktop}\Dust"; Filename: "{app}\dust.exe"; IconFilename: "{app}\dust-waves.ico"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\dust.exe"; Description: "Open Dust"; Flags: nowait postinstall skipifsilent

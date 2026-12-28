@@ -216,7 +216,8 @@ My theme {0} | مظهري {0} | Mi tema {0}
 {0} (in use) | {0} (مُستخدم) | {0} (en uso)
 Delete {0} | حذف {0} | Eliminar {0}
 Your picture | صورتك | Tu imagen
-Only dust | غبار فقط | Solo polvo
+Corner light | ضوء الزاوية | Luz en la esquina
+Glow color | لون التوهج | Color del resplandor
 Silk | حرير | Seda
 Ember | جمر | Brasas
 Velvet | مخمل | Terciopelo
@@ -412,7 +413,6 @@ The shortcut couldn't be made. | تعذّر إنشاء الاختصار. | No se
 Delete the profile "{0}"? | هل تريد حذف الملف الشخصي «{0}»؟ | ¿Eliminar el perfil «{0}»?
 Its bookmarks, history, passwords and everything else in it will be gone for good. Files it downloaded stay. | ستُحذف نهائيًا إشاراته المرجعية وسجله وكلمات مروره وكل ما فيه. تبقى الملفات التي نزّلها. | Sus marcadores, historial, contraseñas y todo lo demás se perderán para siempre. Los archivos que descargó se quedan.
 Delete profile | حذف الملف الشخصي | Eliminar perfil
-This profile is open. Close all of its windows first, then delete it. | هذا الملف الشخصي مفتوح. أغلق كل نوافذه أولًا ثم احذفه. | Este perfil está abierto. Cierra primero todas sus ventanas y luego elimínalo.
 The profile was deleted. | حُذف الملف الشخصي. | Se eliminó el perfil.
 Some of its files are still in use. Wait a moment, then delete it again. | بعض ملفاته ما زالت قيد الاستخدام. انتظر لحظة ثم احذفه مرة أخرى. | Algunos de sus archivos siguen en uso. Espera un momento y elimínalo de nuevo.
 
@@ -476,7 +476,7 @@ Shown on the homepage, never in private windows. | تظهر في الصفحة ا
 Bookmarks on the homepage | الإشارات المرجعية في الصفحة الرئيسية | Marcadores en la página de inicio
 Clock | الساعة | Reloj
 Search engine | محرك البحث | Buscador
-Used by the address bar and the homepage. | يستخدمه شريط العنوان والصفحة الرئيسية. | Lo usan la barra de direcciones y la página de inicio.
+Used by the address bar and the homepage. Results come in the language of Dust. | يستخدمه شريط العنوان والصفحة الرئيسية. تظهر النتائج بلغة Dust. | Lo usan la barra de direcciones y la página de inicio. Los resultados salen en el idioma de Dust.
 In private windows | في النوافذ الخاصة | En ventanas privadas
 Google often asks new private windows to prove they aren't a robot. Another engine rarely does. | كثيرًا ما يطلب Google من النوافذ الخاصة الجديدة إثبات أنها ليست روبوتًا. نادرًا ما يفعل ذلك محرك آخر. | Google suele pedir a las ventanas privadas nuevas que demuestren que no son un robot. Otros buscadores casi nunca lo hacen.
 The same engine | المحرك نفسه | El mismo buscador
@@ -957,7 +957,6 @@ Where they appear | مكان الظهور | Dónde aparecen
 In a corner of the screen, also while you use another program. A full screen is never disturbed: they come afterwards. | في ركن الشاشة، حتى وأنت تستخدم برنامجًا آخر. ولا تقاطع ملء الشاشة، بل تظهر بعده. | En una esquina de la pantalla, también mientras usas otro programa. Nunca interrumpen la pantalla completa: llegan después.
 At the bottom | في الأسفل | Abajo
 At the top | في الأعلى | Arriba
-The one you chose in Windows for notifications. | الصوت الذي اخترته في Windows للإشعارات. | El que elegiste en Windows para las notificaciones.
 Notification sound | صوت الإشعارات | Sonido de las notificaciones
 Show what they say | إظهار محتواها | Mostrar lo que dicen
 Otherwise only which site has something new. | وإلا فيظهر اسم الموقع فقط. | Si no, solo qué sitio tiene algo nuevo.
@@ -1343,7 +1342,6 @@ One below the other, with room for their names. Good for many tabs and wide scre
 Group tabs of the same site | جمع علامات الموقع نفسه | Agrupar pestañas del mismo sitio
 Close duplicate tabs | إغلاق العلامات المكررة | Cerrar pestañas duplicadas
 Open tabs | علامات التبويب المفتوحة | Pestañas abiertas
-Pull it onto another window of Dust to join them | اسحبه إلى نافذة أخرى من Dust لدمجهما | Arrástralo a otra ventana de Dust para unirlas
 How much Dust uses of this computer | مقدار ما يستخدمه Dust من هذا الجهاز | Cuánto usa Dust de este equipo
 As little as possible | أقل قدر ممكن | Lo mínimo posible
 All it needs to be fastest | كل ما يلزم ليكون أسرع | Todo lo necesario para ir más rápido
@@ -1529,3 +1527,80 @@ Remove from Dust | إزالة من Dust | Quitar de Dust
 Choose toolbar buttons | اختيار أزرار شريط الأدوات | Elegir los botones de la barra
 Dust wants to make sure it's you before it shows a saved password. | يريد Dust التأكد من أنك أنت قبل إظهار كلمة مرور محفوظة. | Dust quiere asegurarse de que eres tú antes de mostrar una contraseña guardada.
 The extension's manifest.json couldn't be read. | تعذرت قراءة ملف manifest.json الخاص بالإضافة. | No se pudo leer el manifest.json de la extensión.
+Soft | ناعم | Suave
+Modern | حديث | Moderna
+Elegant | أنيق | Elegante
+Playful | مرح | Divertida
+Sunset | غروب | Atardecer
+Cherry | كرز | Cereza
+With a picture | بصورة | Con imagen
+Show more | عرض المزيد | Mostrar más
+Show less | عرض أقل | Mostrar menos
+A theme of your own keeps the colors, the letters and the background you have now. | تحتفظ سمتك الخاصة بالألوان والخط والخلفية التي لديك الآن. | Un tema tuyo guarda los colores, la letra y el fondo que tienes ahora.
+Details | التفاصيل | Detalles
+Every part | كل جزء | Cada parte
+Fonts | الخطوط | Fuentes
+Another one | خط آخر | Otra
+Tabs and toolbar | الألسنة والشريط | Pestañas y barra
+Tab layout | تخطيط علامات التبويب | Disposición de pestañas
+Horizontal | أفقي | Horizontal
+Left | يسار | Izquierda
+Right | يمين | Derecha
+Only icons, until you point at them | الأيقونات فقط حتى تشير إليها | Solo iconos, hasta que apuntes a ellas
+What it shows | ما تعرضه | Lo que muestra
+Find something to change | ابحث عن شيء لتغييره | Busca algo que cambiar
+Nothing fits. Try another word. | لا توجد نتائج. جرّب كلمة أخرى. | Nada coincide. Prueba otra palabra.
+You are in this profile now. Switch to another one, then delete it there. | أنت في هذا الملف الشخصي الآن. انتقل إلى ملف آخر ثم احذفه من هناك. | Estás en este perfil. Cambia a otro y elimínalo desde allí.
+This profile is still open. Close all of its windows, then delete it. | لا يزال هذا الملف الشخصي مفتوحًا. أغلق كل نوافذه ثم احذفه. | Este perfil sigue abierto. Cierra todas sus ventanas y elimínalo.
+This is the first profile. It can be renamed, but not deleted. | هذا هو الملف الشخصي الأول. يمكن تغيير اسمه، لكن لا يمكن حذفه. | Este es el primer perfil. Se puede renombrar, pero no eliminar.
+Open profiles beside the tabs | الملفات الشخصية المفتوحة بجانب علامات التبويب | Perfiles abiertos junto a las pestañas
+Keep the tabs open | إبقاء علامات التبويب مفتوحة | Mantener abiertas las pestañas
+Only show icons | عرض الأيقونات فقط | Mostrar solo iconos
+In a row at the top, or one below the other at a side, with room for their names. | في صف بالأعلى، أو واحدة تحت الأخرى على جانب مع مساحة لأسمائها. | En una fila arriba, o una debajo de otra a un lado, con espacio para sus nombres.
+Side tabs as icons | علامات التبويب الجانبية كأيقونات | Pestañas laterales como iconos
+They open while the pointer is on them. | تُفتح ما دام المؤشر فوقها. | Se abren mientras el puntero está encima.
+Screen time of today | وقت الشاشة اليوم | Tiempo de pantalla de hoy
+Screen time today | وقت الشاشة اليوم | Tiempo de pantalla hoy
+All websites | كل المواقع | Todos los sitios
+Focus sessions | جلسات التركيز | Sesiones de concentración
+Every page you look at | كل صفحة تنظر إليها | Cada página que miras
+Only while you focus | أثناء التركيز فقط | Solo mientras te concentras
+Memory | الذاكرة | Memoria
+Processor | المعالج | Procesador
+Asleep | نائمة | Dormidas
+Order | الترتيب | Orden
+Behind the scenes | خلف الكواليس | En segundo plano
+For every site that has none of its own below. Choosing one plays it. | لكل موقع ليس له صوت خاص في الأسفل. اختيار صوت يشغّله. | Para cada sitio que no tenga uno propio abajo. Al elegir uno, suena.
+Sound of notifications | صوت الإشعارات | Sonido de las notificaciones
+Sound of {0} | صوت {0} | Sonido de {0}
+Same as all | مثل الكل | Como todos
+As in Windows | كما في ويندوز | Como en Windows
+No sound | بلا صوت | Sin sonido
+Play this sound | تشغيل هذا الصوت | Reproducir este sonido
+Drop | قطرة | Gota
+Chime | رنين | Campanilla
+Bell | جرس | Campana
+Marimba | ماريمبا | Marimba
+Bubble | فقاعة | Burbuja
+Harp | قيثارة | Arpa
+Glass | زجاج | Cristal
+Knock | طرقة | Golpe
+Bird | عصفور | Pájaro
+Pulse | نبضة | Pulso
+Echo | صدى | Eco
+Sunrise | شروق | Amanecer
+Private windows save nothing, so there are no bookmarks here. | النوافذ الخاصة لا تحفظ شيئًا، لذلك لا توجد إشارات مرجعية هنا. | Las ventanas privadas no guardan nada, así que aquí no hay marcadores.
+Private windows keep no history. | النوافذ الخاصة لا تحتفظ بالسجل. | Las ventanas privadas no guardan historial.
+Switch the extension on first. One that is off can't be in the toolbar. | شغّل الإضافة أولًا. الإضافة المتوقفة لا يمكن أن تكون في شريط الأدوات. | Activa primero la extensión. Una desactivada no puede estar en la barra.
+Switch it on to pin it | شغّلها لتثبيتها | Actívala para fijarla
+No profile, and nothing is kept. When you close it, it's gone. | بلا ملف شخصي، ولا يُحفظ شيء. عند إغلاقها يختفي كل شيء. | Sin perfil, y no se guarda nada. Al cerrarla, desaparece.
+Dust doesn't save | لا يحفظ Dust | Dust no guarda
+Pages you visit | الصفحات التي تزورها | Las páginas que visitas
+Cookies and what sites keep | ملفات تعريف الارتباط وما تحفظه المواقع | Cookies y lo que guardan los sitios
+Passwords and what you type into forms | كلمات المرور وما تكتبه في النماذج | Contraseñas y lo que escribes en formularios
+Permissions and bookmarks | الأذونات والإشارات المرجعية | Permisos y marcadores
+Others may still see it | قد يراه آخرون | Otros aún pueden verlo
+The websites you visit | المواقع التي تزورها | Los sitios que visitas
+Your school or work | مدرستك أو عملك | Tu escuela o trabajo
+Your internet provider | مزود الإنترنت لديك | Tu proveedor de internet
+Files you download stay on this computer | الملفات التي تنزّلها تبقى على هذا الكمبيوتر | Los archivos descargados quedan en este ordenador

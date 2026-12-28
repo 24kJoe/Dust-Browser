@@ -1,6 +1,7 @@
 //! Finds pages to offer while someone types in the address bar.
 
 use crate::stores::PageEntry;
+use std::collections::HashSet;
 
 const LONGEST: usize = 100;
 
@@ -60,6 +61,8 @@ pub fn find<'a>(text: &str, pages: impl Iterator<Item = (Source, &'a PageEntry)>
         return Vec::new();
     }
     let mut found: Vec<(u8, Source, &PageEntry)> = Vec::new();
+    // A long history is looked through at every letter, so what was found already is known without going through it.
+    let (mut seen, mut best) = (HashSet::new(), 0);
     for (source, page) in pages {
         let (title, url) = (page.title.to_lowercase(), page.url.to_lowercase());
         let address = plain(&url);
@@ -72,11 +75,12 @@ pub fn find<'a>(text: &str, pages: impl Iterator<Item = (Source, &'a PageEntry)>
         } else {
             2
         };
-        if !found.iter().any(|(_, _, p)| plain(&p.url) == plain(&page.url)) {
+        if seen.insert(plain(&page.url)) {
             found.push((rank, source, page));
+            best += usize::from(rank == 0);
         }
         // History is newest first, so enough good matches end the search early.
-        if found.iter().filter(|(rank, ..)| *rank == 0).count() >= limit {
+        if best >= limit {
             break;
         }
     }

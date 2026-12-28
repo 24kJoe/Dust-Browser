@@ -187,6 +187,11 @@ function makeTab(id) {
   const close = button("\uE8BB", e => { e.stopPropagation(); send("close_tab", { id }); }, "icon close");
   const chip = button("", e => { e.stopPropagation(); send("fold_group", { group: tabNodes.get(id).group }); }, "chip");
   chip.oncontextmenu = e => { e.stopPropagation(); e.preventDefault(); send("group_menu", { group: tabNodes.get(id).group, ...at(e) }); };
+  chip.onpointerdown = e => {
+    if (e.button !== 0) return;
+    groupDrag = { group: tabNodes.get(id).group, chip, pointer: e.pointerId, x: e.clientX, y: e.clientY, live: false };
+    chip.setPointerCapture(e.pointerId);
+  };
   const node = el("div", { tabIndex: 0 }, chip, icon, name, sound, close);
   node.role = "tab";
   node.onpointerdown = e => {
@@ -209,14 +214,32 @@ const lengthOf = node => sideways ? node.offsetHeight : node.offsetWidth;
 const shift = by => sideways ? `translateY(${by}px)` : `translateX(${by * WAY}px)`;
 function turnTabs() {
   const side = !!state.look.side_tabs;
+  const root = document.documentElement.classList, narrow = side && !!state.look.tabs_narrow;
   $("side").hidden = !side || state.fullscreen;
+  // Left and right are those of the screen, in every language.
+  root.toggle("side-end", side && !!state.look.tabs_right !== RTL);
+  if (root.contains("side-narrow") !== narrow) { root.toggle("side-narrow", narrow); growTabs(narrow && $("side").matches(":hover"), 0); }
+  $("side-fold").textContent = narrow ? "\uE718" : !!state.look.tabs_right ? "\uE76C" : "\uE76B";
+  $("side-fold").title = $("side-fold").ariaLabel = narrow ? tr("Keep the tabs open") : tr("Only show icons");
   if (side === sideways) return;
   sideways = side;
   drag = null;
   document.documentElement.classList.toggle("side-tabs", side);
-  $(side ? "side" : "tab-list")[side ? "append" : "after"]($("tabs"), $("new-tab"));
+  $(side ? "side" : "tab-list")[side ? "prepend" : "after"]($("tabs"), $("new-tab"));
   shownActive = shownOrder = null;
 }
+/** Tabs of which only the pictures show open under the pointer, and close a moment after it left. */
+let growTimer = 0;
+function growTabs(open, wait) {
+  clearTimeout(growTimer);
+  growTimer = setTimeout(() => {
+    if (!open && (drag || groupDrag)) return growTabs(false, 200);
+    document.documentElement.classList.toggle("side-wide", open && !!state.look.tabs_narrow);
+  }, wait);
+}
+$("side").onpointerenter = () => growTabs(true, 140);
+$("side").onpointerleave = () => growTabs(false, 220);
+$("side-fold").onclick = () => { setLook(l => { l.tabs_narrow = !l.tabs_narrow; }); turnTabs(); };
 $("tab-list").onclick = () => send("tab_list", startOfNode($("tab-list")));
 const groupOf = tab => tab.group == null ? undefined : state.groups.find(g => g.id === tab.group);
 const orderOf = tabs => tabs.map(t => { const group = groupOf(t); return `${t.id}${t.pinned ? "p" : ""}${t.group ?? ""}${group?.folded ? "f" : ""}${group?.away ? "a" : ""}`; }).join();
@@ -427,8 +450,59 @@ addEventListener("pointermove", e => {
 addEventListener("pointerup", endDrag);
 for (const name of ["pointercancel", "blur"]) addEventListener(name, () => { drag?.onto?.classList.remove("aimed"); if (drag) drag.onto = null; endDrag(); });
 
+// A group is dragged by its name: along the row to another place, or out of the window to get one of its own.
+let groupDrag = null;
+const membersOf = group => state.tabs.filter(t => t.group === group).map(t => tabNodes.get(t.id)?.node).filter(Boolean);
+/** Before which of the other tabs the group would go, and where on the screen that is. */
+function groupSpot(e, group = groupDrag.group) {
+  const spot = spotOf(e), others = inRow().filter(t => t.group !== group), pinned = others.filter(t => t.pinned).length;
+  let to = Math.max(pinned, others.filter(t => { const { node } = tabNodes.get(t.id); return edgeOf(node) + lengthOf(node) / 2 < spot; }).length);
+  while (to > 0 && to < others.length && others[to].group != null && others[to].group === others[to - 1].group) to++;
+  const near = others[to] ?? others.at(-1), { node } = tabNodes.get(near.id);
+  return { to, line: edgeOf(node) + (others[to] ? -GAP / 2 : lengthOf(node) + GAP / 2) };
+}
+function endGroupDrag() {
+  const g = groupDrag;
+  groupDrag = null;
+  if (!g?.live) return;
+  g.ghost.remove();
+  g.mark.remove();
+  membersOf(g.group).forEach(n => n.classList.remove("carried"));
+  // Letting go is not a click that folds it.
+  addEventListener("click", e => { e.stopPropagation(); e.preventDefault(); }, { capture: true, once: true, signal: AbortSignal.timeout(50) });
+}
+addEventListener("pointermove", e => {
+  const g = groupDrag;
+  if (!g || e.pointerId !== g.pointer) return;
+  if (!(e.buttons & 1)) return endGroupDrag();
+  if (!g.live && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 6) return;
+  const row = $(sideways ? "side" : "strip").getBoundingClientRect();
+  const alone = inRow().every(t => t.group === g.group);
+  const out = e.clientX < -20 || e.clientX > innerWidth + 20 || e.clientY < row.top - 30 || e.clientY > row.bottom + 30 || sideways && (e.clientX < row.left - 30 || e.clientX > row.right + 30);
+  if (alone || out) {
+    const { group, x, y } = g;
+    endGroupDrag();
+    return send("tear_group", { group, ...at({ clientX: Math.min(x, 160), clientY: Math.min(y, 24) }) });
+  }
+  if (!g.live) {
+    g.live = true;
+    g.ghost = el("div", { id: "group-ghost", ariaHidden: "true" }, el("b", { dir: "auto", textContent: g.chip.textContent || tr("Group") }), el("span", { textContent: membersOf(g.group).length }));
+    g.ghost.dataset.color = state.groups.find(x => x.id === g.group)?.color;
+    g.mark = el("div", { id: "group-mark", ariaHidden: "true" });
+    document.body.append(g.ghost, g.mark);
+    membersOf(g.group).forEach(n => n.classList.add("carried"));
+  }
+  const { to, line } = groupSpot(e), bar = $("tabs").getBoundingClientRect();
+  g.to = to;
+  g.ghost.style.translate = `${e.clientX - 20}px ${e.clientY - 14}px`;
+  g.mark.className = sideways ? "flat" : "";
+  g.mark.style.translate = sideways ? `${bar.left}px ${line - 1}px` : `${(RTL ? innerWidth - line : line) - 1}px ${bar.top + 8}px`;
+});
+addEventListener("pointerup", () => { const g = groupDrag; if (g?.live && g.to !== undefined) send("move_group", { group: g.group, to: g.to }); endGroupDrag(); });
+for (const name of ["pointercancel", "blur"]) addEventListener(name, endGroupDrag);
+
 /** Shows where a tab from another window would go while it is held over this row. */
-function showIncoming({ x, y, title, icon, web }) {
+function showIncoming({ x, y, title, icon, web, group }) {
   const bar = $("tabs");
   let ghost = $("incoming");
   if (x === null) {
@@ -440,14 +514,19 @@ function showIncoming({ x, y, title, icon, web }) {
   }
   if (!ghost) {
     const image = icon ? el("img", { src: icon, alt: "" }) : web ? "\uE774" : "\uE80F";
-    ghost = el("div", { id: "incoming", className: "tab", ariaHidden: "true" }, el("span", { className: icon ? "site" : "site icon" }, image), el("span", { className: "name", dir: "auto", textContent: title }));
+    ghost = el("div", { id: "incoming", className: "tab", ariaHidden: "true" }, ...(group ? [el("b", { className: "held-group", dir: "auto", textContent: group.name || tr("Group") }), el("span", { className: "name", textContent: group.count })]
+      : [el("span", { className: icon ? "site" : "site icon" }, image), el("span", { className: "name", dir: "auto", textContent: title })]));
+    if (group) ghost.dataset.color = group.color;
     bar.append(ghost);
     bar.classList.add("sorting");
   }
   const boxes = boxesOf().slice(0, inRow().length);
   const width = Math.min(200, boxes.at(-1).width), at = spotOf({ clientX: x / devicePixelRatio, clientY: y / devicePixelRatio }) - edgeOf(bar) + scrolled();
   const pinned = state.tabs.filter(t => t.pinned).length;
-  const to = Math.max(pinned, boxes.filter(b => b.left + b.width / 2 < at).length);
+  let to = Math.max(pinned, boxes.filter(b => b.left + b.width / 2 < at).length);
+  // A group never goes into the middle of another one.
+  const row = inRow();
+  while (group && to > 0 && to < row.length && row[to].group != null && row[to].group === row[to - 1].group) to++;
   bar.style[sideways ? "paddingBlockEnd" : "paddingInlineEnd"] = `${width + 2}px`;
   ghost.style[sideways ? "height" : "width"] = `${width}px`;
   ghost.style[sideways ? "top" : "insetInlineStart"] = `${to < boxes.length ? boxes[to].left : boxes.at(-1).left + boxes.at(-1).width + 2}px`;
@@ -461,6 +540,11 @@ function placeTab(id, x, y) {
   const to = others.filter(t => { const [from, until] = ends(t); return (from + until) / 2 < spot; }).length;
   const over = others.find(t => { const [from, until] = ends(t); return spot >= from && spot < until; });
   send("move_tab", { id, to, ...(over?.group != null ? { group: over.group } : {}) });
+}
+
+/** The same for a whole group. */
+function placeGroup(group, x, y) {
+  if (inRow().some(t => t.group !== group)) send("move_group", { group, to: groupSpot({ clientX: x, clientY: y }, group).to });
 }
 
 // Questions and find
@@ -549,10 +633,12 @@ const views = {
     form.onsubmit = e => { e.preventDefault(); if (input.value.trim()) send("go", { text: input.value }); };
     const { look } = state, scene = look.scene in SCENES && !state.private ? look.scene : "", pictured = !!scene || look.picture && !look.scene && !state.private;
     const home = el("section", { className: `home${pictured ? " pictured" : ""}` });
-    if (look.clock) home.append(el("div", { className: "clock" }), el("div", { className: "date" }));
-    else if (!state.private) home.append(el("div", { className: "hello", textContent: hello() }));
-    if (state.private) home.append(el("p", { className: "private-note", textContent: tr("This is a private window. It doesn't keep history or cookies once all private windows are closed. Websites, your network and your internet provider can still see your visits, and downloaded files stay on this computer.") }));
-    home.append(form, el("div", { id: "sites" }));
+    const greeting = [el("div", { className: "hello", textContent: hello() })];
+    // The hours stand on the minutes, and the rest beside them.
+    if (state.private) home.append(...privateHome(form));
+    else if (look.clock) home.append(el("div", { className: "now" }, el("div", { className: "clock", role: "img" }, el("span"), el("span")), el("div", { className: "beside" }, ...greeting, el("div", { className: "date" }), form)));
+    else home.append(...greeting, form);
+    home.append(el("div", { id: "sites" }));
     send("home");
     const moves = look.moving && !state.light, air = el("div", { className: `air${pictured ? "" : " plain"}${moves ? " moves" : ""}`, ariaHidden: "true" });
     if (pictured) {
@@ -563,7 +649,11 @@ const views = {
     } else if (look.motes && !state.bare) air.append(...[0, 1, 2].slice(0, moves ? 3 : 1).map(n => { const c = el("canvas", { className: "motes" }); c.dataset.depth = moves ? n : "all"; return c; }));
     const customize = button("", () => openPanel("customize"), "customize");
     customize.append(el("span", { className: "icon", ariaHidden: "true", textContent: "\uE70F" }), tr("Customize"));
-    return [air, home, customize];
+    const today = button("", () => { timeAt = "overview"; send("show_view", { name: "time" }); }, "today");
+    today.id = "today";
+    today.hidden = true;
+    if (state.private) return [air, home];
+    return [air, home, today, customize];
   },
   insecure() {
     const actions = el("div", { className: "actions" }, button(tr("Go back"), () => send("insecure_back"), "primary"),
@@ -583,12 +673,21 @@ const views = {
 
 // Homepage
 
+/** A private window has no greeting, no sites and no clock: it says what it is, and searches. */
+function privateHome(form) {
+  const list = (glyph, title, items) => el("div", {}, el("h2", {}, el("span", { className: "icon", ariaHidden: "true", textContent: glyph }), title), el("ul", {}, ...items.map(textContent => el("li", { textContent }))));
+  return [el("div", { className: "private-head" }, el("span", { className: "icon", ariaHidden: "true", textContent: "\uE727" }), el("h1", { textContent: tr("Private window") }), el("p", { textContent: tr("No profile, and nothing is kept. When you close it, it's gone.") })),
+    form, el("div", { className: "private-facts" },
+      list("\uE74D", tr("Dust doesn't save"), [tr("Pages you visit"), tr("Cookies and what sites keep"), tr("Passwords and what you type into forms"), tr("Permissions and bookmarks")]),
+      list("\uE7B3", tr("Others may still see it"), [tr("The websites you visit"), tr("Your school or work"), tr("Your internet provider"), tr("Files you download stay on this computer")]))];
+}
+
 const hello = () => { const hour = new Date().getHours(); return hour >= 5 && hour < 12 ? tr("Good morning") : hour >= 12 && hour < 18 ? tr("Good afternoon") : tr("Good evening"); };
 
 function tile({ entry, icon }, removable) {
   const open = button("", () => send("open", { url: entry.url }), "open");
   open.title = entry.url;
-  const face = el("div", { className: "face" }, icon ? el("img", { src: icon, alt: "" }) : [...entry.title][0]?.toUpperCase() ?? "?");
+  const face = el("div", { className: "face" }, icon ? el("img", { src: icon, alt: "", onload: e => { const n = e.target.naturalWidth; if (n < 40) e.target.style.width = e.target.style.height = `${Math.max(16, Math.min(28, n / devicePixelRatio))}px`; } }) : [...entry.title][0]?.toUpperCase() ?? "?");
   open.append(face, el("span", { dir: "auto", textContent: entry.title || entry.url }));
   const node = el("div", { className: "tile" }, open);
   if (removable) {
@@ -598,6 +697,26 @@ function tile({ entry, icon }, removable) {
   }
   return node;
 }
+/** Draws the best picture that a site offers in the size of a tile. A tiny one stays as it is, which is less washed out than a stretched one. */
+async function sharpen({ host, pictures }) {
+  let best = null;
+  for (const src of pictures) {
+    const image = new Image();
+    image.src = src;
+    if (!await image.decode().then(() => true, () => false)) continue;
+    // Something drawn may have no size of its own.
+    const drawn = src.startsWith("data:image/svg"), size = drawn ? 128 : Math.max(image.naturalWidth, image.naturalHeight);
+    if (!best || size > best.size) best = { image, size };
+    if (size >= 64) break;
+  }
+  if (!best) return send("sharp_icon", { host, picture: "" });
+  const { image, size } = best, side = Math.min(128, size), most = Math.max(image.naturalWidth, image.naturalHeight) || side, w = (image.naturalWidth || side) / most * side, h = (image.naturalHeight || side) / most * side;
+  const canvas = el("canvas", { width: side, height: side }), pen = canvas.getContext("2d");
+  pen.imageSmoothingQuality = "high";
+  pen.drawImage(image, (side - w) / 2, (side - h) / 2, w, h);
+  send("sharp_icon", { host, picture: canvas.toDataURL("image/png") });
+}
+
 // The sites added by hand
 
 let editing = null, siteIdeas = [];
@@ -727,7 +846,11 @@ addEventListener("pointerup", letGo);
 addEventListener("pointercancel", letGo);
 
 let shownSites = null;
-function showHome({ sites: own, room, favorites, frequent, ideas }) {
+function showHome({ sites: own, room, favorites, frequent, ideas, looked }) {
+  if ($("today")) {
+    $("today").hidden = !looked || !state.look.screen_time;
+    if (looked) $("today").replaceChildren(el("span", { className: "icon", ariaHidden: "true", textContent: "\uE823" }), el("span", { textContent: tr("Screen time today") }), el("b", { textContent: long(looked[0]) }));
+  }
   siteIdeas = ideas;
   const sites = $("sites");
   if (!sites) return;
@@ -739,7 +862,7 @@ function showHome({ sites: own, room, favorites, frequent, ideas }) {
   const tiles = (items, removable) => el("div", { className: "tiles" }, ...items.map(i => tile(i, removable)));
   const urls = new Set(own.map(s => s.entry.url));
   const mine = el("div", { className: "tiles", id: "own-sites" }, ...own.map(siteTile), ...(room ? [addTile()] : []));
-  sites.replaceChildren(mine, ...(!state.look.home_bookmarks ? [] : [el("h2", { textContent: tr("Bookmarks") }),
+  sites.replaceChildren(mine, ...(!state.look.home_bookmarks || state.private ? [] : [el("h2", { textContent: tr("Bookmarks") }),
     favorites.length ? tiles(favorites, true) : el("div", { className: "bring-hint" }, el("p", { textContent: tr("Open a site you like and click the star in the address bar to keep it here.") }), ...(state.private || state.profile?.id === "guest" ? [] : [button(tr("Bring them from another browser"), openBringing)]))]),
     ...(frequent.length ? [el("h2", { textContent: tr("Frequently visited") }), tiles(frequent, false)] : []));
   // Only a site that has just been added comes in with a movement.
@@ -754,7 +877,13 @@ function showClock() {
   const now = new Date();
   // Writing the same again would still make the page draw it again.
   const say = (node, text) => { if (node.textContent !== text) node.textContent = text; };
-  say(clock, now.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" }));
+  const parts = new Intl.DateTimeFormat(LOCALE, { hour: "2-digit", minute: "2-digit" }).formatToParts(now), part = type => parts.find(p => p.type === type).value.padStart(2, "0");
+  say(clock.children[0], part("hour"));
+  say(clock.children[1], part("minute"));
+  const whole = now.toLocaleTimeString(LOCALE, { hour: "numeric", minute: "2-digit" });
+  if (clock.ariaLabel !== whole) clock.ariaLabel = clock.title = whole;
+  const greeting = document.querySelector(".now .hello");
+  if (greeting) say(greeting, hello());
   say(document.querySelector(".date"), now.toLocaleDateString(LOCALE, { weekday: "long", month: "long", day: "numeric" }));
 }
 setInterval(showClock, 1000);
@@ -802,6 +931,7 @@ function showArticle({ title, byline, rtl, blocks }) {
 addEventListener("keydown", e => { if (e.key === "Escape" && state?.view === "reader" && !e.target.matches("input")) send("close_view"); });
 
 function library(title, kind) {
+  if (state.private) return page(title, nothing("\uE727", kind === "history" ? tr("Private windows keep no history.") : tr("Private windows save nothing, so there are no bookmarks here.")));
   const list = el("div", { id: "list" });
   const label = kind === "history" ? tr("Search history") : tr("Search bookmarks");
   const search = el("input", { className: "box", placeholder: label, ariaLabel: label });
@@ -839,7 +969,7 @@ function showView() {
   // Rebuild only when something this view shows has changed, so typing in it is not lost.
   const { look } = state;
   const key = JSON.stringify([state.active, state.view, state.private,
-    { start: [state.favorites, state.favorites_mark, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes && !state.bare, look.moving && !state.light, look.home_bookmarks, look.picture, look.scene, look.dim],
+    { start: [state.favorites, state.favorites_mark, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes && !state.bare, look.moving && !state.light, look.home_bookmarks, look.screen_time, look.picture, look.scene, look.dim],
       insecure: state.address, failed: [state.failed, state.address], enough: state.enough, extensions: [state.extensions, state.updating, look.buttons], profiles: [state.profiles, state.start] }[state.view]]);
   if (key === shownView) { if (state.view === "downloads") showFiles(); if (state.view === "settings") followSettings(); return; }
   shownView = key;
@@ -891,10 +1021,12 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "memory") return showMemory(data);
   if (data.type === "tasks") return showTasks(data);
   if (data.type === "fonts") return showFonts(data);
+  if (data.type === "sharpen") return sharpen(data);
   if (["assist", "assist_page", "assist_end", "assist_models", "assist_forgotten"].includes(data.type)) return heardAssist(data);
   if (data.type === "bring") return showBringing(data);
   if (data.type === "settings_at") return openSection(data.section, true);
   if (data.type === "incoming") return showIncoming(data);
+  if (data.type === "place_group") return placeGroup(data.group, data.x / devicePixelRatio, data.y / devicePixelRatio);
   if (data.type === "place_tab") return placeTab(data.id, data.x / devicePixelRatio, data.y / devicePixelRatio);
   if (data.type === "focus") { if (data.id === "profile-name") newPerson(); const box = $(data.id); box.focus(); box.select(); return; }
   state = data;
@@ -937,7 +1069,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   showBars();
   showView();
 });
-const sendHeight = () => send("chrome_height", { height: Math.round($("chrome").getBoundingClientRect().height * devicePixelRatio), panel: Math.round($("panel").getBoundingClientRect().width * devicePixelRatio), side: Math.round($("side").getBoundingClientRect().width * devicePixelRatio) });
+const sendHeight = () => send("chrome_height", { height: Math.round($("chrome").getBoundingClientRect().height * devicePixelRatio), panel: Math.round($("panel").getBoundingClientRect().width * devicePixelRatio), side: Math.round($("side").getBoundingClientRect().width * devicePixelRatio), rest: state?.look.side_tabs && state.look.tabs_narrow && !$("side").hidden ? Math.round(parseFloat(getComputedStyle($("side")).getPropertyValue("--narrow")) * devicePixelRatio) : null });
 const sizes = new ResizeObserver(sendHeight);
 sizes.observe($("chrome"));
 sizes.observe($("panel"));

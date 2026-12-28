@@ -97,6 +97,8 @@ pub struct Tab {
     pub cookies: Option<Vec<CookieSite>>,
     /// What the site may do was changed after its page had loaded.
     pub stale: bool,
+    /// The site whose size the page has.
+    pub zoomed: Option<String>,
     pub loading: bool,
     /// The page has an article, so the reader view is offered.
     pub readable: bool,
@@ -150,7 +152,7 @@ impl Tab {
             login_name: None,
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
             opener: None, from_page: false, opened_by: None, came_from: None, typed: None, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
-            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, hushed: false, cookies: None, stale: false, loading: false, readable: false, article: None, looked_at: 0, hidden: None, asleep: false, can_go: None, freed: 0, trail: Trail::default(), put_away: None, upgrade: None,
+            site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, hushed: false, cookies: None, stale: false, zoomed: None, loading: false, readable: false, article: None, looked_at: 0, hidden: None, asleep: false, can_go: None, freed: 0, trail: Trail::default(), put_away: None, upgrade: None,
             prompts: VecDeque::new(), error_name: String::new(), dialogs: 0, quiet: false, decisions: HashMap::new(), find: None, tools: None, page_width: None,
         }
     }
@@ -356,6 +358,12 @@ impl Tab {
         } else if let Some(here) = self.committed.clone() && let Some(to) = self.trail.step(back, here.as_str()) && let Ok(to) = Url::parse(&to) {
             guard::asked(self.id, &to);
             engine::open_instead(&core, &to);
+        }
+    }
+
+    pub fn set_zoom(&self, percent: u32) {
+        if let Some(controller) = &self.controller {
+            let _ = unsafe { controller.SetZoomFactor(f64::from(percent) / 100.0) };
         }
     }
 

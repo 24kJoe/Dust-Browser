@@ -28,10 +28,9 @@ impl App {
         self.check(saved);
         match choice {
             Choice::Zoom(percent) => {
-                for controller in self.windows.iter().flat_map(|w| &w.tabs).filter_map(|t| t.controller.as_ref()) {
-                    unsafe {
-                        let _ = controller.SetZoomFactor(f64::from(percent.clamp(50, 300)) / 100.0);
-                    }
+                // A site that the person gave a size of its own keeps it.
+                for t in self.windows.iter().flat_map(|w| &w.tabs) {
+                    t.set_zoom(self.zooms.of(t.committed.as_ref()).unwrap_or(percent.clamp(50, 300)));
                 }
             }
             Choice::AskDownload(on) => engine::ask_where(on),
@@ -47,7 +46,7 @@ impl App {
             Choice::Language(_) => self.speak(),
             Choice::FocusSound(_) => self.settle_calm(),
             Choice::CountTime(_) => self.count_time(),
-            Choice::SmoothScroll(_) | Choice::ForeignCookies(_) | Choice::Graphics(_) | Choice::OnClose(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
+            Choice::SmoothScroll(_) | Choice::ForeignCookies(_) | Choice::Graphics(_) | Choice::OnClose(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTune(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
         }
     }
 
@@ -58,6 +57,7 @@ impl App {
             return;
         }
         words::set(language);
+        self.forget_guesses();
         self.name_me();
         self.popup.start_again();
         for (_, core) in self.windows.iter_mut().filter_map(|w| { w.last_layout = None; w.ui.as_ref() }) {

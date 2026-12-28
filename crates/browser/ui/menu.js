@@ -30,6 +30,7 @@ const pinButton = (pin, label) => {
   const node = el("button", { className: "icon pin", title: pin.on ? tr("Unpin from toolbar") : tr("Pin to toolbar"), onclick: () => choose(pin.id), textContent: pin.on ? "\uE841" : "\uE718" });
   node.ariaLabel = tr(pin.on ? "Unpin from toolbar: {0}" : "Pin to toolbar: {0}", label);
   node.ariaPressed = String(pin.on);
+  if (pin.off) { node.disabled = true; node.title = tr("Switch it on to pin it"); }
   return node;
 };
 const line = row => {
@@ -173,8 +174,8 @@ const shows = {
         step(7, "\uE738", tr("Zoom out (Ctrl+Minus)"), !zooms), step(8, zoom, tr("Actual size (Ctrl+0)"), !zooms), step(6, "\uE710", tr("Zoom in (Ctrl+Plus)"), !zooms), el("i"), step(15, "\uE740", tr("Full screen (F11)")))] : []),
       el("div", { className: "block" }, ...rows.map(line))]);
     if (top.length) parts.unshift(el("div", { className: "top" }, ...top.map(big)));
-    parts.push(el("div", { className: "foot" }, ...foot.map(line)));
-    const main = el("div", { className: "pane main" }, ...parts);
+    // The last line always shows; on a low screen the rest moves behind it.
+    const main = el("div", { className: "pane main" }, el("div", { className: "scroll" }, ...parts), el("div", { className: "foot" }, ...foot.map(line)));
     // Resting on a line without a list closes the open one, but not while the mouse only passes on its way there.
     main.onpointerover = e => { const row = e.target.closest(".item"); if (fly && row && !row.ariaHasPopup) unlessOnTheWay(closeFly, 260); };
     return [main];
@@ -519,6 +520,7 @@ function measure() {
   if (!root.firstChild) return;
   root.style.maxHeight = `${space[1] / devicePixelRatio}px`;
   root.style.maxWidth = `${space[0] / devicePixelRatio}px`;
+  root.classList.toggle("low", space[1] / devicePixelRatio < 820);
   const { width, height } = root.getBoundingClientRect(), px = n => Math.round(n * devicePixelRatio);
   // Only the columns themselves are part of the window; the page shows between and beside them.
   const shape = [...root.querySelectorAll(":scope > .pane")].map(p => { const r = p.getBoundingClientRect(); return [px(r.left), px(r.top), px(r.right), px(r.bottom)]; });
@@ -584,14 +586,14 @@ chrome.webview.addEventListener("message", ({ data }) => {
   hints = data.hints ?? {};
   root.style.width = "";
   root.className = "";
-  const opened = data.type === "main" && flyLabel, scrolled = root.querySelector(".main")?.scrollTop ?? 0;
+  const opened = data.type === "main" && flyLabel, scrolled = root.querySelector(".main .scroll")?.scrollTop ?? 0;
   fly = flyFrom = null;
   flyLabel = "";
   root.replaceChildren(...shows[data.type](data));
   root.scrollTop = 0;
   if (opened) {
     root.style.maxHeight = `${space[1] / devicePixelRatio}px`;
-    root.querySelector(".main").scrollTop = scrolled;
+    root.querySelector(".main .scroll").scrollTop = scrolled;
     [...root.querySelectorAll(".main [aria-haspopup]")].find(b => b.textContent.includes(opened))?.click();
   }
   // Zooming redraws the menu, and the keyboard stays where it was.

@@ -22,10 +22,12 @@ use windows::{
 
 const ICON: &[u8] = include_bytes!("../../browser/assets/dust.ico");
 /// Windows remembers a shortcut's picture by its file name, so a new logo needs a new name.
-const ICON_NAME: &str = "dust-planet.ico";
+const ICON_NAME: &str = "dust-ring.ico";
+/// The names of the logos before. Shortcuts that a person pinned somewhere still point to them.
+const ICONS_BEFORE: [&str; 2] = ["dust-planet.ico", "dust-waves.ico"];
 const UNINSTALL: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 /// All that an installer ever puts into the folder.
-const OWN_FILES: [&str; 9] = ["dust-before.exe", "dust-before.txt", "dust.exe", "dust.new", "dust.old", ICON_NAME, "uninstall.exe", "unins000.exe", "unins000.dat"];
+const OWN_FILES: [&str; 11] = ["dust-before.exe", "dust-before.txt", "dust.exe", "dust.new", "dust.old", ICON_NAME, ICONS_BEFORE[0], ICONS_BEFORE[1], "uninstall.exe", "unins000.exe", "unins000.dat"];
 /// Dust itself, twice while it is being replaced.
 const ROOM: u64 = 60_000_000;
 /// What an earlier installer of Dust called itself.
@@ -85,7 +87,7 @@ impl Place {
         let mut found: Vec<PathBuf> = Vec::new();
         for folder in listed.chain([self.app.clone()]).chain(linked).chain(usual) {
             // The picture or the uninstaller beside it says that an installer made this folder, and not a person.
-            let ours = folder.is_absolute() && folder.join("dust.exe").exists() && [ICON_NAME, "uninstall.exe", "unins000.exe"].iter().any(|n| folder.join(n).exists());
+            let ours = folder.is_absolute() && folder.join("dust.exe").exists() && [ICON_NAME, ICONS_BEFORE[0], ICONS_BEFORE[1], "uninstall.exe", "unins000.exe"].iter().any(|n| folder.join(n).exists());
             if ours && !found.iter().any(|f| same_place(f, &folder)) {
                 found.push(folder);
             }
@@ -398,6 +400,10 @@ pub fn put(place: &Place, on_desktop: bool, keep: bool, told: impl Fn(f64)) -> R
     let (icon, uninstaller) = (place.app.join(ICON_NAME), place.uninstaller());
     let rest = || -> io::Result<()> {
         fs::write(&icon, ICON)?;
+        // What is pinned to the taskbar would lose its picture without this file, so it gets the new one.
+        for earlier in ICONS_BEFORE.map(|name| place.app.join(name)).iter().filter(|f| f.exists()) {
+            fs::write(earlier, ICON)?;
+        }
         patiently(|| fs::write(&uninstaller, &own))?;
         told(0.8);
         for before in &place.before {

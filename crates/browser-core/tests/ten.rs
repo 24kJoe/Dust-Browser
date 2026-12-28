@@ -43,7 +43,7 @@ fn a_guest_is_forgotten_and_the_others_are_not() {
     profiles::forget_guest(&root, 1).unwrap(); // also when there is none
     assert!(!guest.exists() && root.join("history.json").exists());
     // Nobody on the list can take the guest's place.
-    Profiles::change(&root, |p| p.list.push(Person { id: GUEST.into(), name: "Fake".into(), color: "red".into() })).unwrap();
+    Profiles::change(&root, |p| p.list.push(Person { id: GUEST.into(), name: "Fake".into(), color: "red".into(), open: false })).unwrap();
     assert!(Profiles::load(&root).unwrap().get(GUEST).is_none());
     fs::remove_dir_all(&root).unwrap();
 }

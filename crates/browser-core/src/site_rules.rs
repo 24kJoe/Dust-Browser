@@ -20,6 +20,9 @@ pub struct Rule {
     /// When the site last used it, in seconds since 1970.
     #[serde(default)]
     pub used: Option<u64>,
+    /// For notifications: the sound of this site. Empty for the one that all have.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub sound: String,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -128,8 +131,8 @@ impl SiteRules {
                     return Err(io::Error::other("there are too many sites with their own permissions"));
                 }
                 let rules = self.data.sites.entry(site.to_owned()).or_default();
-                let used = rules.get(kind).and_then(|r| r.used);
-                rules.insert(kind.to_owned(), Rule { allow, used });
+                let (used, sound) = rules.get(kind).map(|r| (r.used, r.sound.clone())).unwrap_or_default();
+                rules.insert(kind.to_owned(), Rule { allow, used, sound });
             }
             None => {
                 if let Some(rules) = self.data.sites.get_mut(site) {
@@ -137,6 +140,15 @@ impl SiteRules {
                 }
                 self.data.sites.retain(|_, rules| !rules.is_empty());
             }
+        }
+        self.save()
+    }
+
+    /// The sound of a site's notifications. Without a name it has the usual one again.
+    pub fn set_sound(&mut self, site: &str, name: &str) -> io::Result<()> {
+        match self.data.sites.get_mut(site).and_then(|r| r.get_mut("Notifications")) {
+            Some(rule) => rule.sound = crate::tunes::known(name).unwrap_or_default().to_owned(),
+            None => return Ok(()),
         }
         self.save()
     }

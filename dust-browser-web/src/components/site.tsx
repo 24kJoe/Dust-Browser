@@ -11,7 +11,7 @@ import {preferredLanguage,type Language} from "@/lib/browser-data";
 import {translate} from "@/lib/i18n";
 const languages=[{id:"en",label:"English",short:"EN"},{id:"ar",label:"العربية",short:"ع"},{id:"es",label:"Español",short:"ES"}] as const;
 export {useSite};
-export function Brand(){return <span className="brand" dir="ltr"><img className="brand-mark" src="/icon.svg?v=2" alt="" width={32} height={32}/><span>Dust</span></span>}
+export function Brand(){return <span className="brand" dir="ltr"><img className="brand-mark" src="/icon.svg?v=4" alt="" width={32} height={32}/><span>Dust</span></span>}
 let localLang:Language|undefined,localTheme:string|undefined;
 function readPreferences(){let lang=localLang,theme=localTheme;try{const saved=localStorage.getItem("dust-lang");if(saved==="ar"||saved==="en"||saved==="es")lang=saved;theme=localStorage.getItem("dust-theme")||theme}catch{}return (lang??preferredLanguage(navigator.languages))+":"+(theme??(window.matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light"))}
 function subscribePreferences(listener:()=>void){const media=window.matchMedia("(prefers-color-scheme: dark)");window.addEventListener("dust-preferences",listener);window.addEventListener("storage",listener);window.addEventListener("languagechange",listener);media.addEventListener("change",listener);return()=>{window.removeEventListener("dust-preferences",listener);window.removeEventListener("storage",listener);window.removeEventListener("languagechange",listener);media.removeEventListener("change",listener)}}

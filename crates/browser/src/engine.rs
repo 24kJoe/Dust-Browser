@@ -1503,6 +1503,17 @@ pub fn media(core: &ICoreWebView2, tab: TabId, action: MediaAction, value: f64) 
     unsafe { core.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &HSTRING::from(question.to_string()), &done) }
 }
 
+/// Lets the video that is watched fill the screen, or ends that. As if the person had clicked in the page, which this needs.
+pub fn film_screen(core: &ICoreWebView2, tab: TabId) -> Result<()> {
+    let question = serde_json::json!({ "expression": include_str!("../ui/fullfilm.js"), "awaitPromise": true, "returnByValue": true, "userGesture": true });
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, answer| {
+        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
+        post(Event::FilmScreen { tab, done: answer["result"]["value"] == true });
+        Ok(())
+    }));
+    unsafe { core.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &HSTRING::from(question.to_string()), &done) }
+}
+
 fn extensions_of(core: &ICoreWebView2) -> Result<ICoreWebView2Profile7> {
     unsafe { core.cast::<ICoreWebView2_13>()?.Profile()?.cast() }
 }

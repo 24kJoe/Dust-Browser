@@ -95,7 +95,8 @@ body { display: block; background: var(--bar); }
 /* The main menu. The window is as wide as both columns, and only what is drawn of it can be seen (see window::shape). */
 #root.flies { display: flex; justify-content: flex-end; width: 672px; padding: 0; overflow: hidden; background: transparent; }
 .pane { overflow: auto; scrollbar-width: none; background: var(--bar); border: 1px solid var(--line); border-radius: var(--large); }
-.main { width: 340px; max-height: inherit; padding: 12px; }
+.main { display: flex; flex-direction: column; width: 340px; max-height: inherit; padding: 12px; overflow: hidden; }
+.main .scroll { flex: 0 1 auto; min-height: 0; overflow: hidden auto; scrollbar-width: none; border-radius: var(--r); }
 .fly { position: absolute; inset-inline-start: 0; width: 328px; padding: 6px; }
 .pane .item { min-width: 0; max-width: none; }
 .main .top { gap: 8px; margin-bottom: 0; }
@@ -119,9 +120,17 @@ body { display: block; background: var(--bar); }
 .block.zoom button:hover:enabled { background: var(--hover); }
 .block.zoom button.icon { width: 30px; min-width: 30px; height: 30px; padding: 0; border-radius: 50%; background: var(--hover); }
 .block.zoom i { width: 1px; height: 20px; margin: 0 6px; background: var(--line); }
-.foot { display: flex; justify-content: space-between; margin-top: 8px; }
+.foot { flex: none; display: flex; justify-content: space-between; margin-top: 8px; }
 .main .foot .item { width: auto; height: 34px; grid-template-columns: auto auto auto; gap: 7px; padding: 0 8px; }
 .foot kbd { display: none; }
+/* A low screen gets lower lines, so that everything still shows at once. */
+.low .main { padding: 10px 12px 8px; }
+.low .main .item:not(.tall) { height: 28px; }
+.low .main .block .item.tall { height: 38px; }
+.low .main .block.zoom { height: 38px; }
+.low .main h2 { margin: 9px 2px 5px; }
+.low .main .top button { gap: 4px; padding: 7px 4px 6px; }
+.low .main .foot { margin-top: 6px; }
 .foot .item .icon:first-child { color: var(--ink); }
 
 /* A pin waits behind the keys of its line until the mouse or the keyboard comes near. */

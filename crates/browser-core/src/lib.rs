@@ -18,6 +18,7 @@ pub mod look;
 pub mod media;
 pub mod menu_watch;
 pub mod pace;
+pub mod tunes;
 pub mod passwords;
 pub mod permission;
 pub mod profiles;
@@ -35,5 +36,7 @@ pub mod trail;
 pub mod trick;
 pub mod update;
 pub mod words;
+pub mod zoom;
+pub mod icon_links;
 
 pub use url::Url;

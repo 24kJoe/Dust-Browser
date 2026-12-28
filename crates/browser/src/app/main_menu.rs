@@ -41,7 +41,7 @@ impl App {
 
     /// The profile of this Dust. A guest is on no list.
     pub(super) fn me(&self) -> Person {
-        self.profiles.get(&self.person).cloned().unwrap_or_else(|| Person { id: GUEST.into(), name: tr("Guest"), color: "grey".into() })
+        self.profiles.get(&self.person).cloned().unwrap_or_else(|| Person { id: GUEST.into(), name: tr("Guest"), color: "grey".into(), open: true })
     }
 
     pub(super) fn menu(&mut self, id: WindowId, anchor: Anchor) {
@@ -70,20 +70,28 @@ impl App {
         if focused {
             yours.push(line(17, "focus", "Leave focus mode\tCtrl+Shift+F"));
         }
-        let mut profile = json!({ "id": 0, "face": [me.name, me.color], "label": me.name, "tall": true, "sub": self.profile_content(id) });
-        if private {
-            profile["chip"] = tr("Private").into();
+        // A private window belongs to no profile and keeps nothing, so it has none of what a profile has.
+        if !private {
+            yours.push(json!({ "id": 0, "face": [me.name, me.color], "label": me.name, "tall": true, "sub": self.profile_content(id) }));
+            yours.push(self.passwords_line());
+            yours.push(self.history_line(focused, &mut links));
         }
-        yours.push(profile);
-        yours.push(self.passwords_line(private));
-        yours.push(self.history_line(private, focused, &mut links));
         yours.push(pin(line(12, "downloads", "Downloads\tCtrl+J"), "downloads"));
-        yours.push(self.bookmarks_line(page.as_ref(), &mut links));
+        if !private {
+            yours.push(self.bookmarks_line(page.as_ref(), &mut links));
+        }
         if !focused {
             yours.push(self.groups_line(id));
-            yours.push(self.extensions_line(private));
         }
-        yours.push(line(34, "remove", "Delete browsing data\tCtrl+Shift+Del"));
+        if !focused && !private {
+            yours.push(self.extensions_line());
+        }
+        if !focused && !private {
+            yours.push(pin(line(56, "clock", "Screen time"), "time"));
+        }
+        if !private {
+            yours.push(line(34, "remove", "Delete browsing data\tCtrl+Shift+Del"));
+        }
 
         let web = page.is_some();
         let mut tools = vec![only_if(pin(line(13, "print", "Print\tCtrl+P"), "print"), web)];
@@ -103,7 +111,7 @@ impl App {
         ]));
         let mut others = Vec::new();
         if !focused {
-            others.extend([line(56, "clock", "Screen time"), pin(line(17, "focus", "Focus on this tab\tCtrl+Shift+F"), "focus"), line(18, "search", "Search tabs\tCtrl+Shift+A"), line(55, "split", "Split view\tAlt+Shift+N")]);
+            others.extend([pin(line(17, "focus", "Focus on this tab\tCtrl+Shift+F"), "focus"), line(18, "search", "Search tabs\tCtrl+Shift+A"), line(55, "split", "Split view\tAlt+Shift+N")]);
         }
         others.push(pin(line(22, "media", "Music and video"), "media"));
         tools.push(more("toolbox", "More", vec![
@@ -115,7 +123,7 @@ impl App {
         let help = more("help", "Help", vec![vec![line(72, "star", "What's new"), line(73, "help", "Help on the web"), line(16, "keyboard", "Keyboard shortcuts\tF1"), line(53, "info", "About Dust")]]);
         let content = json!({
             "type": "main", "top": top,
-            "sections": [{ "title": tr("Yours"), "rows": yours }, { "title": tr("This page"), "zoom": format!("{:.0}%", zoom * 100.0), "zooms": web, "rows": tools }],
+            "sections": [{ "title": tr(if private { "Private window" } else { "Yours" }), "rows": yours }, { "title": tr("This page"), "zoom": format!("{:.0}%", zoom * 100.0), "zooms": web, "rows": tools }],
             "foot": [line(41, "exit", "Exit"), line(9, "settings", "Settings\tCtrl+,"), help],
         });
         self.open_popup(id, anchor, Kind::Main(links), content);
@@ -133,11 +141,9 @@ impl App {
         })
     }
 
-    fn passwords_line(&self, private: bool) -> Value {
-        // Private windows never save any, whatever is chosen here.
-        let on = |row, on| only_if(ticked(row, on), !private);
+    fn passwords_line(&self) -> Value {
         more("key", "Passwords", vec![
-            vec![on(line(35, "key", "Offer to save passwords"), self.settings.save_passwords()), on(line(36, "edit", "Remember form entries"), self.settings.autofill())],
+            vec![ticked(line(35, "key", "Offer to save passwords"), self.settings.save_passwords()), ticked(line(36, "edit", "Remember form entries"), self.settings.autofill())],
             vec![line(37, "remove", "Delete saved passwords"), line(38, "remove", "Delete form entries")],
             vec![line(54, "key", "Saved passwords")],
         ])
@@ -149,11 +155,10 @@ impl App {
         json!({ "id": LINKS + links.len() - 1, "icon": icon, "image": self.icon_for(&url), "label": if title.is_empty() { &url } else { title }, "hint": url })
     }
 
-    fn history_line(&self, private: bool, focused: bool, links: &mut Vec<Link>) -> Value {
+    fn history_line(&self, focused: bool, links: &mut Vec<Link>) -> Value {
         let shown = &self.look.buttons;
         let mut groups = vec![("", vec![line(3, "history", "History\tCtrl+H"), with_pin(line(32, "panel", "History panel"), "history", shown)])];
-        // A private window shows nothing of what was visited elsewhere.
-        if !private {
+        {
             if !focused {
                 groups.push(("Recently closed", self.closed.newest().take(CLOSED).map(|c| self.link(links, "undo", &c.title, Link::Closed(c.url.clone()))).collect()));
             }
@@ -193,8 +198,8 @@ impl App {
         more("group", "Tab groups", vec![vec![line(39, "add", "New group with this tab")], groups])
     }
 
-    fn extensions_line(&self, private: bool) -> Value {
-        let own = self.extensions.iter().enumerate().filter(|(_, e)| e.on && !private).map(|(i, e)| {
+    fn extensions_line(&self) -> Value {
+        let own = self.extensions.iter().enumerate().filter(|(_, e)| e.on).map(|(i, e)| {
             let picture = extensions::root_of(&self.data_dir, &e.folder).and_then(|r| extensions::picture(&r));
             json!({ "id": EXTENSIONS + i, "icon": "extension", "image": picture, "label": e.name })
         }).collect();
@@ -303,9 +308,8 @@ impl App {
             }
             41 => self.exit(),
             62 => {
-                // The other profiles stay, also those that are not showing now.
-                window::call_back();
-                self.exit();
+                let person = self.person.clone();
+                self.close_profile(id, &person);
             }
             43 => self.ask_picture(id),
             44 => self.translate(id),
@@ -377,7 +381,7 @@ impl App {
     }
 
     /// Closes every window of this profile. One that has to stay, because of a download, stops it.
-    fn exit(&mut self) {
+    pub(super) fn exit(&mut self) {
         let ids: Vec<WindowId> = self.windows.iter().map(|w| w.id).collect();
         // The first normal window is the one whose tabs come back, so it goes last.
         let last = self.windows.iter().find(|w| !w.private).map(|w| w.id);
