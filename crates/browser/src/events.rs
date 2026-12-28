@@ -79,6 +79,8 @@ pub enum Event {
     Dialog { tab: TabId, request: DialogRequest },
     SignIn { tab: TabId, request: SignInRequest },
     Changed(TabId),
+    /// Something changed a moment ago in tabs that nobody sees.
+    Stirred,
     /// The engine's verdict on the connection of the page that is showing.
     Connection { tab: TabId, message: String },
     BadCertificate { tab: TabId, host: String },
@@ -126,6 +128,8 @@ pub enum Event {
     SourceReady { window: WindowId, url: String, text: Option<String> },
     /// Time to look for tabs that nobody has used for a while.
     Nap,
+    /// Time to look whether too many pages are open at once.
+    Crowded,
     /// Time to look whether an open menu should go.
     MenuTick,
     /// A button of the mouse went down somewhere while a menu is open.
@@ -135,6 +139,10 @@ pub enum Event {
     CanGo { tab: TabId, place: Option<Place> },
     /// How much memory the pages take, by the number of their frame. Those that waited for it are closed now.
     Weighed(Weights),
+    /// What everything takes, for the list in this window.
+    Tasks(WindowId, Weights),
+    /// The words of the page that go with a question to the assistant.
+    PageText { window: WindowId, number: u64, text: String, page: Option<browser_core::assistant::Page> },
     /// A hidden view that belongs to no tab, for work on the whole profile.
     HelperReady(Result<ICoreWebView2Controller>),
     /// Something was deleted from the profile, or not. The text says what it was.
@@ -188,6 +196,39 @@ pub struct Weights {
     pub all: u64,
     /// Of pages with an engine process of their own, by the number of the page's main frame.
     pub pages: std::collections::HashMap<u32, u64>,
+    /// Every process, Dust's own first.
+    pub parts: Vec<Part>,
+}
+
+/// One process of Dust.
+#[derive(Debug)]
+pub struct Part {
+    pub process: u32,
+    pub kind: PartKind,
+    pub bytes: u64,
+    /// The main frames of the pages in it.
+    pub pages: Vec<u32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PartKind {
+    Dust,
+    Engine,
+    Page,
+    Graphics,
+    Helper,
+}
+
+impl PartKind {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Dust => "dust",
+            Self::Engine => "engine",
+            Self::Page => "page",
+            Self::Graphics => "graphics",
+            Self::Helper => "helper",
+        }
+    }
 }
 
 /// What work beside the program found out.
@@ -197,6 +238,10 @@ pub enum Distant {
     Browsers(Vec<crate::bring::Source>),
     /// What was read from those that were chosen, and whether each goes into a profile of its own.
     Loads { loads: Vec<(crate::bring::Source, crate::bring::Load)>, apart: bool },
+    /// Part of an answer of the assistant, or how it ended.
+    Assist { window: WindowId, number: u64, part: String, end: Option<browser_core::assistant::End> },
+    /// The models that Ollama has on this computer. None if it doesn't run.
+    Models { window: WindowId, found: Option<Vec<String>> },
     /// Windows says that little memory is left.
     MemoryLow,
     /// A file from Chrome's store was checked and unpacked, or not.
@@ -699,6 +744,12 @@ pub enum Command {
     Memory,
     /// Closes the sleeping pages now that lose nothing by it.
     FreeMemory,
+    /// The list of what each tab takes, and ending one of them.
+    Tasks,
+    EndTask { id: TabId },
+    /// The names of the fonts on this computer.
+    Fonts,
+    Assist { ask: AssistCommand },
     /// How one of the window's own short animations came out.
     Pace { smooth: bool },
     /// Another folder for downloads, or the usual one again.
@@ -840,6 +891,33 @@ pub enum Panel {
     Bookmarks,
     Media,
     Customize,
+    Assistant,
+    Tasks,
+}
+
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum AssistCommand {
+    On { on: bool },
+    Who { who: browser_core::assistant::Who },
+    Model { model: String },
+    Here { model: String },
+    /// An empty one forgets the key.
+    Key { key: String },
+    /// Which models are on this computer.
+    Look,
+    Skill { old: Option<String>, name: String, text: String },
+    DropSkill { name: String },
+    Ask { text: String, page: bool },
+    Stop,
+    Forget,
+}
+
+/// Neither the key nor a question may end up in a message about a mistake.
+impl std::fmt::Debug for AssistCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AssistCommand")
+    }
 }
 
 /// What can be done about newer releases, and about being the usual browser.
@@ -928,6 +1006,10 @@ pub fn dispatcher() -> HWND {
 }
 
 pub fn post(event: Event) {
+    // A page can say this many times before anybody listens, and once is enough.
+    if let Event::Changed(tab) = event && QUEUE.with_borrow(|q| q.iter().any(|e| matches!(e, Event::Changed(t) if *t == tab))) {
+        return;
+    }
     QUEUE.with_borrow_mut(|q| q.push_back(event));
     unsafe {
         let _ = PostMessageW(Some(dispatcher()), WM_DRAIN, WPARAM(0), LPARAM(0));
@@ -961,6 +1043,26 @@ pub fn focus_timer(after: Option<u64>) {
 }
 
 pub const LOOK_TIMER: usize = usize::MAX - 3;
+
+pub const STIR_TIMER: usize = usize::MAX - 5;
+
+pub const CROWD_TIMER: usize = usize::MAX - 6;
+
+/// Wakes us once after this many milliseconds. Asking again before that changes nothing about it.
+pub fn wake_once(timer: usize, after: u32) {
+    if WAKING.with_borrow(|w| !w.contains(&timer)) && unsafe { windows::Win32::UI::WindowsAndMessaging::SetTimer(Some(dispatcher()), timer, after, None) } != 0 {
+        WAKING.with_borrow_mut(|w| w.push(timer));
+    }
+}
+
+/// The timer that rang.
+pub fn woken(timer: usize) {
+    WAKING.with_borrow_mut(|w| w.retain(|t| *t != timer));
+    unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(dispatcher()), timer); }
+    post(if timer == STIR_TIMER { Event::Stirred } else { Event::Crowded });
+}
+
+thread_local! { static WAKING: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) }; }
 
 /// Looks now and then while a page is in front, so that nothing runs otherwise.
 pub fn look_timer(on: bool) {

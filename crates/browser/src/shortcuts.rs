@@ -13,7 +13,7 @@ pub enum Shortcut {
     FocusAddress, Search, Home, Reload, HardReload, Stop, Back, Forward,
     Find, FindNext, FindPrevious, Print, SavePage, DevTools,
     Favorite, Favorites, History, Downloads, ClearData, Help, Settings,
-    ZoomIn, ZoomOut, ZoomReset, NextProfile, Profile(usize),
+    ZoomIn, ZoomOut, ZoomReset, NextProfile, Profile(usize), TaskManager,
 }
 
 impl Shortcut {
@@ -300,6 +300,7 @@ fn standard(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<Shortcut> {
         (false, true, true) if letter == 'N' => SplitView,
         (false, _, false) => match key {
             ESCAPE if !shift => Stop,
+            ESCAPE => TaskManager,
             F1 => Help,
             F3 if shift => FindPrevious,
             F3 => FindNext,
@@ -375,7 +376,7 @@ mod tests {
         assert_eq!([ctrl('R'), plain(0x74), ctrl_shift('R'), ctrl(0x74u32)], [Reload, Reload, HardReload, HardReload].map(Some));
         assert_eq!([ctrl('F'), ctrl('G'), ctrl('P'), ctrl('S')], [Find, FindNext, Print, SavePage].map(Some));
         assert_eq!([ctrl('0'), ctrl(0xBBu32), ctrl(0xBDu32)], [ZoomReset, ZoomIn, ZoomOut].map(Some));
-        assert_eq!([shortcut(0x24, false, false, true), plain(0x7A), plain(0x1B)], [Home, FullScreen, Stop].map(Some));
+        assert_eq!([shortcut(0x24, false, false, true), plain(0x7A), plain(0x1B), shortcut(0x1B, false, true, false)], [Home, FullScreen, Stop, TaskManager].map(Some));
     }
 
     #[test]

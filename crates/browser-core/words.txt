@@ -787,7 +787,6 @@ No passwords were found in that file. It should be the CSV file that your other 
 1 password was brought in. Delete the file now, as anyone can read it. | تم استيراد كلمة مرور واحدة. احذف الملف الآن، فأي شخص يستطيع قراءته. | Se importó 1 contraseña. Elimina ya el archivo, porque cualquiera puede leerlo.
 {0} passwords were brought in. Delete the file now, as anyone can read it. | تم استيراد {0} كلمات مرور. احذف الملف الآن، فأي شخص يستطيع قراءته.^تم استيراد {0} كلمة مرور. احذف الملف الآن، فأي شخص يستطيع قراءته.^تم استيراد كلمتي مرور. احذف الملف الآن، فأي شخص يستطيع قراءته. | Se importaron {0} contraseñas. Elimina ya el archivo, porque cualquiera puede leerlo.
 Windows couldn't look for screens. Try Windows key + K. | تعذّر على Windows البحث عن شاشات. جرّب مفتاح Windows + K. | Windows no pudo buscar pantallas. Prueba con la tecla Windows + K.
-Open a website first, then try the task manager again. | افتح موقعًا أولًا ثم جرّب مدير المهام مرة أخرى. | Abre primero un sitio y vuelve a probar el administrador de tareas.
 The picture of the page couldn't be copied. Try again. | تعذّر نسخ صورة الصفحة. حاول مرة أخرى. | No se pudo copiar la imagen de la página. Inténtalo de nuevo.
 A picture of the page was copied. Paste it wherever you like. | نُسخت صورة الصفحة. الصقها حيثما تريد. | Se copió una imagen de la página. Pégala donde quieras.
 There is no link to copy here. | لا يوجد رابط لنسخه هنا. | Aquí no hay ningún enlace que copiar.
@@ -1397,3 +1396,102 @@ Dust only reads the files of other browsers. Cookies stay there, so you sign in 
 Other browsers | متصفحات أخرى | Otros navegadores
 Close it to bring in its open tabs too. | أغلقه لتستورد علامات تبويبه المفتوحة أيضًا. | Ciérralo para traer también sus pestañas abiertas.
 Look again | البحث مرة أخرى | Buscar de nuevo
+As each site wants | كما يريد كل موقع | Como quiera cada sitio
+Dust itself | Dust نفسه | Dust
+The engine | المحرّك | El motor
+Graphics | الرسومات | Gráficos
+Network and sound | الشبكة والصوت | Red y sonido
+Windows lists these under the name of the engine, because every site runs in a process of its own. If one stops, the others go on. All of them belong to Dust and end with it. | يعرضها Windows باسم المحرّك لأن كل موقع يعمل في عملية مستقلة، فإذا توقف أحدها استمر الباقي. وكلها تابعة لـ Dust وتنتهي معه. | Windows los muestra con el nombre del motor, porque cada sitio funciona en un proceso propio. Si uno se detiene, los demás siguen. Todos pertenecen a Dust y terminan con él.
+{0} MB in {1} processes. | {0} م.ب في {1} عملية. | {0} MB en {1} procesos.
+{0} sleeping tabs take nothing. | {0} علامة تبويب نائمة لا تستهلك شيئًا. | {0} pestañas dormidas no ocupan nada.
+Together with {0} | مع {0} | Junto con {0}
+{0}% processor | المعالج {0}% | {0} % de procesador
+End {0} | إنهاء {0} | Finalizar {0}
+the most able | الأقدر | el más capaz
+fast and able | سريع وقادر | rápido y capaz
+the fastest and cheapest | الأسرع والأرخص | el más rápido y barato
+Summarize | تلخيص | Resumir
+Summarize this page in a few short points. | لخّص هذه الصفحة في نقاط قصيرة قليلة. | Resume esta página en unos pocos puntos breves.
+Explain simply | شرح مبسّط | Explicar fácil
+Explain what this page says in simple words, for someone new to the subject. | اشرح ما تقوله هذه الصفحة بكلمات بسيطة لشخص جديد على الموضوع. | Explica con palabras sencillas lo que dice esta página, para alguien nuevo en el tema.
+Is it a trick? | هل هي خدعة؟ | ¿Es un engaño?
+Look at this page for signs of a scam or a false claim: hurry, a price too good, an address that doesn't fit the name, requests for passwords or payment. Say what you see and how sure you are. | ابحث في هذه الصفحة عن علامات احتيال أو ادعاء كاذب: استعجال، سعر مغرٍ أكثر من اللازم، عنوان لا يطابق الاسم، طلب كلمات مرور أو دفع. قل ما تراه وما مدى تأكدك. | Busca en esta página señales de estafa o de una afirmación falsa: prisa, un precio demasiado bueno, una dirección que no encaja con el nombre, peticiones de contraseñas o pagos. Di qué ves y cuánta seguridad tienes.
+What do I agree to? | على ماذا أوافق؟ | ¿Qué acepto?
+Which terms, costs, deadlines or permissions on this page should I know before I agree? | ما الشروط أو التكاليف أو المواعيد أو الأذونات في هذه الصفحة التي يجب أن أعرفها قبل أن أوافق؟ | ¿Qué condiciones, costes, plazos o permisos de esta página debo conocer antes de aceptar?
+The answer was longer than one answer can be. Ask it to go on. | الإجابة أطول مما تسعه إجابة واحدة. اطلب منه أن يكمل. | La respuesta era más larga de lo que cabe en una. Pídele que siga.
+The model declined to answer this. | رفض النموذج الإجابة عن هذا. | El modelo no quiso responder a esto.
+Stopped. | توقّف. | Detenido.
+Nobody answered. Check your connection, or whether the model on this computer is running. | لم يصل رد. تحقق من اتصالك، أو من أن النموذج يعمل على هذا الكمبيوتر. | Nadie respondió. Revisa tu conexión o si el modelo de este equipo está en marcha.
+The key wasn't accepted. Check it in the settings. | لم يُقبل المفتاح. راجعه في الإعدادات. | No se aceptó la clave. Revísala en la configuración.
+Your account has nothing left to pay with, or asked too often. Try again later. | رصيد حسابك انتهى، أو كثرت الأسئلة. حاول لاحقًا. | Tu cuenta no tiene saldo o ha preguntado demasiado. Inténtalo más tarde.
+The service has trouble right now. Try again in a moment. | الخدمة تواجه مشكلة الآن. حاول بعد لحظات. | El servicio tiene problemas ahora. Inténtalo en un momento.
+This model isn't there. Choose another one in the settings. | هذا النموذج غير موجود. اختر غيره من الإعدادات. | Este modelo no está. Elige otro en la configuración.
+This is more than the model can read at once. Try without the page. | هذا أكثر مما يستطيع النموذج قراءته دفعة واحدة. جرّب بدون الصفحة. | Es más de lo que el modelo puede leer de una vez. Prueba sin la página.
+This question wasn't accepted. Start a new conversation and ask again. | لم يُقبل هذا السؤال. ابدأ محادثة جديدة واسأل مرة أخرى. | No se aceptó esta pregunta. Empieza una conversación nueva y pregunta otra vez.
+In private windows only a model on this computer can answer. | في النوافذ الخاصة لا يجيب إلا نموذج على هذا الكمبيوتر. | En ventanas privadas solo puede responder un modelo de este equipo.
+Choose who answers first. | اختر أولًا من يجيب. | Elige primero quién responde.
+About the page from before | عن الصفحة السابقة | Sobre la página de antes
+With "{0}": the first {1} words | مع "{0}": أول {1} كلمة | Con "{0}": las primeras {1} palabras
+With "{0}": {1} words | مع "{0}": {1} كلمة | Con "{0}": {1} palabras
+Reading… | يقرأ… | Leyendo…
+Copy the answer | نسخ الإجابة | Copiar la respuesta
+Ask about this page, or anything else. Everything stays on this computer. | اسأل عن هذه الصفحة أو عن أي شيء آخر. كل شيء يبقى على هذا الكمبيوتر. | Pregunta sobre esta página o cualquier otra cosa. Todo se queda en este equipo.
+Ask about this page, or anything else. Nothing is sent before you press Send. | اسأل عن هذه الصفحة أو عن أي شيء آخر. لا يُرسل شيء قبل أن تضغط إرسال. | Pregunta sobre esta página o cualquier otra cosa. No se envía nada hasta que pulsas Enviar.
+Ask something, or / for a skill | اسأل شيئًا، أو اكتب / لمهارة | Pregunta algo, o / para una habilidad
+Question | السؤال | Pregunta
+Send | إرسال | Enviar
+New conversation | محادثة جديدة | Nueva conversación
+Skills | المهارات | Habilidades
+Two ways: Claude with a key of your own, or a model on this computer that sends nothing away. | طريقتان: Claude بمفتاح خاص بك، أو نموذج على هذا الكمبيوتر لا يرسل شيئًا إلى الخارج. | Dos maneras: Claude con una clave tuya, o un modelo en este equipo que no envía nada fuera.
+Choose who answers | اختر من يجيب | Elegir quién responde
+Send this page along: {0} | أرسل هذه الصفحة أيضًا: {0} | Enviar también esta página: {0}
+There is no page here to send along. | لا توجد هنا صفحة لإرسالها. | Aquí no hay ninguna página que enviar.
+{0} answers on this computer. Nothing leaves it. | يجيب {0} على هذا الكمبيوتر، ولا يخرج منه شيء. | {0} responde en este equipo. Nada sale de él.
+Goes to Anthropic: your question and the words that can be seen on the page, also a draft in an editor. What stands in the boxes of forms isn't among them. | يذهب إلى Anthropic: سؤالك والكلمات الظاهرة في الصفحة، ومنها مسودة في محرّر. ولا يشمل ذلك ما في خانات النماذج. | Va a Anthropic: tu pregunta y las palabras que se ven en la página, también un borrador en un editor. Lo que hay en las casillas de formularios no se incluye.
+Goes to Anthropic: your question. | يذهب إلى Anthropic: سؤالك. | Va a Anthropic: tu pregunta.
+Assistant | المساعد | Asistente
+Key | المفتاح | Clave
+Forget the key | نسيان المفتاح | Olvidar la clave
+Your key | مفتاحك | Tu clave
+Saved, sealed with your Windows account. Dust never shows it again. | محفوظ ومشفّر بحسابك في Windows. لا يعرضه Dust مرة أخرى. | Guardada y sellada con tu cuenta de Windows. Dust no vuelve a mostrarla.
+Your account at Anthropic is billed for what you ask. The key is sealed with your Windows account and goes nowhere but to Anthropic. | تُحسب تكلفة أسئلتك على حسابك لدى Anthropic. يُشفّر المفتاح بحسابك في Windows ولا يذهب إلا إلى Anthropic. | Lo que preguntas se cobra a tu cuenta de Anthropic. La clave se sella con tu cuenta de Windows y solo va a Anthropic.
+Model | النموذج | Modelo
+Model on this computer | نموذج على هذا الكمبيوتر | Modelo en este equipo
+Looking… | جارٍ البحث… | Buscando…
+Ollama isn't running on this computer. Start it, or install it from ollama.com, and look again. | ‏Ollama لا يعمل على هذا الكمبيوتر. شغّله أو ثبّته من ollama.com ثم ابحث مرة أخرى. | Ollama no está en marcha en este equipo. Inícialo o instálalo desde ollama.com y busca de nuevo.
+Ollama runs but has no model yet. Load one there and look again. Dust never loads a model by itself. | ‏Ollama يعمل لكن ليس فيه نموذج بعد. نزّل واحدًا منه ثم ابحث مرة أخرى. لا ينزّل Dust أي نموذج من تلقاء نفسه. | Ollama está en marcha, pero aún no tiene ningún modelo. Descarga uno allí y busca de nuevo. Dust nunca descarga un modelo por su cuenta.
+Found through Ollama. Nothing you ask leaves this computer. | وُجد عبر Ollama. لا يخرج ما تسأله من هذا الكمبيوتر. | Encontrado mediante Ollama. Nada de lo que preguntas sale de este equipo.
+Name of the skill | اسم المهارة | Nombre de la habilidad
+What it should ask, for example: list the ingredients for two people | ما الذي تطلبه، مثلًا: اكتب المقادير لشخصين | Qué debe pedir, por ejemplo: haz la lista de ingredientes para dos personas
+What the skill asks | ما تطلبه المهارة | Lo que pide la habilidad
+A request you use often, under a name. Press it beside a page, or type / and its name. | طلب تستخدمه كثيرًا تحت اسم. اضغط عليه بجانب الصفحة، أو اكتب / ثم اسمه. | Una petición que usas a menudo, con un nombre. Púlsala junto a una página o escribe / y su nombre.
+AI in Google's results | الذكاء الاصطناعي في نتائج Google | IA en los resultados de Google
+As Google does it | كما يفعل Google | Como lo hace Google
+Only links | روابط فقط | Solo enlaces
+AI Mode | وضع AI | Modo IA
+"Only links" opens Google's own page without written answers. "AI Mode" sends every search to Google's assistant. This works without the switch above. | "روابط فقط" يفتح صفحة Google نفسها بدون إجابات مكتوبة. و"وضع AI" يرسل كل بحث إلى مساعد Google. يعمل هذا دون المفتاح أعلاه. | "Solo enlaces" abre la propia página de Google sin respuestas escritas. "Modo IA" envía cada búsqueda al asistente de Google. Funciona sin el interruptor de arriba.
+Your search engine is {0}. This choice is only for Google. | محرك بحثك هو {0}. هذا الاختيار لـ Google فقط. | Tu buscador es {0}. Esta opción es solo para Google.
+AI in Dust | الذكاء الاصطناعي في Dust | IA en Dust
+AI | الذكاء الاصطناعي | IA
+Off, Dust has no AI: no button, nothing sent, nothing loaded. On, an assistant stands beside the page. It reads and answers, and can't press, buy or send anything. | عند إيقافه لا يوجد ذكاء اصطناعي في Dust: لا زر، ولا إرسال، ولا تنزيل. وعند تشغيله يقف مساعد بجانب الصفحة، يقرأ ويجيب ولا يستطيع أن يضغط أو يشتري أو يرسل شيئًا. | Apagado, Dust no tiene IA: ni botón, ni envíos, ni descargas. Encendido, hay un asistente junto a la página. Lee y responde, y no puede pulsar, comprar ni enviar nada.
+Who answers | من يجيب | Quién responde
+Claude knows more. A model on this computer keeps everything here and also works in private windows. | ‏Claude يعرف أكثر. والنموذج الموجود على هذا الكمبيوتر يُبقي كل شيء هنا ويعمل أيضًا في النوافذ الخاصة. | Claude sabe más. Un modelo en este equipo lo mantiene todo aquí y también funciona en ventanas privadas.
+This computer | هذا الكمبيوتر | Este equipo
+Where to get a key | من أين تحصل على مفتاح | Dónde obtener una clave
+From your own account in the Claude Console. It isn't the same as a subscription to the Claude app. | من حسابك في Claude Console. وهو غير الاشتراك في تطبيق Claude. | Desde tu cuenta en Claude Console. No es lo mismo que una suscripción a la aplicación de Claude.
+The assistant | المساعد | El asistente
+Its button is in the toolbar. | زره في شريط الأدوات. | Su botón está en la barra de herramientas.
+Apps connected to Google's AI | التطبيقات المتصلة بذكاء Google | Aplicaciones conectadas a la IA de Google
+Google keeps these in your account, not in the browser. Its help shows how to disconnect them. | يحفظها Google في حسابك لا في المتصفح. وتشرح مساعدته كيف تفصلها. | Google las guarda en tu cuenta, no en el navegador. Su ayuda muestra cómo desconectarlas.
+Open Google's help | فتح مساعدة Google | Abrir la ayuda de Google
+Smooth scrolling | تمرير سلس | Desplazamiento suave
+Off, pages and the row of tabs move in one step. The tabs follow at once, websites when Dust was closed and opened again. | عند إيقافه تتحرك الصفحات وصف علامات التبويب دفعة واحدة. يسري ذلك على علامات التبويب فورًا، وعلى المواقع بعد إغلاق Dust وفتحه. | Apagado, las páginas y la fila de pestañas se mueven de una vez. Las pestañas cambian al momento; los sitios, cuando cierres y vuelvas a abrir Dust.
+Font of Dust | خط Dust | Fuente de Dust
+Menus, tabs and Dust's own pages. | القوائم وعلامات التبويب وصفحات Dust. | Menús, pestañas y páginas propias de Dust.
+Font of websites | خط المواقع | Fuente de los sitios
+Every website in one font. Signs and code keep their own. Counts from the next page on. | كل المواقع بخط واحد. وتحتفظ الرموز والأكواد بخطوطها. يسري بدءًا من الصفحة التالية. | Todos los sitios con una misma fuente. Los símbolos y el código conservan la suya. Vale desde la página siguiente.
+What each tab takes, and a way to end one that hangs. Shift+Esc opens it too. | ما تستهلكه كل علامة تبويب، وطريقة لإنهاء ما يتوقف عن الاستجابة. يفتحه Shift+Esc أيضًا. | Lo que ocupa cada pestaña y una manera de finalizar la que se cuelgue. Shift+Esc también lo abre.
+This doesn't look like a key. | هذا لا يبدو مفتاحًا. | Esto no parece una clave.
+Windows couldn't seal the key, so it wasn't kept. | لم يستطع Windows تشفير المفتاح، لذلك لم يُحفظ. | Windows no pudo sellar la clave, así que no se guardó.
+A skill needs a name of its own and a request. | تحتاج المهارة إلى اسم لا تحمله غيرها وإلى طلب. | Una habilidad necesita un nombre propio y una petición.
+Private tab | علامة تبويب خاصة | Pestaña privada

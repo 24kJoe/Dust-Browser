@@ -32,7 +32,9 @@ button.caption:active:enabled { scale: 1; }
 #chrome { flex: none; app-region: drag; }
 [data-frame=full] #chrome { border-bottom: 1px solid var(--line); background: var(--bar); }
 [dir=rtl] { --frame: linear-gradient(to left, var(--strip), var(--strip-end)); }
-#chrome button, #chrome input, #chrome form, .tab { app-region: no-drag; }
+/* The engine makes small windows out of what is left between these, and again whenever one of them moves.
+   So a row with many things in it is one place, not one for each: with 40 tabs that took seconds. */
+#chrome button, #chrome input, #chrome form, #tabs, #people, #kept, #buttons { app-region: no-drag; }
 #strip { display: flex; align-items: center; height: var(--strip-height); padding-inline-start: 8px; }
 [data-frame=full] #strip { background: var(--frame); }
 #captions { display: flex; align-self: stretch; margin-inline-start: auto; padding-inline-start: 48px; }
@@ -866,3 +868,39 @@ details.folder > :not(summary) { padding-inline-start: 12px; }
 .bring-hint { display: grid; justify-items: start; gap: 10px; }
 .bring-head { display: flex; align-items: end; justify-content: space-between; gap: 12px; }
 #bring .bring-head:first-child h2 { margin-top: 16px; }
+/* What each tab takes */
+#tasks { display: grid; }
+.task { min-height: 46px; }
+.task .open { flex: 1; min-width: 0; }
+.task div.open { padding: 6px 8px; }
+.task .words { display: grid; text-align: start; }
+.task .words small, .task .numbers small { color: var(--muted); font-size: 11px; }
+.task .numbers { flex: none; display: grid; justify-items: end; font-size: 12px; font-variant-numeric: tabular-nums; }
+.task .numbers b { font-weight: 600; }
+#panel .why { margin: 14px 0 0; color: var(--muted); font-size: 11.5px; line-height: 1.5; text-wrap: pretty; }
+
+/* The assistant: what was said above, and the box to ask in always at the bottom */
+#panel[data-panel=assistant] #panel-body { display: flex; flex-direction: column; padding-bottom: 0; }
+#talk { flex: 1 0 auto; display: flex; flex-direction: column; gap: 14px; padding-block: 6px 16px; }
+#talk .nothing { margin-block: auto; }
+.turn { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+#panel .turn p { max-width: 100%; color: var(--text); margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.turn small, .waiting { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
+.turn.me { justify-items: end; padding-inline-start: 36px; }
+#panel .turn.me p { padding: 8px 14px; border-radius: min(16px, var(--large)); background: var(--field); color: var(--field-text); }
+.turn .icon { width: 28px; height: 28px; font-size: 13px; }
+#asking { position: sticky; bottom: 0; display: grid; gap: 8px; margin-inline: -18px; padding: 12px 18px 16px; border-top: 1px solid var(--line); background: var(--bar); }
+#asking textarea, .skill-new textarea { width: 100%; height: auto; min-height: 60px; max-height: 220px; padding: 10px 14px; field-sizing: content; resize: none; font: inherit; font-size: 13px; line-height: 1.5; }
+#asking .choice { min-width: 0; font-size: 12px; }
+#asking .choice span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#panel #asking .why { margin: 0; }
+#asking .actions { display: flex; justify-content: flex-end; gap: 8px; }
+#asking .actions button:first-child:not([hidden]) { margin-inline-end: auto; }
+.skills { display: flex; flex-wrap: wrap; gap: 6px; }
+.skills button { height: 28px; padding: 0 12px; border-radius: 14px; background: var(--field); color: var(--field-text); font-size: 12px; }
+.setup { display: grid; justify-items: start; gap: 4px; }
+.setup .primary { height: var(--h); padding: 0 16px; border-radius: var(--pill); font-weight: 600; }
+.option > form.limit-new { flex: 0 1 340px; margin: 0; }
+#skills { padding-block: 14px; }
+.skill-new { display: grid; gap: 8px; margin-top: 12px; }
+.skill-new .actions { display: flex; justify-content: flex-end; gap: 8px; }

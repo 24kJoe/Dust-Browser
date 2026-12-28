@@ -109,7 +109,7 @@ impl App {
         tools.push(more("toolbox", "More", vec![
             others,
             vec![pin(line(24, "paint", "Customize Dust"), "customize"), line(26, "pin", "Toolbar buttons")],
-            vec![line(50, "tasks", "Task manager"), pin(line(21, "code", "Developer tools\tF12"), "devtools")],
+            vec![pin(line(50, "tasks", "Task manager\tShift+Esc"), "tasks"), pin(line(21, "code", "Developer tools\tF12"), "devtools")],
         ]));
 
         let help = more("help", "Help", vec![vec![line(72, "star", "What's new"), line(73, "help", "Help on the web"), line(16, "keyboard", "Keyboard shortcuts\tF1"), line(53, "info", "About Dust")]]);
@@ -305,13 +305,7 @@ impl App {
                     self.notice(id, "Windows couldn't look for screens. Try Windows key + K.");
                 }
             }
-            50 => {
-                let mut opened = false;
-                self.page(id, |_, core| opened = engine::task_manager(core).is_ok());
-                if !opened {
-                    self.notice(id, "Open a website first, then try the task manager again.");
-                }
-            }
+            50 => self.set_panel(id, Some(Panel::Tasks)),
             51 => self.command(id, Command::OpenStore),
             60 => {
                 self.show(id, View::Profiles);

@@ -1,5 +1,6 @@
 //! All browser state, and what happens for each event.
 
+mod assist;
 mod brought;
 mod features;
 mod frame;
@@ -67,6 +68,8 @@ const SUGGESTIONS: usize = 7;
 /// How long a page must have been out of sight before it is closed when memory is short.
 const HURRIED: Duration = Duration::from_secs(5 * 60);
 const PUT_AWAY_AFTER: Duration = Duration::from_secs(30 * 60);
+/// So long a page stays open behind the others, however many there are.
+const SEEN_JUST_NOW: Duration = Duration::from_secs(20);
 
 /// What the browser remembers between runs.
 pub struct Data {
@@ -81,6 +84,7 @@ pub struct Data {
     history: HistoryStore,
     favorites: FavoritesStore,
     settings: SettingsStore,
+    assistant: browser_core::assistant::Assistant,
     rules: SiteRules,
     passwords: Passwords,
     forms: browser_core::form_fill::Forms,
@@ -117,6 +121,7 @@ impl Data {
             history: HistoryStore::open(dir)?,
             favorites: FavoritesStore::open(dir)?,
             settings: SettingsStore::open(dir)?,
+            assistant: browser_core::assistant::Assistant::open(dir)?,
             rules: SiteRules::open(dir)?,
             passwords: { crate::shortcuts::load(dir)?; Passwords::open(dir)? },
             forms: browser_core::form_fill::Forms::open(dir)?,
@@ -233,6 +238,14 @@ impl Window {
         if let (true, Some((_, core))) = (self.ready, &self.ui) {
             unsafe {
                 let _ = core.PostWebMessageAsJson(&HSTRING::from(message.to_string()));
+            }
+        }
+    }
+
+    fn send_text(&self, message: &str) {
+        if let (true, Some((_, core))) = (self.ready, &self.ui) {
+            unsafe {
+                let _ = core.PostWebMessageAsJson(&HSTRING::from(message));
             }
         }
     }
@@ -374,11 +387,18 @@ pub struct App {
     freeing: Option<Instant>,
     /// A question to the engine about the memory is on its way.
     weighing: Option<Instant>,
+    /// With which options the engine was started.
+    engine_has: &'static str,
+    assistant: browser_core::assistant::Assistant,
+    /// What was said to the assistant in each window.
+    talks: HashMap<WindowId, assist::Talk>,
+    busy: assist::Busy,
 }
 
 impl App {
     pub fn new(data: Data, arriving: Option<Arrival>, opening: Option<HWND>) -> webview2_com::Result<Self> {
-        let environment = engine::create_environment(&data.dir, data.settings.motion(window::motion_guess(), site::now()) == Motion::Bare)?;
+        let (environment, engine_has) = engine::create_environment(&data.dir, engine::engine_options(data.settings.motion(window::motion_guess(), site::now()) == Motion::Bare, data.settings.smooth_scroll()))?;
+        crate::guard::set_font(data.settings.site_font());
         engine::ask_where(data.settings.ask_download());
         words::set(data.settings.language().unwrap_or_else(window::ui_language));
         window::set_root(crate::number_of(&data.root));
@@ -453,6 +473,10 @@ impl App {
             started: Instant::now(),
             freeing: None,
             weighing: None,
+            engine_has,
+            assistant: data.assistant,
+            talks: HashMap::new(),
+            busy: assist::Busy::default(),
             renewal: Default::default(),
             keeps_tabs: crate::update::brings_tabs_back(),
         };
@@ -785,6 +809,8 @@ impl App {
                 }
             }
             Event::Weighed(weights) => self.weighed(&weights),
+            Event::Tasks(window, weights) => self.tasks(window, &weights),
+            Event::PageText { window, number, text, page } => self.send_question(window, number, text, page),
             Event::CanGo { tab, place } => {
                 if let Some(t) = self.find_tab(tab) {
                     t.can_go = place.filter(|_| t.hidden.is_some());
@@ -955,14 +981,21 @@ impl App {
                 self.send_icon(tab);
             }
             Event::Finished { tab, id, ok, status, http } => {
+                self.too_many();
                 self.finished(tab, id, ok, status);
                 self.explain(tab, ok, status, http);
             }
             Event::Changed(tab) => {
-                if let Some(t) = self.find_tab(tab) {
-                    t.sync();
+                let Some(t) = self.find_tab(tab) else { return };
+                let playing = t.playing;
+                t.sync();
+                // Many pages change their titles all the time. While nobody sees them, the row hears of all of them together.
+                if t.hidden.is_some() && t.playing == playing {
+                    return crate::events::wake_once(crate::events::STIR_TIMER, 250);
                 }
             }
+            Event::Stirred => {}
+            Event::Crowded => self.nap(),
             Event::Connection { tab, message } => {
                 if let Some(t) = self.find_tab(tab) {
                     t.connection = Some(Connection::parse(&message));
@@ -1107,6 +1140,8 @@ impl App {
             Event::Distant(Distant::Browsers(found)) => self.browsers_found(found),
             Event::Distant(Distant::Loads { loads, apart }) => self.loads_came(loads, apart),
             Event::Distant(Distant::MemoryLow) => self.nap(),
+            Event::Distant(Distant::Assist { window, number, part, end }) => self.assist_said(window, number, &part, end),
+            Event::Distant(Distant::Models { window, found }) => self.models_found(window, found),
             Event::Distant(Distant::MenuLate(number)) => engine::menu_ready(number, None),
             Event::Distant(Distant::Shield { shield, at }) => {
                 self.shield_busy = false;
@@ -1965,6 +2000,7 @@ impl App {
             }
             Shortcut::History => self.show(id, View::History),
             Shortcut::Downloads => self.show(id, View::Downloads),
+            Shortcut::TaskManager => self.command(id, Command::Panel { name: Some(Panel::Tasks) }),
             Shortcut::PrivateWindow => self.report(|app| app.open_window(true)),
             Shortcut::NextProfile | Shortcut::Profile(_) => {
                 self.reload_profiles();
@@ -2206,8 +2242,9 @@ impl App {
         let after = self.rests().0;
         // A page that sleeps cannot tell anything.
         let awake = self.waiting_for_news();
+        let crowd = self.too_many();
         for t in self.windows.iter().flat_map(|w| &w.tabs) {
-            if !awake.contains(&t.id) && !t.asleep && !t.pinned && !t.playing && !t.loading && t.hidden.is_some_and(|since| since.elapsed() >= after)
+            if !awake.contains(&t.id) && !t.asleep && !t.pinned && !t.playing && !t.loading && (crowd.contains(&t.id) || t.hidden.is_some_and(|since| since.elapsed() >= after))
                 && !self.downloads.iter().any(|d| d.tab == t.id && d.active())
                 && let Some(core) = &t.core
             {
@@ -2215,6 +2252,35 @@ impl App {
             }
         }
         self.close_sleeping();
+    }
+
+    /// How many pages may be open at the same time, by the memory this computer has. More tabs than that are fine: their pages open when somebody looks.
+    fn most_pages(&self) -> usize {
+        if let Some(most) = window::test_setting("BROWSER_TEST_PAGES") {
+            return most as usize;
+        }
+        let most = (window::memory_built() * 3).clamp(10, 64) as usize;
+        match self.motion() {
+            Motion::Bare => 6,
+            _ if self.light() => most.min(16),
+            _ if self.settings.power() == Power::Full => most * 2,
+            _ => most,
+        }
+    }
+
+    /// The pages above that number, those first that nobody has seen for the longest time.
+    fn too_many(&self) -> HashSet<TabId> {
+        let most = self.most_pages();
+        let open: Vec<_> = self.windows.iter().filter(|w| !w.private).flat_map(|w| &w.tabs).filter(|t| t.core.is_some()).collect();
+        if open.len() <= most {
+            return HashSet::new();
+        }
+        // It takes a moment until they are asleep and then closed, and loading ones have to arrive first.
+        crate::events::wake_once(crate::events::CROWD_TIMER, if window::in_background() { 500 } else { 15_000 });
+        let just_now = if window::in_background() { Duration::from_millis(500) } else { SEEN_JUST_NOW };
+        let mut unseen: Vec<_> = open.iter().filter(|t| !t.pinned).filter_map(|t| Some((t.hidden?, t.id))).filter(|(since, _)| since.elapsed() >= just_now).collect();
+        unseen.sort();
+        unseen.into_iter().take(open.len() - most).map(|(_, id)| id).collect()
     }
 
     /// How long a page is out of sight before it sleeps, and before it is closed. The less memory there is, the sooner.
@@ -2246,8 +2312,9 @@ impl App {
     /// but only if nothing is lost by it. The engine forgets a private visit as soon as no page of it is left, so private ones stay.
     fn leaving_pages(&self) -> Vec<TabId> {
         let after = self.rests().1;
+        let crowd = if self.settings.sleep_tabs() { self.too_many() } else { HashSet::new() };
         self.windows.iter().filter(|w| !w.private).flat_map(|w| &w.tabs)
-            .filter(|t| !t.pinned && t.loses_nothing() && t.hidden.is_some_and(|since| since.elapsed() >= after) && !self.downloads.iter().any(|d| d.tab == t.id && d.active()))
+            .filter(|t| !t.pinned && t.loses_nothing() && (crowd.contains(&t.id) || t.hidden.is_some_and(|since| since.elapsed() >= after)) && !self.downloads.iter().any(|d| d.tab == t.id && d.active()))
             .map(|t| t.id).collect()
     }
 
@@ -2576,7 +2643,7 @@ impl App {
                     }
                     return self.open_own(id, page, &part);
                 }
-                let (url, fallback) = address::resolve_typed(&text, self.search_prefix(private));
+                let (url, fallback) = address::resolve_typed(&text, self.search_start(private));
                 if new_tab {
                     self.new_tab(id, None);
                 }
@@ -2628,6 +2695,10 @@ impl App {
             Command::Rules { change } => self.change_rules(id, change),
             Command::Choose { choice } => self.choose(choice),
             Command::Memory => self.say_memory(id),
+            Command::Tasks => self.ask_tasks(id),
+            Command::EndTask { id: tab } => self.end_task(tab),
+            Command::Fonts => w.send(&json!({ "type": "fonts", "names": window::fonts() })),
+            Command::Assist { ask } => self.assist(id, ask),
             Command::FreeMemory => {
                 self.freeing = Some(Instant::now());
                 self.nap();
@@ -3235,7 +3306,7 @@ impl App {
                 "language": self.settings.language(), "restore": self.settings.restore_tabs(), "frequent": self.settings.show_frequent(), "sleep": self.settings.sleep_tabs(), "passwords": self.settings.save_passwords(), "fill_asks": self.settings.fill_asks(), "autofill": self.settings.autofill(),
                 "tracking": self.settings.tracking(), "folder": self.download_folder(), "own_folder": self.settings.download_folder().is_some(), "ask_download": self.settings.ask_download(),
                 "sleep_after": self.settings.sleep_after(), "notice_sound": self.settings.notice_sound(), "notice_top": self.settings.notice_top(), "notice_text": self.settings.notice_text(), "zoom": self.settings.zoom(), "focus_minutes": self.settings.focus_minutes(), "focus_stay": self.settings.focus_stay(), "focus_hush": self.settings.focus_hush(), "focus_plain": self.settings.focus_plain(), "focus_tell": self.settings.focus_tell(), "focus_rounds": self.settings.focus_rounds(), "focus_rest": self.settings.focus_rest(), "focus_sound": self.settings.focus_sound(), "count_time": self.settings.count_time(),
-                "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "films": self.settings.films(), "films_left_out": self.settings.films_left_out(), "power": self.settings.power(), "stay_ready": self.settings.stay_ready(), "with_windows": self.with_windows, "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
+                "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "films": self.settings.films(), "films_left_out": self.settings.films_left_out(), "power": self.settings.power(), "smooth": self.settings.smooth_scroll(), "site_font": self.settings.site_font().unwrap_or_default(), "search_ai": self.settings.search_ai(), "assistant": self.assistant_state(), "stay_ready": self.settings.stay_ready(), "with_windows": self.with_windows, "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
                 "swatches": SWATCHES, "buttons": BUTTONS, "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
         });
         let text = state.to_string();
@@ -3244,7 +3315,7 @@ impl App {
         } else { format!("{} - Dust", t.label()) };
         let w = &mut self.windows[i];
         if w.ready && w.last_state != text {
-            w.send(&state);
+            w.send_text(&text);
             w.last_state = text;
             unsafe {
                 let _ = SetWindowTextW(w.hwnd, &HSTRING::from(title));

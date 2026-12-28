@@ -31,6 +31,8 @@ const pages = {
   "/box?typed": `<title>Typed</title><input id="box">`,
   "/icon": `<title>Icon</title><link rel="icon" href="/dot.png"><input id="box" value="hello world"><p>text</p>`,
   "/article": `<title>Story</title><meta name="author" content="A. Writer"><nav><p>${"Menu words that nobody wants to read here at all. ".repeat(3)}</p></nav><article><h1>The story</h1>${["First", "Second", "Third", "Fourth"].map(n => `<p>${n} part. ${"This is a sentence of the story, long enough to read. ".repeat(6)}</p>`).join("")}<h2>&lt;b&gt;Later&lt;/b&gt;</h2><blockquote>Someone said it.</blockquote><pre>let x = 1;</pre></article><footer><p>${"Footer words. ".repeat(9)}</p></footer>`,
+  "/letters": `<title>Letters</title><style>.icon { font-family: Signs }</style><p>Words</p><code>code</code><span class="icon">x</span>`,
+  "/typed-secrets?secret=1": `<title>Typed secrets</title><p>Seen words</p><p style="display:none">hidden words</p><input value="typed-in name"><input type="password" value="typed-in password"><textarea>typed-in text</textarea>`,
   "/busy": `<title>Busy</title><script>window.n = 0; setInterval(() => n++, 50)</script>`,
   "/player": `<title>Player</title><audio id="a" loop src="/tone.wav"></audio><script>navigator.mediaSession.metadata = new MediaMetadata({ title: "A <b>song</b>", artist: "The band" })</script>`,
   "/login": `<title>Login</title><form action="/second"><input id="user" name="user" autocomplete="username"><input id="pass" type="password" name="pass" autocomplete="current-password"><button id="go">Go</button></form>`,
@@ -110,7 +112,25 @@ const lists = { "/list/easylist/easyprivacy.txt": "||follow.test^", "/list/easyl
 const adRequests = [], leakRequests = [];
 // The search engine's ideas for what is being typed. Some words are answered late.
 const guessed = [];
+// A service that answers like the real ones, for the assistant.
+const asked = [];
+function answerAsked(req, res, body) {
+  const last = body.messages.at(-1).content, text = typeof last === "string" ? last : last.at(-1).text;
+  asked.push({ path: req.url, headers: req.headers, body });
+  if (req.url === "/api/chat") { res.writeHead(200, { "Content-Type": "application/x-ndjson" }); return res.end(`{"message":{"content":"From "}}\n{"message":{"content":"here."}}\n{"done":true,"done_reason":"stop"}\n`); }
+  const status = Number(/^status (\d+)/.exec(text)?.[1] ?? 200); res.writeHead(status, { "Content-Type": status === 200 ? "text/event-stream" : "application/json" });
+  if (status !== 200) return res.end(`{"type":"error","error":{"type":"some_error"}}`);
+  const say = (type, more) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`), part = words => say("content_block_delta", { index: 1, delta: { type: "text_delta", text: words } }), end = why => { say("message_delta", { delta: { stop_reason: why } }); say("message_stop"); res.end(); };
+  say("message_start", { message: {} }); say("content_block_delta", { index: 0, delta: { type: "thinking_delta", thinking: "never shown" } });
+  if (text === "refuse") return end("refusal");
+  if (text === "slowly") { const more = setInterval(() => part("word "), 50); return res.on("close", () => clearInterval(more)); }
+  part("Plain <b>answer</b>, ");
+  if (text === "break off") return void setTimeout(() => res.destroy(), 100);
+  setTimeout(() => { part("second half."); end(text === "too long" ? "max_tokens" : "end_turn"); }, 120);
+}
 const server = createServer((req, res) => {
+  if (req.url === "/api/tags") { res.writeHead(200, { "Content-Type": "application/json" }); return res.end(`{"models":[{"name":"tiny:latest"}]}`); }
+  if (req.method === "POST" && ["/v1/messages", "/api/chat"].includes(req.url)) { let all = ""; req.on("data", d => { all += d; }); return void req.on("end", () => answerAsked(req, res, JSON.parse(all))); }
   if (req.url.startsWith("/complete?q=")) {
     const words = decodeURIComponent(req.url.slice(12));
     guessed.push({ words, cookie: req.headers.cookie });
@@ -168,7 +188,7 @@ const freePort = () => new Promise((ok, no) => { const s = net.createServer(); s
 async function launch(...more) {
   const launchAt=Date.now();
   debugPort = await freePort(); // parts run at the same time
-  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_STORE: base, BROWSER_TEST_UPDATE_KEY: makerKey, BROWSER_TEST_HOME: path.join(dir, "home"), BROWSER_TEST_MOUSE: path.join(dir, "mouse"), BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), BROWSER_TEST_ARGUMENTS:
+  child = spawn(exe, ["--data-dir", dir, ...more], { env: { ...process.env, ...(withKeys ? {} : { BROWSER_TEST_BACKGROUND: "1", BROWSER_TEST_STORE: base, BROWSER_TEST_ASSISTANT: String(port), BROWSER_TEST_UPDATE_KEY: makerKey, BROWSER_TEST_HOME: path.join(dir, "home"), BROWSER_TEST_MOUSE: path.join(dir, "mouse"), BROWSER_TEST_LEFT: String(5000 + 3000 * wantedPart), BROWSER_TEST_SLEEP_MS: process.env.BROWSER_TEST_SLEEP_MS ?? "3600000" }), BROWSER_TEST_ARGUMENTS:
     `--remote-debugging-port=${debugPort} --host-resolver-rules="MAP silent.test:443 127.0.0.1:${silentPort},MAP www.google.com:443 127.0.0.1:${port},MAP *.test 127.0.0.1:${port}"` } });
   const mine = child;
   mine.stderr.on("data", d => console.log(`      browser: ${d}`));
@@ -2769,6 +2789,80 @@ if (!withKeys && (!wantedPart || wantedPart === 21)) {
     const back=await switchTo("first",own),warm=await switchTo(profile,own+50);await switchTo("first",own);
     console.log(`      cold profile ${cold} ms; first new tab ${tabMs} ms; back ${back} ms; warm switch ${warm} ms`);
     if(cold>10000||tabMs>1500||back>2500||warm>2500)throw Error("profile or new-tab latency exceeded its test budget");
+  });
+}
+part = 23;
+if (!withKeys && (!wantedPart || wantedPart === 23)) {
+  const settingsAt = async name => { await send("shortcut", { name: "settings" }); await until("settings", async () => run(await ui(), `!!$("options")`)); await run(await ui(), `openSection("${name}")`); };
+  const seen = async (what, expression) => until(what, async () => run(await ui(), expression));
+  const assist = (what, more = {}) => send("assist", { ask: { do: what, ...more } }), its = async () => (await state()).settings.assistant;
+  const talk = async () => run(await ui(), `$("talk")?.innerText ?? ""`), question = async text => run(await ui(), `(() => { const b = $("ask"); b.value = ${JSON.stringify(text)}; b.oninput(); b.onkeydown(new KeyboardEvent("keydown", { key: "Enter" })); })()`);
+  const answered = async (what, text) => until(what, async () => (await talk()).includes(text) && await run(await ui(), "!answering"));
+  await test("there is no AI in Dust before it is switched on, and none is left when it is switched off", async () => {
+    same([(await its()).on, await run(await ui(), `!!document.querySelector('#buttons [data-button="assistant"]')`)], [false, false], "at first");
+    await settingsAt("ai"); await seen("section", `$("options").textContent.includes("AI in Dust")`); await shot("ai-off");
+    same(await run(await ui(), `[...document.querySelectorAll("#options .option")].filter(n => n.offsetHeight).length`), 3, "only the switch and what belongs to Google");
+    await assist("ask", { text: "hello", page: false }); await sleep(500); same(asked.length, 0, "nobody was asked");
+    await run(await ui(), `document.querySelector('#options .switch').click()`); await until("on", async () => (await its()).on); await seen("button", `!!document.querySelector('#buttons [data-button="assistant"]')`); await shot("ai-on");
+    await assist("on", { on: false }); await until("off", async () => !(await its()).on); await seen("no button", `!document.querySelector('#buttons [data-button="assistant"]')`);
+  });
+  await test("the assistant reads the page it is shown, answers bit by bit, and keeps the key sealed", async () => {
+    await assist("on", { on: true }); await go(base + "/typed-secrets?secret=1", "Typed secrets"); await send("panel", { name: "assistant" }); await seen("asks who answers", `!!$("ask") && $("ask").disabled`); await shot("ai-setup");
+    const key = "sk-ant-test-" + stamp; await assist("key", { key: "two\r\nlines" }); await sleep(300); same((await its()).key, false, "a key with a line of its own"); await assist("key", { key }); await until("has a key", async () => (await its()).key === true);
+    const kept = fs.readFileSync(path.join(dir, "assistant.json"), "utf8"); same([kept.includes(key), JSON.stringify(await state()).includes(key)], [false, false], "the key can be read nowhere");
+    await question("What is it about?"); await answered("answer", "Plain <b>answer</b>, second half."); await shot("ai-answer");
+    const [{ headers, body, path: at }] = asked; same([at, headers["x-api-key"], headers["anthropic-version"], headers["anthropic-beta"]], ["/v1/messages", key, "2026-10-21", "server-side-fallback-2026-07-01"], "how it is asked");
+    same([body.model, body.stream, body.fallbacks, body.messages.length, body.messages[0].content[1].text], ["claude-opus-5-6", true, "default", 1, "What is it about?"], "what is asked");
+    const page = body.messages[0].content[0]; same([page.type, page.context.includes("secret="), page.source.data.includes("Seen words"), page.source.data.includes("typed-in"), page.source.data.includes("hidden words")], ["document", false, true, false, false], "what goes along");
+    await question("And then?"); await until("second", () => asked.length === 2); await answered("second answer", "And then?"); const next = asked[1].body.messages;
+    same([next.length, typeof next[2].content, next[1].content], [3, "string", "Plain <b>answer</b>, second half."], "the page goes along once"); same(next[0], body.messages[0], "nothing before is changed");
+  });
+  await test("the assistant says why there is no answer, can be stopped, and forgets", async () => {
+    await run(await ui(), "forgetTalk()");
+    for (const [text, why] of [["status 401", "key wasn't accepted"], ["status 429", "nothing left"], ["status 529", "has trouble"], ["refuse", "declined"], ["too long", "longer than one answer"], ["break off", "Nobody answered"]]) { await question(text); await answered(text, why); }
+    const before = asked.length; await question("slowly"); await until("begins", async () => (await talk()).includes("word ")); await run(await ui(), `document.querySelector("#asking > .actions .primary").click()`); await answered("stopped", "Stopped."); same(asked.length, before + 1, "once");
+    await run(await ui(), "forgetTalk()"); await question("fresh"); await answered("fresh", "second half"); same(asked.at(-1).body.messages.length, 1, "nothing from before");
+  });
+  await test("skills are kept, called by name, and a model on this computer gets no key", async () => {
+    await assist("skill", { old: null, name: "Shopping", text: "List what to buy." }); await until("kept", async () => (await its()).skills.length === 1); await assist("skill", { old: null, name: "shopping", text: "again" }); await sleep(300); same((await its()).skills.length, 1, "one of each name");
+    await question("/shopping for two"); await until("asked", () => JSON.stringify(asked.at(-1).body).includes("List what to buy.\\nfor two")); await seen("done", "!answering");
+    await assist("who", { who: "Here" }); await assist("look"); await until("model", async () => (await its()).here === "tiny:latest"); await run(await ui(), "forgetTalk()"); await question("Local?"); await answered("local", "From here."); const last = asked.at(-1);
+    same([last.path, last.headers["x-api-key"], last.body.model, last.body.messages[0].role], ["/api/chat", undefined, "tiny:latest", "system"], "asked here"); await settingsAt("ai"); await seen("skill", `$("skills").textContent.includes("Shopping")`); await shot("ai-settings");
+    await assist("drop_skill", { name: "Shopping" }); await until("gone", async () => !(await its()).skills.length); await assist("who", { who: "Claude" }); await assist("key", { key: "" }); await until("forgotten", async () => !(await its()).key);
+    same(JSON.parse(fs.readFileSync(path.join(dir, "assistant.json"), "utf8")).key, "", "gone from the disk"); await assist("on", { on: false }); await until("panel closed", async () => !(await state()).panel);
+  });
+  await test("Google can answer with links only, or in its AI Mode, and other engines are left alone", async () => {
+    const searched = async words => { await send("go", { text: words }); return until("searched " + words, async () => { const a = decodeURIComponent((await state()).address); return a.includes(words.replaceAll(" ", "+")) || a.includes(words) ? a : false; }); };
+    await send("set_search", { name: "Google" }); await send("choose", { choice: { search_ai: "Links" } }); same((await searched("quiet words")).includes("udm=14"), true, "links"); same((await state()).settings.engine, "Google", "still Google");
+    await send("choose", { choice: { search_ai: "Mode" } }); same((await searched("other words")).includes("udm=50"), true, "AI Mode"); await send("choose", { choice: { search_ai: "Usual" } }); same((await searched("usual words")).includes("udm="), false, "usual");
+  });
+  await test("the letters of Dust and of all websites can be any font of this computer", async () => {
+    await settingsAt("look"); await seen("fonts", `fontNames?.length > 20`); const font = await run(await ui(), `fontNames.find(n => n === "Georgia") ?? fontNames[0]`);
+    await run(await ui(), `setLook(l => { l.style.font = "own:${font}"; })`); await seen("Dust", `getComputedStyle(document.body).fontFamily.includes("${font}")`); await shot("font-own");
+    await run(await ui(), `setLook(l => { l.style.font = 'own:x"; } body { display: none'; })`); await seen("nothing that breaks out", `state.look.style.font === "dust"`);
+    await send("choose", { choice: { site_font: font } }); await until("kept", async () => (await state()).settings.site_font === font); await go(base + "/letters", "Letters"); const of = async name => run(await site("/letters"), `getComputedStyle(document.querySelector("${name}")).fontFamily`);
+    await until("site", async () => (await of("p")).includes(font)); same([(await of("code")).includes(font), (await of(".icon")).includes(font)], [false, false], "code and signs keep theirs"); await shot("font-site", await site("/letters"));
+    await send("choose", { choice: { site_font: "" } }); await until("usual", async () => (await state()).settings.site_font === ""); await go(base, "Home"); await go(base + "/letters", "Letters"); same((await of("p")).includes(font), false, "its own again");
+  });
+  await test("Dust's own task manager names every tab, and ends one without touching the others", async () => {
+    await go(base + "/busy", "Busy"); const busy = (await state()).active; await send("go", { text: base.replace("127.0.0.1", "localhost") + "/second", new_tab: true }); await until("second", async () => (await state()).tabs.some(t => t.title === "Second"));
+    await send("panel", { name: "tasks" }); await seen("both", `["Busy", "Second", "The engine", "Dust itself"].every(n => $("tasks")?.textContent.includes(n))`); await sleep(2500); await shot("tasks");
+    const all = await run(await ui(), `$("tasks-all").textContent`); if (!/^[\d,]+ MB in \d+ processes/.test(all)) throw Error("the sum: " + all);
+    await send("end_task", { id: busy }); await until("ended", async () => { await send("select_tab", { id: busy }); return (await state()).view === "crashed"; }); same((await state()).tabs.some(t => t.title === "Second"), true, "the other one"); same(await run(await site("/second"), "1 + 1"), 2, "goes on");
+    await send("panel", { name: null }); await until("closed", async () => !(await state()).panel);
+  });
+  await test("smooth scrolling can be switched off, for the tabs at once and for websites with the next start", async () => {
+    const line = async () => (await cdp(await ui(), "Browser.getBrowserCommandLine")).result?.arguments?.join(" ") ?? ""; const note = path.join(dir, "bare-engine"), had = fs.existsSync(note);
+    await send("choose", { choice: { smooth_scroll: false } }); await until("off", async () => (await state()).settings.smooth === false);
+    for (let i = 0; i < 25; i++) await send("new_tab"); await until("many", async () => (await state()).tabs.length > 25); const turn = async by => run(await ui(), `(() => { const t = $("tabs"), was = t.scrollLeft; t.onwheel(new WheelEvent("wheel", { deltaY: ${by}, cancelable: true })); return [was, t.scrollLeft]; })()`);
+    const [was, now] = await turn(-200); same(was - now, 200, "in one step"); await stop(); await launch(); same(fs.readFileSync(note, "utf8").trim().split(" ").at(-1), "--disable-smooth-scrolling", "started so");
+    await send("choose", { choice: { smooth_scroll: true } }); await until("on", async () => (await state()).settings.smooth); if (!had) { const [a, b] = await turn(-200); if (a - b >= 200) throw Error("it doesn't glide"); }
+    await stop(); await launch(); same(fs.existsSync(note), had, "as before");
+  });
+  await test("a hundred tabs answer at once, and only as many pages stay as the memory can carry", async () => {
+    await stop(); process.env.BROWSER_TEST_PAGES = "8"; await launch(); for (let i = 0; i < 100; i++) await send("open_behind", { url: base + "/second?" + i }); await until("hundred", async () => (await state()).tabs.length > 100, 60000);
+    await until("few pages", async () => (await targets()).filter(t => t.url.includes("/second?")).length <= 10, 60000); const at = Date.now(), first = (await state()).tabs.find(t => t.title === "Second" || t.title).id; await send("select_tab", { id: first }); await until("chosen", async () => (await state()).active === first);
+    const took = Date.now() - at; console.log(`      another tab after ${took} ms`); if (took > 1500) throw Error("too slow"); await stop(); delete process.env.BROWSER_TEST_PAGES;
   });
 }
 } catch (e) { failed++; console.log(e.message); } finally {

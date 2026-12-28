@@ -57,11 +57,19 @@ const PLAIN_TOOLS: &str = "--disable-features=SkiaGraphite,msEdgeCSSCopilot,msEd
 /// For the oldest computers: sites hear that little movement is wanted, and pages scroll in one step.
 /// Fewer processes and the engine's own mode for small devices were measured too, and saved nothing.
 const BARE_ENGINE: &str = " --force-prefers-reduced-motion --disable-smooth-scrolling";
+/// Pages scroll in one step, because the person wants it so. The engine has no way to change this while it runs.
+const ONE_STEP: &str = " --disable-smooth-scrolling";
 
-/// Which of the two engines may start. One that is still leaving can't be joined with other options, so it is waited for, but not for long.
-fn may_be_bare(data_dir: &Path, wanted: bool) -> bool {
+/// What the engine should be started with.
+pub fn engine_options(bare: bool, smooth: bool) -> &'static str {
+    match (bare, smooth) { (true, _) => BARE_ENGINE, (_, false) => ONE_STEP, _ => "" }
+}
+
+/// With which options the engine may start. One that is still leaving can't be joined with others, so it is waited for, but not for long.
+fn may_start_as(data_dir: &Path, wanted: &'static str) -> &'static str {
     let (note, lock) = (data_dir.join("bare-engine"), data_dir.join("Engine/EBWebView/lockfile"));
-    let last = note.exists();
+    // An empty note is from a version that only knew one kind.
+    let last = match std::fs::read_to_string(&note) { Ok(n) if n == ONE_STEP => ONE_STEP, Ok(_) => BARE_ENGINE, Err(_) => "" };
     if wanted == last {
         return last;
     }
@@ -73,12 +81,13 @@ fn may_be_bare(data_dir: &Path, wanted: bool) -> bool {
         }
         std::thread::sleep(std::time::Duration::from_millis(50));
     }
-    let noted = if wanted { std::fs::write(&note, "") } else { std::fs::remove_file(&note) };
+    let noted = if wanted.is_empty() { std::fs::remove_file(&note) } else { std::fs::write(&note, wanted) };
     if noted.is_ok() { wanted } else { last }
 }
 
-pub fn create_environment(data_dir: &Path, bare: bool) -> webview2_com::Result<ICoreWebView2Environment> {
-    let bare = if may_be_bare(data_dir, bare) { BARE_ENGINE } else { "" };
+/// Also tells which options it has in truth.
+pub fn create_environment(data_dir: &Path, wanted: &'static str) -> webview2_com::Result<(ICoreWebView2Environment, &'static str)> {
+    let bare = may_start_as(data_dir, wanted);
     let options = CoreWebView2EnvironmentOptions::default();
     unsafe {
         options.set_allow_single_sign_on_using_os_primary_account(false);
@@ -105,7 +114,7 @@ pub fn create_environment(data_dir: &Path, bare: bool) -> webview2_com::Result<I
             Ok(())
         }),
     )?;
-    Ok(rx.recv().map_err(|_| webview2_com::Error::SendError)??)
+    Ok((rx.recv().map_err(|_| webview2_com::Error::SendError)??, bare))
 }
 
 pub fn create_view(
@@ -268,6 +277,7 @@ pub fn setup_interface(
                     Some("parts.js") => Some((include_str!("../ui/parts.js"), "text/javascript")),
                     Some("time.js") => Some((include_str!("../ui/time.js"), "text/javascript")),
                     Some("passwords.js") => Some((include_str!("../ui/passwords.js"), "text/javascript")),
+                    Some("assist.js") => Some((include_str!("../ui/assist.js"), "text/javascript")),
                     Some("settings.js") => Some((include_str!("../ui/settings.js"), "text/javascript")),
                     Some("ui.js") => Some((include_str!("../ui/ui.js"), "text/javascript")),
                     _ => None,
@@ -871,6 +881,15 @@ pub fn read_article(core: &ICoreWebView2, tab: TabId, show: bool) -> Result<()> 
     unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/reader.js")), &done) }
 }
 
+/// The words that can be seen on the page. What is typed into its boxes is not among them, nor what it hides.
+pub fn read_text(core: &ICoreWebView2, then: impl Fn(String) + 'static) -> Result<()> {
+    let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+        then(serde_json::from_str(&answer).unwrap_or_default());
+        Ok(())
+    }));
+    unsafe { core.ExecuteScript(w!("(document.body?.innerText ?? '').replace(/[ \\t\\u00a0]+/g, ' ').replace(/\\n\\s*\\n\\s*/g, '\\n\\n').slice(0, 500000)"), &done) }
+}
+
 /// The original document from the engine's resource cache. Never refetch it:
 /// doing so could change the page or repeat a form submission.
 pub fn read_source(core: &ICoreWebView2, window: WindowId, url: String) -> Result<()> {
@@ -1023,12 +1042,22 @@ pub fn frame_of(core: &ICoreWebView2) -> Option<u32> {
 /// Asks how much memory everything takes. Fails with engines that can't tell.
 pub fn weigh(environment: &ICoreWebView2Environment, then: impl Fn(Weights) + 'static) -> Result<()> {
     let done = GetProcessExtendedInfosCompletedHandler::create(Box::new(move |_, list| {
-        let mut weights = Weights { all: crate::window::memory_of(std::process::id()), ..Default::default() };
+        let own = crate::window::memory_of(std::process::id());
+        let mut weights = Weights { all: own, parts: vec![Part { process: std::process::id(), kind: PartKind::Dust, bytes: own, pages: Vec::new() }], ..Default::default() };
         let Some(list) = list else { then(weights); return Ok(()) };
         for i in 0..get(|v| unsafe { list.Count(v) }) {
             let Ok(process) = (unsafe { list.GetValueAtIndex(i) }) else { continue };
             let Ok(info) = (unsafe { process.ProcessInfo() }) else { continue };
-            let bytes = crate::window::memory_of(get(|v| unsafe { info.ProcessId(v) }) as u32);
+            let number = get(|v| unsafe { info.ProcessId(v) }) as u32;
+            let bytes = crate::window::memory_of(number);
+            let mut kind = COREWEBVIEW2_PROCESS_KIND::default();
+            let _ = unsafe { info.Kind(&mut kind) };
+            let kind = match kind {
+                COREWEBVIEW2_PROCESS_KIND_BROWSER => PartKind::Engine,
+                COREWEBVIEW2_PROCESS_KIND_RENDERER => PartKind::Page,
+                COREWEBVIEW2_PROCESS_KIND_GPU => PartKind::Graphics,
+                _ => PartKind::Helper,
+            };
             weights.all += bytes;
             let mut pages = std::collections::HashSet::new();
             // The engine's iterator doesn't keep its list alive, and reading on without it ends the program.
@@ -1045,6 +1074,7 @@ pub fn weigh(environment: &ICoreWebView2Environment, then: impl Fn(Weights) + 's
                     if !flag(|v| unsafe { frames.MoveNext(v) }) { break }
                 }
             }
+            weights.parts.push(Part { process: number, kind, bytes, pages: pages.iter().copied().collect() });
             // A process with two pages stays when one of them is closed.
             if pages.len() == 1 {
                 for page in pages { *weights.pages.entry(page).or_default() += bytes; }
@@ -1246,11 +1276,6 @@ pub fn picture(core: &ICoreWebView2, tab: TabId) -> Result<()> {
         Ok(())
     }));
     unsafe { core.CallDevToolsProtocolMethod(w!("Page.captureScreenshot"), w!("{\"format\":\"png\"}"), &done) }
-}
-
-/// The engine's own list of what its pages and extensions use.
-pub fn task_manager(core: &ICoreWebView2) -> Result<()> {
-    unsafe { core.cast::<ICoreWebView2_6>()?.OpenTaskManagerWindow() }
 }
 
 /// What our own views show before their page is drawn.

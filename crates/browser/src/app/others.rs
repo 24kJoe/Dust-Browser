@@ -431,11 +431,17 @@ impl App {
         // The tests want to see it end, but for the one that is about this.
         let may = !window::in_background() || window::test_setting("BROWSER_TEST_WAIT_MS").is_some();
         // A new version is put in place when Dust ends.
-        if may && (self.settings.stay_ready() || self.with_windows) && !self.leaves && !self.keeps_tabs && self.person != GUEST && !self.renewal.is_ready() && self.finishing.is_empty() {
+        if may && (self.settings.stay_ready() || self.with_windows) && !self.leaves && !self.keeps_tabs && self.person != GUEST && !self.renewal.is_ready() && self.finishing.is_empty()
+            // The next start may only have other options of the engine once this one is gone.
+            && self.engine_wanted() == self.engine_has {
             self.begin_waiting();
         } else {
             window::quit();
         }
+    }
+
+    fn engine_wanted(&self) -> &'static str {
+        engine::engine_options(self.settings.motion(window::motion_guess(), site::now()) == Motion::Bare, self.settings.smooth_scroll())
     }
 
     pub fn begin_waiting(&mut self) {

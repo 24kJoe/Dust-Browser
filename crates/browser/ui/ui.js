@@ -218,8 +218,8 @@ function turnTabs() {
   shownActive = shownOrder = null;
 }
 $("tab-list").onclick = () => send("tab_list", startOfNode($("tab-list")));
-const groupOf = tab => state.groups.find(g => g.id === tab.group);
-const orderOf = tabs => tabs.map(t => `${t.id}${t.pinned ? "p" : ""}${t.group ?? ""}${groupOf(t)?.folded ? "f" : ""}${groupOf(t)?.away ? "a" : ""}`).join();
+const groupOf = tab => tab.group == null ? undefined : state.groups.find(g => g.id === tab.group);
+const orderOf = tabs => tabs.map(t => { const group = groupOf(t); return `${t.id}${t.pinned ? "p" : ""}${t.group ?? ""}${group?.folded ? "f" : ""}${group?.away ? "a" : ""}`; }).join();
 /** The tabs that are in the row. The ones of groups that were put away come after them. */
 const inRow = () => state.tabs.filter(t => !groupOf(t)?.away);
 /** Where every tab is in the row, counted from where the row starts. */
@@ -251,8 +251,9 @@ function showTabs() {
     const widths = new Map();
     for (const [id, { node }] of tabNodes) { before.set(id, edgeOf(node)); widths.set(id, lengthOf(node)); }
     bar.classList.remove("sorting");
-    for (const t of tabNodes.values()) { t.node.style.transform = ""; t.slide?.cancel(); }
-    for (const id of [...tabNodes.keys()]) if (!state.tabs.some(t => t.id === id)) {
+    for (const t of tabNodes.values()) { if (t.node.style.transform) t.node.style.transform = ""; t.slide?.cancel(); t.slide = null; }
+    const here = new Set(state.tabs.map(t => t.id));
+    for (const id of [...tabNodes.keys()]) if (!here.has(id)) {
       removeTab(id, { [sideways ? "top" : "left"]: `${before.get(id) - row}px`, [sideways ? "height" : "width"]: `${widths.get(id)}px` });
       before.delete(id);
     }
@@ -267,6 +268,11 @@ function showTabs() {
     const group = groupOf(tab), first = group && group.id !== lastGroup;
     lastGroup = group?.id ?? null;
     t.group = tab.group;
+    const icon = (tab.web && tabIcons.get(tab.id)) || (ownIcons[tab.view] ?? "\uE774");
+    // With hundreds of tabs nearly all of them are as they were. A drag changes them by itself, so then every one is written again.
+    const shown = drag ? null : JSON.stringify([tab.title, tab.loading, tab.pinned, tab.asleep, tab.split, tab.playing, tab.muted, tab.id === state.active, first, group?.name, group?.color, group?.folded, group?.away, icon === t.shownIcon]);
+    if (shown && shown === t.shown) continue;
+    t.shown = shown;
     t.chip.hidden = !first || group.away;
     if (first) {
       t.chip.textContent = group.name;
@@ -283,7 +289,6 @@ function showTabs() {
     t.sound.hidden = !tab.playing && !tab.muted;
     t.sound.textContent = tab.muted ? "\uE74F" : "\uE767";
     t.sound.ariaLabel = t.sound.title = tab.muted ? tr("Unmute") : tr("Mute");
-    const icon = (tab.web && tabIcons.get(tab.id)) || (ownIcons[tab.view] ?? "\uE774");
     if (icon !== t.shownIcon) {
       t.shownIcon = icon;
       t.icon.classList.toggle("icon", !icon.startsWith("data:"));
@@ -291,21 +296,43 @@ function showTabs() {
     }
   }
   const active = tabNodes.get(state.active)?.node;
-  if (shownActive !== state.active && !drag?.live) { shownActive = state.active; active?.scrollIntoView({ inline: "nearest", block: "nearest" }); }
+  if (shownActive !== state.active && !drag?.live) { shownActive = state.active; glide = null; active?.scrollIntoView({ inline: "nearest", block: "nearest" }); }
   if (moved && shownOrder !== null) {
     for (const id of added) play(tabNodes.get(id).node, [{ opacity: 0, transform: `translateX(${-14 * WAY}px) scale(.95)` }, { opacity: 1, transform: "none" }], 180);
     // Slide every other tab from where it was to its new place. All are measured first, then all are moved.
     const slides = [...before].map(([id, left]) => [tabNodes.get(id), left - edgeOf(tabNodes.get(id).node)]);
-    for (const [t, by] of slides) if (Math.abs(by) > 0.5) t.slide = play(t.node, [{ transform: shift(by) }, { transform: "none" }], 180);
+    // Only what somebody can see moves, before or after.
+    const from = edgeOf(bar) - 60, to = from + lengthOf(bar) + 120;
+    const seen = ([t, by]) => { const now = edgeOf(t.node), wide = lengthOf(t.node); return Math.min(now, now + by) < to && Math.max(now, now + by) + wide > from; };
+    for (const [t, by] of slides.filter(s => Math.abs(s[1]) > 0.5 && seen(s))) t.slide = play(t.node, [{ transform: shift(by) }, { transform: "none" }], 180);
   }
   shownOrder = order;
 }
-$("tabs").onwheel = e => { if (sideways) return; $("tabs").scrollLeft += e.deltaY * WAY || e.deltaX; };
+/** The row glides to where the wheel sends it: at once in the right direction, and slower towards the end. Another turn only moves the goal. */
+let glide = null;
+$("tabs").onwheel = e => {
+  if (sideways || e.ctrlKey) return;
+  e.preventDefault();
+  const bar = $("tabs"), by = e.deltaY * WAY || e.deltaX, most = bar.scrollWidth - bar.clientWidth;
+  const goal = Math.max(RTL ? -most : 0, Math.min(RTL ? 0 : most, (glide?.goal ?? bar.scrollLeft) + by));
+  if (calm.matches || !state.settings.smooth || document.documentElement.classList.contains("bare-work")) { bar.scrollLeft = goal; return; }
+  if (glide) { glide.goal = goal; return; }
+  glide = { goal, at: bar.scrollLeft, last: performance.now() };
+  requestAnimationFrame(function step(now) {
+    if (!glide) return;
+    glide.at += (glide.goal - glide.at) * (1 - Math.exp(-Math.max(4, now - glide.last) / 55));
+    glide.last = now;
+    if (Math.abs(glide.goal - glide.at) < 0.5) { bar.scrollLeft = glide.goal; glide = null; return; }
+    bar.scrollLeft = glide.at;
+    requestAnimationFrame(step);
+  });
+};
 
 // Dragging a tab: it follows the mouse along the row, and leaves the window when pulled away from it.
 
 const GAP = 4; // between two tabs, as in the style sheet
 function startDrag() {
+  glide = null;
   const bar = $("tabs");
   const from = state.tabs.findIndex(t => t.id === drag.id);
   const boxes = boxesOf();
@@ -313,7 +340,7 @@ function startDrag() {
   const pinned = state.tabs.filter(t => t.pinned).length;
   const [first, last] = state.tabs[from].pinned ? [0, pinned - 1] : [pinned, inRow().length - 1];
   Object.assign(drag, { live: true, from, to: from, boxes, first, last });
-  for (const t of tabNodes.values()) t.slide?.cancel(); // a tab can be caught while it still slides
+  for (const t of tabNodes.values()) { t.slide?.cancel(); t.shown = null; } // a tab can be caught while it still slides
   bar.classList.add("sorting");
   drag.node.classList.add("dragging");
   requestAnimationFrame(scrollAtEdges);
@@ -862,6 +889,9 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "secret") return showSecret(data);
   if (data.type === "paint_shortcut") return profileShortcut(data.id);
   if (data.type === "memory") return showMemory(data);
+  if (data.type === "tasks") return showTasks(data);
+  if (data.type === "fonts") return showFonts(data);
+  if (["assist", "assist_page", "assist_end", "assist_models"].includes(data.type)) return heardAssist(data);
   if (data.type === "bring") return showBringing(data);
   if (data.type === "settings_at") return openSection(data.section, true);
   if (data.type === "incoming") return showIncoming(data);

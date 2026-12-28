@@ -194,7 +194,7 @@ impl App {
             },
             21 => self.copy_link(window, under.source),
             30 => {
-                let url = address::search(under.selection.as_deref().unwrap_or_default().trim(), self.search_prefix(private));
+                let url = address::search(under.selection.as_deref().unwrap_or_default().trim(), self.search_start(private));
                 self.open_beside(window, tab, url, false);
             }
             31 => if let Some(mut url) = page {

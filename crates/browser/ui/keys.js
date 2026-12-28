@@ -1,7 +1,7 @@
 "use strict";
 // The list of keyboard shortcuts. Every profile keeps its own.
 let keyRows = [], keyHints = {}, pressing = "", refusedKey = null;
-const fixedKeys = [[tr("Copy, cut, paste"), "Ctrl+C", "Ctrl+X", "Ctrl+V"], [tr("Paste as plain text"), "Ctrl+Shift+V"], [tr("Undo, redo"), "Ctrl+Z", "Ctrl+Y"], [tr("Select all"), "Ctrl+A"], [tr("Go to tab 1 to 8, or the last"), "Ctrl+1", "Ctrl+9"], [tr("Stop loading"), "Esc"], [tr("Add www. and .com"), "Ctrl+Enter"], [tr("Open the address in a new tab"), "Alt+Enter"], [tr("Open a link behind this tab"), "Ctrl+Click"]];
+const fixedKeys = [[tr("Copy, cut, paste"), "Ctrl+C", "Ctrl+X", "Ctrl+V"], [tr("Paste as plain text"), "Ctrl+Shift+V"], [tr("Undo, redo"), "Ctrl+Z", "Ctrl+Y"], [tr("Select all"), "Ctrl+A"], [tr("Go to tab 1 to 8, or the last"), "Ctrl+1", "Ctrl+9"], [tr("Stop loading"), "Esc"], [tr("Task manager"), "Shift+Esc"], [tr("Add www. and .com"), "Ctrl+Enter"], [tr("Open the address in a new tab"), "Alt+Enter"], [tr("Open a link behind this tab"), "Ctrl+Click"]];
 
 /** The tip of a button, with the keys it has now. */
 const keyed = text => text.replace(/ \(([^()]+)\)$/, (all, keys) => !(keys in keyHints) ? all : keyHints[keys] ? ` (${keyHints[keys]})` : "");

@@ -22,6 +22,8 @@ const buttons = {
   print: ["\uE749", tr("Print (Ctrl+P)"), () => send("shortcut", { name: "print" })],
   focus: ["\uE7B3", tr("Focus on this tab (Ctrl+Shift+F)"), () => send("shortcut", { name: "focus_mode" })],
   customize: ["\uE790", tr("Customize Dust"), () => send("panel", { name: "customize" })],
+  assistant: ["\uE8BD", tr("Assistant"), () => send("panel", { name: "assistant" })],
+  tasks: ["\uE9D9", tr("Task manager (Shift+Esc)"), () => send("panel", { name: "tasks" })],
   profile: ["", tr("Profile"), e => send("profile_menu", below(e.currentTarget))],
 };
 // Some buttons only mean something at times, and are only there then.
@@ -30,6 +32,7 @@ let heardAt = -LINGER, knownFiles = null;
 const isNeeded = name => ({
   // The row of profiles above has it already.
   profile: () => $("people").hidden,
+  assistant: () => state.settings.assistant.on,
   extensions: () => state.extensions.length > 0,
   media: () => state.playing || state.panel === "media" || performance.now() - heardAt < LINGER,
   downloads: () => state.view === "downloads" || state.downloads.some(f => f.active || performance.now() - (knownFiles?.get(f.id) ?? -LINGER) < LINGER),
@@ -47,7 +50,7 @@ function followFiles() {
 }
 setInterval(() => { if (state) fitButtons(); }, 30000);
 // Buttons there is no room for wait behind one more button, the least used first.
-const LEAST = ["print", "customize", "copy_link", "find", "devtools", "focus", "media", "private", "history", "bookmarks"];
+const LEAST = ["tasks", "print", "customize", "copy_link", "find", "devtools", "focus", "media", "private", "history", "bookmarks"];
 function fitButtons() {
   if (!state || carried?.live) return;
   const all = [...$("buttons").children], width = innerWidth, rank = b => { const at = LEAST.indexOf(b.dataset.button); return at >= 0 ? at : { downloads: 98, extensions: 97 }[b.dataset.button] ?? 50; };
@@ -403,6 +406,7 @@ $("all-bookmarks").onclick = () => send("panel", { name: "bookmarks" });
 // The side panel
 
 let shownPanel = null, syncPanel = () => {};
+const PANEL_NAMES = { history: tr("History"), bookmarks: tr("Bookmarks"), media: tr("Music and video"), customize: tr("Customize Dust") };
 $("panel-close").onclick = () => send("panel", { name: null });
 $("panel").onkeydown = e => { if (e.key === "Escape") send("panel", { name: null }); };
 function showPanel() {
@@ -413,7 +417,8 @@ function showPanel() {
     syncPanel = () => {};
     $("panel-body").replaceChildren(...(name ? panels[name]() : []));
     $("panel-body").scrollTop = 0;
-    $("panel-title").textContent = { history: tr("History"), bookmarks: tr("Bookmarks"), media: tr("Music and video"), customize: tr("Customize Dust") }[name] ?? "";
+    $("panel-title").textContent = PANEL_NAMES[name] ?? "";
+    $("panel").dataset.panel = name ?? "";
     if (name && byMouse()) play($("panel-body"), [{ opacity: 0, transform: `translateX(${12 * WAY}px)` }, { opacity: 1, transform: "none" }], 180);
   }
   const on = state.look.buttons.includes(name);
@@ -563,7 +568,7 @@ function themeGallery(follow) {
 }
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 const PART_NAMES = { strip: tr("Row of tabs"), bar: tr("Toolbar and panels"), field: tr("Address box and fields"), page: tr("Dust's own pages"), text: tr("Text"), accent: tr("Buttons and highlights"), line: tr("Thin lines"), mote: tr("Dust in the air") };
-const BUTTON_NAMES = { extensions: tr("Extensions"), private: tr("Private window"), history: tr("History"), bookmarks: tr("Bookmarks"), copy_link: tr("Copy link"), devtools: tr("Developer tools"), media: tr("Music and video"), downloads: tr("Downloads"), find: tr("Find in page"), print: tr("Print"), focus: tr("Focus mode"), customize: tr("Customize"), profile: tr("Profile") };
+const BUTTON_NAMES = { extensions: tr("Extensions"), private: tr("Private window"), history: tr("History"), bookmarks: tr("Bookmarks"), copy_link: tr("Copy link"), devtools: tr("Developer tools"), media: tr("Music and video"), downloads: tr("Downloads"), find: tr("Find in page"), print: tr("Print"), focus: tr("Focus mode"), customize: tr("Customize"), profile: tr("Profile"), assistant: tr("Assistant"), tasks: tr("Task manager") };
 
 function customize() {
   const syncs = [];
@@ -595,7 +600,7 @@ function customize() {
     return setting(label, undo, input);
   });
 
-  const font = follow(pickOne(tr("Letters"), Object.entries(FONTS).map(([value, [name]]) => [value, name]), v => { setLook(l => { l.style.font = v; }); font.blur(); }), n => { n.value = state.look.style.font; });
+  const font = follow(dustFonts(tr("Letters")), n => n.mark());
 
   const list = el("div");
   let shownList = "";
@@ -605,7 +610,7 @@ function customize() {
     shownList = key;
     const focused = document.activeElement?.dataset?.key;
     const move = (name, by) => setLook(l => { const i = l.buttons.indexOf(name); l.buttons.splice(i + by, 0, ...l.buttons.splice(i, 1)); });
-    list.replaceChildren(...[...on, ...state.settings.buttons.filter(b => !on.includes(b))].map((name, i) => {
+    list.replaceChildren(...[...on, ...state.settings.buttons.filter(b => !on.includes(b) && (b !== "assistant" || state.settings.assistant.on))].map((name, i) => {
       const label = BUTTON_NAMES[name] ?? state.extensions.find(x => name === `ext:${x.id}`)?.name ?? tr("Extension"), shown = on.includes(name);
       const box = toggle(label, shown, e => setLook(l => { if (e.target.checked) l.buttons.push(name); else l.buttons = l.buttons.filter(b => b !== name); }));
       box.dataset.toggle = name; box.dataset.key = `${name} on`;

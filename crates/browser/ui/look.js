@@ -19,7 +19,8 @@ function paint({ dark, private: secret, colors, corners, font, frame, tabs, sear
   Object.assign(root.dataset, { frame: frame ?? "float", tabs: tabs ?? "pill" });
   for (const [name, color] of Object.entries(colors)) root.style.setProperty(`--${name}`, color);
   root.style.setProperty("--r", `${corners}px`);
-  root.style.setProperty("--font", (FONTS[font] ?? FONTS.dust)[1]);
+  // One of this computer's own. The program lets only names through that can't end the text here.
+  root.style.setProperty("--font", font?.startsWith("own:") ? `"${font.slice(4)}", "Segoe UI Variable Text", "Segoe UI", sans-serif` : (FONTS[font] ?? FONTS.dust)[1]);
 }
 
 /** What a site can be allowed, in the order the program counts them: a name, a picture, and what each answer means. */

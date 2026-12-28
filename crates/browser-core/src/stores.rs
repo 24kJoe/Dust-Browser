@@ -273,6 +273,11 @@ struct Settings {
     #[serde(skip_serializing)]
     light_films: bool,
     films: Films,
+    /// Whether pages glide when they are scrolled. The engine hears of it when it starts.
+    smooth_scroll: bool,
+    /// The letters of all websites. Empty when each keeps its own.
+    site_font: String,
+    search_ai: SearchAi,
     /// The formats that this computer's graphics card leaves to the processor, as the engine said last.
     hard_films: Vec<String>,
     stay_ready: bool,
@@ -298,6 +303,21 @@ pub enum Power {
     /// For the oldest computers: plain surfaces, no movement, and sites that are asked for less of it.
     Bare,
 }
+
+/// What Google shows of its own AI. Other engines have no such choice in their addresses.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchAi {
+    /// As Google does it.
+    #[default]
+    Usual,
+    /// Only links, without written answers.
+    Links,
+    /// Its AI Mode at once.
+    Mode,
+}
+
+const SEARCH_LINKS: &str = "https://www.google.com/search?udm=14&q=";
+const SEARCH_MODE: &str = "https://www.google.com/search?udm=50&q=";
 
 /// Which formats YouTube hears of.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -328,9 +348,12 @@ pub enum Tracking {
 }
 
 /// One setting with its new value.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Choice {
+    SmoothScroll(bool),
+    SiteFont(String),
+    SearchAi(SearchAi),
     Tracking(Tracking),
     AskDownload(bool),
     SleepAfter(u32),
@@ -363,7 +386,7 @@ impl Default for Settings {
         Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: false, sleep_tabs: true, save_passwords: true, fill_asks: false, live_search: true, private_prefix: String::new(),
             tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_top: false, notice_text: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
             default_after: 0, focus_plain: true, focus_tell: true, focus_rounds: 1, focus_rest: 5, focus_sound: 0, count_time: true,
-            block_ads: true, ads_level: 1, skip_between: true, light_films: false, films: Films::Fitting, hard_films: Vec::new(), stay_ready: true, power: Power::Fitting, pace: Pace::default(), ads_on: Vec::new(), form_fill: false, language: None }
+            block_ads: true, ads_level: 1, skip_between: true, light_films: false, films: Films::Fitting, smooth_scroll: true, site_font: String::new(), search_ai: SearchAi::Usual, hard_films: Vec::new(), stay_ready: true, power: Power::Fitting, pace: Pace::default(), ads_on: Vec::new(), form_fill: false, language: None }
     }
 }
 
@@ -420,6 +443,9 @@ impl SettingsStore {
             Choice::AdsLevel(v) => d.ads_level = v,
             Choice::SkipBetween(v) => d.skip_between = v,
             Choice::Films(v) => d.films = v,
+            Choice::SmoothScroll(v) => d.smooth_scroll = v,
+            Choice::SiteFont(v) => d.site_font = if crate::look::is_font(&v) { v } else { String::new() },
+            Choice::SearchAi(v) => d.search_ai = v,
             Choice::StayReady(v) => d.stay_ready = v,
             // Whoever chooses anew also wants it measured anew.
             Choice::Power(v) => (d.power, d.pace) = (v, Pace::default()),
@@ -531,6 +557,28 @@ impl SettingsStore {
             return Ok(false);
         }
         json_file::save(&self.path, &self.data).map(|()| true)
+    }
+
+    pub fn smooth_scroll(&self) -> bool {
+        self.data.smooth_scroll
+    }
+
+    /// The font that websites are shown in, if they don't keep their own.
+    pub fn site_font(&self) -> Option<&str> {
+        Some(self.data.site_font.as_str()).filter(|f| crate::look::is_font(f))
+    }
+
+    pub fn search_ai(&self) -> SearchAi {
+        self.data.search_ai
+    }
+
+    /// Where a search with this engine goes, by what was chosen about AI in the results.
+    pub fn searching<'a>(&self, prefix: &'a str) -> &'a str {
+        match self.data.search_ai {
+            SearchAi::Links if prefix == DEFAULT_SEARCH => SEARCH_LINKS,
+            SearchAi::Mode if prefix == DEFAULT_SEARCH => SEARCH_MODE,
+            _ => prefix,
+        }
     }
 
     pub fn films(&self) -> Films {

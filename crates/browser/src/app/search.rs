@@ -22,6 +22,11 @@ impl App {
         self.settings.private_prefix().filter(|_| private).unwrap_or(self.settings.search_prefix())
     }
 
+    /// The same with what was chosen about the engine's own AI. Only for searches that go out: the engine is known by the other one.
+    pub(super) fn search_start(&self, private: bool) -> &str {
+        self.settings.searching(self.search_prefix(private))
+    }
+
     /// Offers open tabs, favorites and visited pages for what is being typed, and what the engine thinks it may become.
     pub(super) fn suggest(&mut self, window: WindowId, text: String, x: i32, y: i32, width: i32) {
         let Some((hwnd, private)) = self.window(window).map(|w| (w.hwnd, w.private)) else { return };
@@ -137,7 +142,7 @@ impl App {
             Some(Offer::Page(f)) => self.command(window, Command::Open { url: f.page.url.clone() }),
             Some(Offer::Search(words)) => {
                 let private = self.window(window).is_some_and(|w| w.private);
-                let url = address::search(words, self.search_prefix(private));
+                let url = address::search(words, self.search_start(private));
                 self.command(window, Command::Open { url: url.into() });
             }
             None => {}

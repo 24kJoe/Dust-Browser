@@ -2,6 +2,7 @@
 
 pub mod connection;
 pub mod address;
+pub mod assistant;
 pub mod bring;
 pub mod closed_tabs;
 pub mod download_log;

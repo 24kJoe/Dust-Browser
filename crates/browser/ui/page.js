@@ -78,6 +78,12 @@
     };
     if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true }); else start();
   };
+  // One font for every site, if the person wants that. Code keeps its own, and so do signs, which are letters of a font too.
+  globalThis.dustFont = name => {
+    const letters = new CSSStyleSheet();
+    letters.replaceSync(`:is(html, body, body *):not(code, code *, pre, pre *, kbd, samp, tt, svg *, math, math *, i, [role=img], [aria-hidden=true], [class*=icon i], [class*=icon i] *, [class*=symbol i], [class*=glyph i], [class*=emoji i], [class^=fa-], [class*=" fa-"]) { font-family: "${name}", "Segoe UI", sans-serif !important }`);
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, letters];
+  };
   tell("hello", { page });
 
   // Whether the page tells people to open the Run box of Windows and paste something there.

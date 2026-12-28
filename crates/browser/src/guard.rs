@@ -520,6 +520,15 @@ pub fn listen(core: &ICoreWebView2, tab: TabId) -> Result<()> {
     call(core, w!("Page.addScriptToEvaluateOnNewDocument"), json!({ "source": include_str!("../ui/page.js"), "worldName": WORLD }))
 }
 
+thread_local! {
+    /// The font for all websites, if they don't keep their own.
+    static FONT: RefCell<Option<String>> = const { RefCell::new(None) };
+}
+
+pub fn set_font(font: Option<&str>) {
+    FONT.set(font.map(str::to_owned));
+}
+
 /// Gives the script of the page that is showing now a way to speak. The engine could do this for every page by itself,
 /// but only in a state that sites notice, and then they ask whether a robot is there.
 pub fn give_voice(core: &ICoreWebView2) -> Result<()> {
@@ -541,11 +550,16 @@ fn with_own(page: &str, css: String, more: impl Fn(&Own, &shield::Hiding) -> Str
 fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<()> {
     let shield_for = |page: &str| GUARD.with_borrow(|g| g.shield.clone().filter(|_| Url::parse(page).is_ok_and(|p| g.works_on(&p))));
     match heard {
-        Heard::Hello { page } => if let Some(shield) = shield_for(&page) {
+        Heard::Hello { page } => {
+            if let Some(font) = FONT.with_borrow(Clone::clone) {
+                answer(core, context, "dustFont", &[&font])?;
+            }
+            if let Some(shield) = shield_for(&page) {
             let hiding = shield.hiding(&page);
             let css = with_own(&page, hiding.css.clone(), |_, mine| mine.css.clone());
             return answer(core, context, "dustHide", &[&css, if hiding.more { "more" } else { "" }]);
-        },
+            }
+        }
         Heard::Names { page, classes, ids } => if let Some(shield) = shield_for(&page) {
             let css = with_own(&page, shield.hiding_for(&shield.hiding(&page), &classes, &ids), |own, mine| own.hiding_for(mine, &classes, &ids));
             if !css.is_empty() {

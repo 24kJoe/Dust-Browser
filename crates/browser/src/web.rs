@@ -67,17 +67,46 @@ impl Web {
         self.ask(place, path, 100_000, headers, Some(body))
     }
 
-    fn ask(&self, place: &Place, path: &str, largest: usize, headers: &str, body: Option<&[u8]>) -> std::result::Result<Vec<u8>, Problem> {
+    /// Asks for an answer that comes little by little. `hears` gets every part and says whether to go on. The answer is the status;
+    /// nothing is heard with any but 200. It never follows to another place, as the lines may hold a key.
+    pub fn stream(&self, place: &Place, path: &str, headers: &str, body: &[u8], mut hears: impl FnMut(&[u8]) -> bool) -> Result<u32> {
+        let (_connection, request, status) = self.send(place, path, headers, Some(body), WINHTTP_DISABLE_COOKIES | WINHTTP_DISABLE_REDIRECTS)?;
+        let mut part = vec![0u8; 16 * 1024];
+        while status == 200 {
+            let (mut there, mut read) = (0, 0);
+            unsafe {
+                WinHttpQueryDataAvailable(request.0, &mut there)?;
+                if there == 0 {
+                    break;
+                }
+                WinHttpReadData(request.0, part.as_mut_ptr().cast(), there.min(part.len() as u32), &mut read)?;
+            }
+            if read == 0 || !hears(&part[..read as usize]) {
+                break;
+            }
+        }
+        Ok(status)
+    }
+
+    /// The answer has begun when this is done. The connection has to live as long as the request.
+    fn send(&self, place: &Place, path: &str, headers: &str, body: Option<&[u8]>, without: u32) -> Result<(Handle, Handle, u32)> {
         unsafe {
             let connection = Handle::new(WinHttpConnect(self.0.0, &HSTRING::from(place.host), place.port, 0))?;
             let flags = if place.secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
             let request = Handle::new(WinHttpOpenRequest(connection.0, if body.is_some() { w!("POST") } else { w!("GET") }, &HSTRING::from(path), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
-            WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&WINHTTP_DISABLE_COOKIES.to_ne_bytes()))?;
+            WinHttpSetOption(Some(request.0), WINHTTP_OPTION_DISABLE_FEATURE, Some(&without.to_ne_bytes()))?;
             let headers: Vec<u16> = headers.encode_utf16().collect();
             WinHttpSendRequest(request.0, Some(&headers).filter(|h| !h.is_empty()).map(Vec::as_slice), body.map(|b| b.as_ptr().cast()), body.map_or(0, |b| b.len() as u32), body.map_or(0, |b| b.len() as u32), 0)?;
             WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
             let (mut status, mut size) = (0u32, 4u32);
             WinHttpQueryHeaders(request.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, PCWSTR::null(), Some((&raw mut status).cast()), &mut size, std::ptr::null_mut())?;
+            Ok((connection, request, status))
+        }
+    }
+
+    fn ask(&self, place: &Place, path: &str, largest: usize, headers: &str, body: Option<&[u8]>) -> std::result::Result<Vec<u8>, Problem> {
+        let (_connection, request, status) = self.send(place, path, headers, body, WINHTTP_DISABLE_COOKIES)?;
+        unsafe {
             if status != 200 {
                 return Err(Problem::Refused);
             }

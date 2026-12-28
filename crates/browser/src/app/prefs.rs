@@ -24,7 +24,7 @@ impl App {
     }
 
     pub(super) fn choose(&mut self, choice: Choice) {
-        let saved = self.settings.choose(choice);
+        let saved = self.settings.choose(choice.clone());
         self.check(saved);
         match choice {
             Choice::Zoom(percent) => {
@@ -41,11 +41,12 @@ impl App {
                 self.set_guard();
                 self.films_changed();
             }
+            Choice::SiteFont(_) => crate::guard::set_font(self.settings.site_font()),
             Choice::BlockAds(_) | Choice::Tracking(_) => self.guard_changed(),
             Choice::Language(_) => self.speak(),
             Choice::FocusSound(_) => self.settle_calm(),
             Choice::CountTime(_) => self.count_time(),
-            Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
+            Choice::SmoothScroll(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
         }
     }
 
@@ -172,6 +173,7 @@ impl App {
         }
         let saved = self.settings.reset();
         self.check(saved);
+        self.assist(window, crate::events::AssistCommand::On { on: false });
         self.settings_changed();
         self.notice(window, "Settings are back to how they were at first.");
     }
@@ -184,6 +186,7 @@ impl App {
         self.apply_keeps();
         self.apply_engine_settings();
         self.speak();
+        crate::guard::set_font(self.settings.site_font());
         for choice in [Choice::Zoom(self.settings.zoom()), Choice::AskDownload(self.settings.ask_download())] {
             self.choose(choice);
         }

@@ -36,6 +36,8 @@ const list = (items, read, change, id = "") => {
   return follow(node, s => { const now = String(read(s)); if (![...node.options].some(o => o.value === now)) node.append(el("option", { value: now, textContent: now })); node.value = now; });
 };
 const segments = (label, items, read, change) => { const node = segmented(label, items, change); return follow(node, s => { node.mark(read(s)); }); };
+/** A list of fonts, which knows itself what is chosen. */
+const marked = pick => follow(pick, () => pick.mark());
 const minutesOf = n => n === 60 ? tr("1 hour") : n > 60 && n % 60 === 0 ? tr("{0} hours", n / 60) : tr("{0} minutes", n);
 const levels = { Off: tr("Nothing is held back. Sites can follow you from one to the next."), Basic: tr("Holds back known trackers that other sites put in a page."), Balanced: tr("Also holds back those that a site uses itself. Most sites work as usual."), Strict: tr("Also holds back those that some sites need. A site may not work properly then.") };
 
@@ -45,6 +47,9 @@ const sections = {
     option(tr("Theme"), tr("Private windows are always dark."), segments(tr("Theme"), [["System", tr("Windows")], ["Light", tr("Light")], ["Dark", tr("Dark")]], s => s.theme, theme => send("set_theme", { theme })), "dark mode night light color"),
     option(tr("Themes"), tr("One click changes the colors, the background, the corners and the letters."), themeGallery(does => { follows.push(does); does(); }), "midnight ocean dunes aurora rose forest ember lavender mint graphite paper color background wallpaper"),
     option(tr("Moving background"), tr("The picture or the dust behind the homepage drifts slowly. It rests while another window is in front, and while Dust asks little of this computer."), onOff(tr("Moving background"), () => state.look.moving, on => setLook(l => { l.moving = on; })), "animation animated live wallpaper motion still background خلفية متحركة fondo animado"),
+    option(tr("Smooth scrolling"), tr("Off, pages and the row of tabs move in one step. The tabs follow at once, websites when Dust was closed and opened again."), onOff(tr("Smooth scrolling"), s => s.smooth, on => choose("smooth_scroll", on)), "scroll animation motion glide wheel disable"),
+    option(tr("Font of Dust"), tr("Menus, tabs and Dust's own pages."), marked(dustFonts(tr("Font of Dust"))), "font letters typeface text"),
+    option(tr("Font of websites"), tr("Every website in one font. Signs and code keep their own. Counts from the next page on."), marked(siteFonts(tr("Font of websites"))), "font letters typeface text reading"),
     option(tr("Shape of the window"), "", segments(tr("Shape of the window"), FRAMES, () => state.look.style.frame, v => setLook(l => { l.style.frame = v; })), "frame border card float full"),
     option(tr("Shape of the tabs"), "", segments(tr("Shape of the tabs"), TAB_SHAPES, () => state.look.style.tabs, v => setLook(l => { l.style.tabs = v; })), "pill joined line"),
     option(tr("Tabs at the side"), tr("One below the other, with room for their names. Good for many tabs and wide screens."), onOff(tr("Tabs at the side"), () => state.look.side_tabs, on => setLook(l => { l.side_tabs = on; })), "vertical tabs sidebar"),
@@ -67,12 +72,14 @@ const sections = {
     option(tr("In private windows"), tr("Google often asks new private windows to prove they aren't a robot. Another engine rarely does."), list([["", tr("The same engine")], ...state.settings.engines.map(n => [n, n])], s => s.private_engine ?? "", name => send("set_private_search", { name: name || null }), "private-engine"), "incognito robot captcha engine"),
     option(tr("Suggest searches while I type"), tr("What you type goes to your search engine without cookies. Addresses, mail addresses and long numbers are not sent, and private windows send nothing. Brave Search gives none."), onOff(tr("Suggest searches while I type"), s => s.live, on => send("set_live_search", { on })), "autocomplete suggestions live"),
   ]],
+  ai: [tr("AI"), "\uE8BD", () => aiSettings()],
   tabs: [tr("Tabs and memory"), "\uE7C4", () => {
     const after = list([5, 15, 30, 60, 120, 360].map(n => [n, minutesOf(n)]), s => s.sleep_after, v => choose("sleep_after", Number(v)), "sleep-after");
     follow(after, s => { after.disabled = !s.sleep; });
     return [
       option(tr("How much Dust uses of this computer"), tr("Dust measures how smoothly this computer draws, and moves more, less or not at all by that. On weak computers it also keeps less in memory and puts tabs to sleep sooner. Cardboard asks websites for less movement too, from the next start."), list([["Fitting", tr("Fits this computer")], ["Bare", tr("Cardboard, for the oldest computers")], ["Light", tr("As little as possible")], ["Full", tr("All it needs to be fastest")]], s => s.power, v => choose("power", v), "power"), "performance slow old weak battery ram cpu light fast"),
       memoryLine(),
+      option(tr("Task manager"), tr("What each tab takes, and a way to end one that hangs. Shift+Esc opens it too."), button(tr("Open"), () => openPanel("tasks")), "processes cpu memory end hang"),
       option(tr("Put unused tabs to sleep"), tr("Saves memory and battery. Pinned tabs, and tabs with sound or a download, stay awake."), onOff(tr("Put unused tabs to sleep"), s => s.sleep, on => send("set_sleep", { on })), "memory performance battery ram saver"),
       option(tr("Sleep after"), tr("Counted from when you last saw the tab. A page that sleeps for half an hour is closed if nothing would be lost, sooner when memory is short. It loads again where you were, with its way back."), after, "memory performance minutes"),
       option(tr("Videos on YouTube"), tr("The format that your graphics card plays by itself keeps the computer cool. On older cards the sharpest is then 1080p. Counts from the next page on."), list([["Fitting", tr("Fits this computer")], ["Light", tr("Always the lightest")], ["All", tr("As YouTube likes")]], s => s.films, v => choose("films", v), "films"), "lighter 4k 1440p h264 vp9 av1 codec performance cpu gpu battery video"),
@@ -231,7 +238,7 @@ function showNotices({ blocked, sites }) {
     return node;
   }) : [nothing("\uEA8F", tr("No site has asked yet. When one does, you decide, and it is listed here."))]));
 }
-const parts = [["look", "home", "bring", "search", "tabs", "focus", "downloads", "keys"], ["shield", "privacy", "sites", "notices", "passwords", "clear"], ["updates", "about"]];
+const parts = [["look", "home", "bring", "search", "ai", "tabs", "focus", "downloads", "keys"], ["shield", "privacy", "sites", "notices", "passwords", "clear"], ["updates", "about"]];
 
 const openBringing = () => { settingsAt = "bring"; send("shortcut", { name: "settings" }); };
 /** What was chosen stays while the lists are drawn again. */

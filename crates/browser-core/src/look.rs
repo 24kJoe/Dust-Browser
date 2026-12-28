@@ -24,7 +24,7 @@ pub const FRAMES: [&str; 2] = ["float", "full"];
 pub const TABS: [&str; 3] = ["pill", "joined", "line"];
 pub const DENSITIES: [&str; 3] = ["compact", "normal", "roomy"];
 /// Every button that can be in the toolbar, besides the menu.
-pub const BUTTONS: [&str; 13] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile"];
+pub const BUTTONS: [&str; 15] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile", "assistant", "tasks"];
 const BUTTONS_AT_FIRST: [&str; 4] = ["extensions", "media", "downloads", "profile"];
 /// What it was before 1.0. Whoever never changed it gets the shorter row.
 const BUTTONS_BEFORE: [&str; 8] = ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"];
@@ -104,7 +104,7 @@ impl Style {
             *own = std::mem::take(own).into_iter().filter(|(part, _)| PARTS.contains(&part.as_str())).filter_map(|(part, c)| Some((part, tidy(&c)?))).collect();
         }
         self.corners = self.corners.min(20);
-        if !FONTS.contains(&self.font.as_str()) {
+        if !FONTS.contains(&self.font.as_str()) && !self.font.strip_prefix("own:").is_some_and(is_font) {
             self.font = "dust".into();
         }
         for (own, known) in [(&mut self.frame, &FRAMES[..]), (&mut self.tabs, &TABS[..])] {
@@ -185,6 +185,11 @@ impl Look {
         }
         self.gather();
     }
+}
+
+/// Whether this can be the name of a font. It goes into style sheets, so nothing in it may end a name there.
+pub fn is_font(name: &str) -> bool {
+    !name.is_empty() && name.trim() == name && name.chars().count() <= 64 && name.chars().all(|c| c.is_alphanumeric() || " -_.&+()".contains(c))
 }
 
 /// One of Dust's own, or "ext:" and the number of an extension.

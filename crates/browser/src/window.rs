@@ -208,6 +208,14 @@ pub fn memory_is_critical() -> bool {
     known && (now.dwMemoryLoad >= 93 || now.ullAvailPageFile < now.ullTotalPageFile / 20)
 }
 
+/// How much memory this computer has, in gigabytes.
+pub fn memory_built() -> u64 {
+    use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
+    let mut now = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
+    // Some of it is never seen by Windows, so it counts up.
+    if unsafe { GlobalMemoryStatusEx(&mut now) }.is_ok() { now.ullTotalPhys.div_ceil(1 << 30) } else { 8 }
+}
+
 /// What a process has for itself, in bytes.
 pub fn memory_of(process: u32) -> u64 {
     use windows::Win32::System::{ProcessStatus::{GetProcessMemoryInfo, PROCESS_MEMORY_COUNTERS, PROCESS_MEMORY_COUNTERS_EX}, Threading::{OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
@@ -219,6 +227,55 @@ pub fn memory_of(process: u32) -> u64 {
         let _ = windows::Win32::Foundation::CloseHandle(handle);
         if known { now.PrivateUsage as u64 } else { 0 }
     }
+}
+
+/// How long the processor worked for a process, in ten millionths of a second.
+pub fn processor_time(process: u32) -> Option<u64> {
+    use windows::Win32::{Foundation::{CloseHandle, FILETIME}, System::Threading::{GetProcessTimes, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION}};
+    unsafe {
+        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, process).ok()?;
+        let [mut began, mut ended, mut kernel, mut user] = [FILETIME::default(); 4];
+        let known = GetProcessTimes(handle, &mut began, &mut ended, &mut kernel, &mut user);
+        let _ = CloseHandle(handle);
+        known.ok()?;
+        Some([kernel, user].iter().map(|t| u64::from(t.dwHighDateTime) << 32 | u64::from(t.dwLowDateTime)).sum())
+    }
+}
+
+/// Ends a process of the engine at once. The number must have come from the engine right before.
+pub fn end_process(process: u32) {
+    use windows::Win32::{Foundation::CloseHandle, System::Threading::{OpenProcess, PROCESS_TERMINATE, TerminateProcess}};
+    unsafe {
+        if let Ok(handle) = OpenProcess(PROCESS_TERMINATE, false, process) {
+            let _ = TerminateProcess(handle, 1);
+            let _ = CloseHandle(handle);
+        }
+    }
+}
+
+/// The names of the fonts on this computer, without those that stand on their side or are only signs.
+pub fn fonts() -> Vec<String> {
+    use windows::Win32::Graphics::Gdi::{DEFAULT_CHARSET, EnumFontFamiliesExW, GetDC, LOGFONTW, ReleaseDC, SYMBOL_CHARSET, TEXTMETRICW};
+    unsafe extern "system" fn found(font: *const LOGFONTW, _: *const TEXTMETRICW, _: u32, all: LPARAM) -> i32 {
+        unsafe {
+            let (font, all) = (&*font, &mut *(all.0 as *mut Vec<String>));
+            let name = String::from_utf16_lossy(font.lfFaceName.split(|c| *c == 0).next().unwrap_or_default());
+            if font.lfCharSet != SYMBOL_CHARSET && browser_core::look::is_font(&name) {
+                all.push(name);
+            }
+        }
+        1
+    }
+    let mut all: Vec<String> = Vec::new();
+    unsafe {
+        let screen = GetDC(None);
+        let any = LOGFONTW { lfCharSet: DEFAULT_CHARSET, ..Default::default() };
+        EnumFontFamiliesExW(screen, &any, Some(found), LPARAM((&raw mut all) as isize), 0);
+        ReleaseDC(None, screen);
+    }
+    all.sort_by_key(|n| n.to_lowercase());
+    all.dedup();
+    all
 }
 
 /// Hears from Windows itself when memory gets short, instead of only looking once a minute.
