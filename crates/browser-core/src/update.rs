@@ -75,6 +75,19 @@ pub enum How {
     Off,
 }
 
+/// While Dust is open it looks this often, in seconds.
+const AGAIN: u64 = 2 * 3600;
+/// A Dust that was just opened looks at once, unless somebody did a moment ago.
+const AFTER_OPENING: u64 = 10 * 60;
+/// The computer may have been without a network, so a look that reached nobody is soon done again.
+const AFTER_FAILING: u64 = 10 * 60;
+
+/// Whether it is time to look by itself. A look counts only when it reached somebody. A clock that was set back must not stop this for days.
+pub fn is_due(now: u64, checked_at: u64, looked_since_opening: bool, failed_at: Option<u64>) -> bool {
+    let (from, wait) = failed_at.map_or((checked_at, if looked_since_opening { AGAIN } else { AFTER_OPENING }), |at| (at, AFTER_FAILING));
+    now.checked_sub(from).is_none_or(|passed| passed >= wait)
+}
+
 /// What all profiles know about updates.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -87,6 +100,8 @@ pub struct Updates {
     pub refused: Vec<String>,
     /// The version whose installer was checked and waits in the folder.
     pub ready: Option<String>,
+    /// The version that Dust tried to put in while opening. It does so once, so a version that never arrives cannot keep Dust closed.
+    pub begun: Option<String>,
     /// The version whose page of news was opened last, or that was the first one here.
     pub seen: Option<String>,
     /// Whether a finished update is counted on the website. Only that, without who or where.
@@ -189,6 +204,19 @@ mod tests {
 
     fn v(text: &str) -> Version {
         Version::read(text).unwrap()
+    }
+
+    #[test]
+    fn dust_looks_soon_after_opening_and_again_after_a_failure() {
+        let now = 1_800_000_000;
+        assert!(is_due(now, 0, false, None));
+        assert!(is_due(now, now - 3600, false, None), "it was just opened");
+        assert!(!is_due(now, now - 60, false, None), "another profile looked a minute ago");
+        assert!(!is_due(now, now - 3600, true, None));
+        assert!(is_due(now, now - 2 * 3600, true, None));
+        assert!(!is_due(now, 0, true, Some(now - 60)), "not every minute without a network");
+        assert!(is_due(now, now - 3600, true, Some(now - 600)));
+        assert!(is_due(now, now + 90_000, true, None), "the clock was set back");
     }
 
     #[test]

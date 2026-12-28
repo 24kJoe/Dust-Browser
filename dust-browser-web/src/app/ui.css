@@ -53,7 +53,7 @@
 .topic-link>svg:first-child,.topic-hero>svg,.topic-feature>svg,.requirement-entry>svg:first-child{flex-shrink:0;color:var(--accent)}
 .topic-link>svg:last-child{margin-inline-start:auto;flex-shrink:0;color:var(--muted)}
 .topic-link:hover{background:var(--surface2);transform:translateY(-2px);border-color:var(--accent)}
-.topic-link h3{font-size:17px;margin:0 0 7px}.topic-link p{font-size:14px;line-height:1.6;color:var(--muted);margin:0}
+.topic-link h2{font-size:17px;margin:0 0 7px}.topic-link p{font-size:14px;line-height:1.6;color:var(--muted);margin:0}
 [dir=rtl] .directional-arrow{transform:scaleX(-1)}
 .topic-hero{background:var(--surface2);text-align:center;padding:65px 24px;border-radius:26px;margin:25px 0 42px;display:flex;flex-direction:column;align-items:center;gap:20px}
 .topic-hero h1{font-size:clamp(38px,5.8vw,76px);letter-spacing:-.045em;line-height:1.08;margin:0}.topic-hero p{max-width:620px;font-size:18px;line-height:1.7;margin:0 0 8px;color:var(--muted)}

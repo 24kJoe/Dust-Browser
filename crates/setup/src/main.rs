@@ -30,6 +30,8 @@ pub struct Wish {
     when_closed: bool,
     /// The profile that opens again afterwards.
     reopen: Option<String>,
+    /// Opens as if the person had opened it, not with the tabs of a moment ago.
+    as_usual: bool,
     data_dir: Option<PathBuf>,
     /// Where Dust reads how it went.
     report: Option<PathBuf>,
@@ -55,6 +57,7 @@ fn main() {
             "--back" => (wish.back, wish.quiet) = (true, true),
             "--when-closed" => wish.when_closed = true,
             "--reopen" => wish.reopen = args.next().and_then(|a| a.into_string().ok()),
+            "--as-usual" => wish.as_usual = true,
             "--data-dir" => wish.data_dir = args.next().map(PathBuf::from),
             "--report" => wish.report = args.next().map(PathBuf::from),
             "--trial" => wish.trial = args.next().map(PathBuf::from),

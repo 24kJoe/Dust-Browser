@@ -182,26 +182,43 @@ pub fn tidy(spare: &Path) {
     }
 }
 
-// The database engine that is a part of Windows.
-#[link(name = "winsqlite3", kind = "raw-dylib")]
-unsafe extern "system" {
-    fn sqlite3_open_v2(file: *const c_char, db: *mut *mut c_void, flags: c_int, vfs: *const c_char) -> c_int;
-    fn sqlite3_close(db: *mut c_void) -> c_int;
-    fn sqlite3_prepare_v2(db: *mut c_void, sql: *const c_char, size: c_int, statement: *mut *mut c_void, rest: *mut *const c_char) -> c_int;
-    fn sqlite3_step(statement: *mut c_void) -> c_int;
-    fn sqlite3_column_text(statement: *mut c_void, column: c_int) -> *const c_char;
-    fn sqlite3_column_int64(statement: *mut c_void, column: c_int) -> i64;
-    fn sqlite3_finalize(statement: *mut c_void) -> c_int;
+/// The database engine that is a part of Windows. It is looked for when something is brought in, so that Dust also starts where it is missing.
+struct Engine {
+    open: unsafe extern "system" fn(*const c_char, *mut *mut c_void, c_int, *const c_char) -> c_int,
+    close: unsafe extern "system" fn(*mut c_void) -> c_int,
+    prepare: unsafe extern "system" fn(*mut c_void, *const c_char, c_int, *mut *mut c_void, *mut *const c_char) -> c_int,
+    step: unsafe extern "system" fn(*mut c_void) -> c_int,
+    text: unsafe extern "system" fn(*mut c_void, c_int) -> *const c_char,
+    number: unsafe extern "system" fn(*mut c_void, c_int) -> i64,
+    finish: unsafe extern "system" fn(*mut c_void) -> c_int,
 }
 
-struct Database(*mut c_void);
+fn engine() -> Option<&'static Engine> {
+    use windows::{Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32}, core::{s, w}};
+    static ENGINE: std::sync::OnceLock<Option<Engine>> = std::sync::OnceLock::new();
+    ENGINE.get_or_init(|| unsafe {
+        let library = LoadLibraryExW(w!("winsqlite3.dll"), None, LOAD_LIBRARY_SEARCH_SYSTEM32).ok()?;
+        // Each is what the headers of the engine say it is.
+        Some(Engine {
+            open: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(*const c_char, *mut *mut c_void, c_int, *const c_char) -> c_int>(GetProcAddress(library, s!("sqlite3_open_v2"))?),
+            close: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(*mut c_void) -> c_int>(GetProcAddress(library, s!("sqlite3_close"))?),
+            prepare: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(*mut c_void, *const c_char, c_int, *mut *mut c_void, *mut *const c_char) -> c_int>(GetProcAddress(library, s!("sqlite3_prepare_v2"))?),
+            step: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(*mut c_void) -> c_int>(GetProcAddress(library, s!("sqlite3_step"))?),
+            text: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(*mut c_void, c_int) -> *const c_char>(GetProcAddress(library, s!("sqlite3_column_text"))?),
+            number: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(*mut c_void, c_int) -> i64>(GetProcAddress(library, s!("sqlite3_column_int64"))?),
+            finish: std::mem::transmute::<unsafe extern "system" fn() -> isize, unsafe extern "system" fn(*mut c_void) -> c_int>(GetProcAddress(library, s!("sqlite3_finalize"))?),
+        })
+    }).as_ref()
+}
+
+struct Database(*mut c_void, &'static Engine);
 
 impl Database {
     fn open(file: &Path) -> Option<Self> {
         let name = CString::new(file.to_str()?).ok()?;
-        let mut db = Self(null_mut());
+        let mut db = Self(null_mut(), engine()?);
         // Read and write: what waits in the file beside it is put in first. It is only a copy.
-        (unsafe { sqlite3_open_v2(name.as_ptr(), &mut db.0, 2, null_mut()) } == 0).then_some(db)
+        (unsafe { (db.1.open)(name.as_ptr(), &mut db.0, 2, null_mut()) } == 0).then_some(db)
     }
 
     /// Two texts and a number of every row.
@@ -210,17 +227,17 @@ impl Database {
         let mut statement = null_mut();
         let mut rows = Vec::new();
         unsafe {
-            if sqlite3_prepare_v2(self.0, sql.as_ptr(), -1, &mut statement, null_mut()) != 0 {
+            if (self.1.prepare)(self.0, sql.as_ptr(), -1, &mut statement, null_mut()) != 0 {
                 return None;
             }
             let text = |column| {
-                let text = sqlite3_column_text(statement, column);
+                let text = (self.1.text)(statement, column);
                 if text.is_null() { String::new() } else { CStr::from_ptr(text).to_string_lossy().into_owned() }
             };
-            while sqlite3_step(statement) == 100 {
-                rows.push((text(0), text(1), sqlite3_column_int64(statement, 2)));
+            while (self.1.step)(statement) == 100 {
+                rows.push((text(0), text(1), (self.1.number)(statement, 2)));
             }
-            sqlite3_finalize(statement);
+            (self.1.finish)(statement);
         }
         Some(rows)
     }
@@ -228,6 +245,6 @@ impl Database {
 
 impl Drop for Database {
     fn drop(&mut self) {
-        unsafe { sqlite3_close(self.0) };
+        unsafe { (self.1.close)(self.0) };
     }
 }

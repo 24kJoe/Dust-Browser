@@ -1,0 +1,122 @@
+/* The look of the website: the charcoal and silver of the icon. Colour comes from the pictures and from the theme somebody picks.
+   Loaded last, so what is said here counts. */
+:root{--background:#fbfbfc;--surface:#fff;--surface2:#f1f1f3;--ink:#151517;--muted:#5c5c64;--line:#e1e1e6;--accent-soft:#e9ecfa;--dark:#161618;--shadow:0 18px 60px #15151726;--night:#161618;--spring:cubic-bezier(.32,.72,0,1)}
+:root[data-theme=dark]{--background:#0f0f11;--surface:#19191c;--surface2:#1b1b1f;--ink:#f5f5f7;--muted:#aaaab4;--line:#2c2c32;--accent-soft:#262b45;--dark:#0b0b0c;--shadow:0 18px 60px #000a}
+:is(.button.primary,.product-download-button),:root[data-theme=dark] :is(.button.primary,.product-download-button){background:var(--ink);border-color:var(--ink);color:var(--background)}
+:is(.button.primary,.product-download-button):hover,:root[data-theme=dark] :is(.button.primary,.product-download-button):hover{background:color-mix(in srgb,var(--ink) 84%,var(--background));border-color:transparent;box-shadow:none}
+.button.secondary{background:transparent;color:var(--ink);border-color:color-mix(in srgb,var(--ink) 22%,transparent)}
+.button.secondary:hover{background:color-mix(in srgb,var(--ink) 7%,transparent);color:var(--ink);border-color:color-mix(in srgb,var(--ink) 30%,transparent)}
+
+/* The header. Its words never move sideways; only the plate behind them comes and goes. */
+.header,:root[data-theme-fallback=true] .header{height:76px;background:none;border:0;transition:transform .42s var(--spring)}
+.header::before{content:"";position:absolute;z-index:-1;inset:8px calc(var(--gutter) - 18px);border-radius:22px;background:var(--surface);box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent),0 14px 40px -12px #0000002e;opacity:0;transform:translateY(-10px) scale(1.02,.86);transition:opacity .28s ease,transform .42s var(--spring)}
+html[data-scrolled=true] .header::before,.header[data-open=true]::before,.header:has([aria-expanded=true])::before{opacity:1;transform:none}
+html[data-away=true] .header:not([data-open=true],:focus-within,:has([aria-expanded=true])){transform:translateY(calc(-100% - 12px))}
+.brand,html[lang=ar] .brand{font-size:27px;gap:10px;letter-spacing:-.045em!important}
+.brand-mark{transition:rotate .6s var(--spring)}
+.nav-links{position:relative;gap:28px}
+.nav-links :is(a,.nav-group-trigger),.nav-links>a.active{color:color-mix(in srgb,var(--ink) 74%,transparent);font-weight:600;font-size:14.5px}
+.nav-links>a,.nav-group-trigger{padding:10px 0;position:relative}
+.nav-links>a.active,.nav-links>a:hover,.nav-group-trigger:is(:hover,.active,[aria-expanded=true]){color:var(--ink)}
+.nav-links a:after,.nav-links a.active:after{display:none}
+.nav-links>a.active::before,.nav-group-trigger.active::before{content:"";position:absolute;inset-inline:0;margin:auto;bottom:1px;width:5px;height:5px;border-radius:50%;background:currentColor}
+.nav-glow{position:absolute;left:0;top:50%;height:38px;margin-top:-19px;border-radius:19px;background:color-mix(in srgb,var(--ink) 8%,transparent);opacity:0;pointer-events:none;transition:transform .32s var(--spring),width .32s var(--spring),opacity .16s ease}
+.nav-glow[data-on=true]{opacity:1}
+.nav-group-popover{border:0;border-radius:20px;padding:8px;transform-origin:top;box-shadow:0 0 0 1px color-mix(in srgb,var(--ink) 9%,transparent),var(--shadow);animation:none;opacity:0;visibility:hidden;transform:translateY(-8px) scale(.97);transition:opacity .16s ease,transform .26s var(--spring),visibility 0s .16s}
+.nav-group-popover[data-shown=true]{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+html[dir=ltr] .nav-group-popover{left:-14px}html[dir=rtl] .nav-group-popover{right:-14px}
+.nav-links .nav-group-popover a{border-radius:13px;font-weight:600}
+.nav-group-popover a svg{color:var(--muted);transition:color .16s ease}.nav-group-popover a:hover svg{color:var(--ink)}
+.menu-only{display:none}
+@media(max-width:900px){
+ .header,:root[data-theme-fallback=true] .header{height:68px}.header::before{inset:6px 8px;border-radius:20px}.nav-glow{display:none}
+ /* On a phone the menu is the whole screen: large words, one list, and the download at the foot of it. */
+ html .header.header[data-open=true]::before{opacity:0!important}
+ .nav-links,.nav-links.opened{position:absolute;z-index:-2;inset:0 0 auto;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:0!important;height:100dvh;max-height:none;margin:0;padding:88px var(--gutter) calc(24px + env(safe-area-inset-bottom));overflow:hidden auto;overscroll-behavior:contain;border:0;border-radius:0;background:var(--background);box-shadow:none;animation:none;opacity:0;visibility:hidden;transform:translateY(-14px);transition:opacity .18s ease,transform .3s var(--spring),visibility 0s .18s}
+ .nav-links.opened{opacity:1;visibility:visible;transform:none;transition-delay:0s}
+ .header .nav-links>a:not(.menu-only),.header .nav-links .nav-group-trigger{display:flex;align-items:center;justify-content:space-between;width:100%;min-height:72px;padding:12px 0!important;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;color:var(--ink);font-size:30px!important;font-weight:700;line-height:1.3;letter-spacing:-.04em;white-space:normal}
+ html[lang=ar] .header .nav-links :is(a,.nav-group-trigger){letter-spacing:0}
+ .nav-links .nav-group-trigger svg{width:24px;height:24px;color:var(--muted)}
+ .nav-links>a.active::before,.nav-group-trigger.active::before{content:none}
+ .header .nav-group-popover.nav-group-popover.nav-group-popover{position:static;display:none;width:auto;min-width:0;max-width:none;margin:0;padding:8px 0 16px;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none;box-shadow:none;opacity:1;visibility:visible;transform:none;transition:opacity .2s ease,transform .3s var(--spring)}
+ .header .nav-group-popover.nav-group-popover.nav-group-popover[data-shown=true]{display:block}
+ @starting-style{.header .nav-group-popover.nav-group-popover.nav-group-popover[data-shown=true]{opacity:0;transform:translateY(-8px)}}
+ .nav-group:has([aria-expanded=true]) .nav-group-trigger{border-bottom-color:transparent!important}
+ .header .nav-links .nav-group-popover a{min-height:52px;padding:8px 0;gap:16px;border-radius:0;background:none;color:var(--ink);font-size:18px!important;font-weight:600}
+ .header .nav-links .menu-only{display:flex;flex:none;margin-top:auto;min-height:58px;justify-content:center;color:var(--background);font-size:17px;font-weight:700}
+ .nav-links>:nth-last-child(2){margin-bottom:28px}
+ html:has(.header[data-open=true]){overflow:hidden}
+}
+@media(hover:hover) and (pointer:fine){.logo:hover .brand-mark,.footer-brand a:hover .brand-mark{rotate:-18deg}}
+
+/* The foot is night in both themes, with the ring of the planet behind it. */
+.footer,:root[data-theme-fallback=true] .footer{--ink:#f5f5f7;--muted:#a6a6b0;--line:#ffffff1c;--accent:#fff;position:relative;isolation:isolate;overflow:clip;background:var(--night);border:0;color:var(--ink)}
+.planet-ring{position:absolute;z-index:-1;inset-inline:0;bottom:-22%;margin:auto;width:max(118%,1100px);fill:none;stroke:#fff;stroke-width:1.5;pointer-events:none}
+.planet-ring ellipse{opacity:.13;vector-effect:non-scaling-stroke}.planet-ring ellipse+ellipse{opacity:.07}
+.footer .planet-ring{bottom:auto;top:-18%}
+.footer-inner{padding-block:clamp(56px,7vw,104px) 48px}
+.footer-group strong{font-size:14px;color:var(--muted);font-weight:600}.footer-group a{color:var(--ink);font-size:15px;opacity:.86;transition:opacity .16s ease}.footer-group a:hover{opacity:1;color:var(--ink);text-decoration:underline;text-underline-offset:4px}
+
+/* The inner pages: a large title on the page itself instead of a grey box around a small one. */
+.page-heading,.topic-hero,.topic-hero.topic-hero{background:none;border:0;border-radius:0;padding:clamp(18px,3vw,44px) 0 clamp(30px,4vw,60px);margin:0;overflow:visible}
+.page-heading h1,.topic-hero h1,.journal-heading h1{max-width:16ch;font-size:clamp(42px,6.4vw,104px);line-height:1.02;letter-spacing:-.055em;font-weight:700}
+html[lang=ar] :is(.page-heading,.topic-hero,.journal-heading) h1{line-height:1.25;letter-spacing:0}
+.page-heading p,.topic-hero p,.journal-heading p{font-size:clamp(17px,1.5vw,21px);max-width:52ch}
+.topic-hero>svg{color:var(--ink)}
+.help-topic,.topic-link{border:0;border-radius:22px;background:var(--surface2);transition:background-color .2s ease}
+.help-topic:hover,.topic-link:hover{border-radius:22px;background:color-mix(in srgb,var(--ink) 9%,var(--background));transform:none}
+.topic-link>svg:first-child,.help-topic-icon,.help-topic-icon[class*="topic-"],.product-feature-detail>svg,.topic-feature>svg{color:var(--ink)}
+.product-feature-detail h2,.topic-feature h2{font-size:clamp(22px,2vw,30px)}
+.journal-cover-icon{background:none!important;border:0!important;backdrop-filter:none!important;box-shadow:none!important}
+.journal-card{border:0;background:none}.journal-cover{border-radius:22px;overflow:hidden}
+.page-panel{border:0;border-radius:22px;background:var(--surface2)}
+
+@media(prefers-reduced-motion:reduce){
+ .header,.header::before,.nav-glow,.brand-mark{transition:opacity .16s ease}.header::before{transform:none}
+ html[data-away=true] .header.header{transform:none}.nav-group-popover,.nav-links,.nav-links.opened{transform:none;transition:opacity .16s ease,visibility 0s .16s}.nav-group-popover[data-shown=true],.nav-links.opened{transition-delay:0s}.logo:hover .brand-mark{rotate:none}
+}
+
+/* A link that goes on */
+.go{display:inline-flex;align-items:center;gap:7px;min-height:44px;font-weight:700;font-size:16px;color:var(--ink);text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:6px;text-decoration-color:color-mix(in srgb,var(--ink) 30%,transparent);transition:text-decoration-color .18s ease}
+.go svg,.lines svg{transition:transform .32s var(--spring)}html[dir=rtl] :is(.go,.lines,.hc-lines,.hc-index,.hc-next) svg{scale:-1 1}
+@media(hover:hover) and (pointer:fine){.go:hover{text-decoration-color:currentColor}.go:hover svg{transform:translate(4px,-4px)}}
+
+/* One ink for words, buttons and what is chosen; the colours belong to the pictures. */
+:root{--accent:#151517;--accent-soft:#e6e6ea}:root[data-theme=dark]{--accent:#f5f5f7;--accent-soft:#2c2c32}
+.product-text-link,.journal-read,.download-guides a{text-decoration:underline;text-decoration-thickness:1.5px;text-underline-offset:5px;text-decoration-color:color-mix(in srgb,var(--ink) 30%,transparent)}
+.help-breadcrumb{display:flex;flex-wrap:wrap;gap:10px;font-size:15px;color:var(--muted)}
+.topic-hero.topic-hero{display:block;text-align:start}.topic-hero>svg{display:none}.topic-hero p{margin-block:22px 28px}
+.topic-features{gap:0 clamp(30px,6vw,100px)}.topic-guides{border:0;border-radius:0;background:none;padding:clamp(30px,4vw,60px) 0 0}.topic-guides h2{font-size:clamp(28px,3.4vw,52px);letter-spacing:-.05em}
+html[lang=ar] .topic-guides h2{letter-spacing:0}
+.topic-guides a{min-height:66px;padding-inline:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none;font-size:18px;font-weight:600}.topic-guides a:hover{background:none;text-decoration:underline;text-underline-offset:6px}.topic-guides a>svg:first-child{display:none}
+/* Boxes inside a page of words are only noise */
+.page-panel.prose{max-width:none;padding:0;background:none}.page-panel.prose>.panel-heading{position:absolute;width:1px;height:1px;margin:0;overflow:hidden;clip-path:inset(50%)}
+.roadmap-grid{display:block}.roadmap-col{padding:0;border:0;background:none}.roadmap-col>h2{margin-bottom:22px;font-size:clamp(28px,3vw,46px);letter-spacing:-.045em}html[lang=ar] .roadmap-col>h2{letter-spacing:0}
+.roadmap-item{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:10px clamp(24px,6vw,100px);padding:24px 0;border:0;border-top:1px solid var(--line)}.roadmap-item h3{margin:0;font-size:clamp(20px,1.8vw,27px);letter-spacing:-.025em}html[lang=ar] .roadmap-item h3{letter-spacing:0}.roadmap-item p{margin:0;font-size:16.5px;line-height:1.6;max-width:60ch}
+.prose:not(.journal-prose,.page-panel)>section:not([class]){display:grid;grid-template-columns:minmax(0,.7fr) minmax(0,1.3fr);gap:12px clamp(24px,6vw,100px);padding-block:clamp(24px,3vw,44px);margin:0;border-top:1px solid var(--line)}.prose:not(.journal-prose){max-width:none}.prose:not(.journal-prose,.page-panel)>section:not([class])>*{margin:0}
+.prose>section p{max-width:66ch;font-size:17.5px;line-height:1.7}
+/* The blog: pictures without stickers on them, words in line with the picture */
+.journal-cover-icon{display:none!important}.journal-card-copy{padding-inline:0}.journal-article-header{text-align:start;margin-inline:0;max-width:none}.journal-article-header :is(h1,p){margin-inline:0}
+.journal-article-header h1{max-width:18ch;font-size:clamp(40px,5.8vw,94px);line-height:1.04;letter-spacing:-.055em}html[lang=ar] .journal-article-header h1{letter-spacing:0;line-height:1.3}
+/* What's new: the dust of the number is the picture */
+.news-hero::before,.news-pill{display:none}.news-scene{border-radius:30px}.news-more{border:0;border-radius:30px}
+.news-number{color:inherit}
+.download-page .home-faq{margin-top:clamp(56px,7vw,110px)}
+.download-options,.privacy-metrics{border-radius:22px}
+@media(max-width:760px){.roadmap-item,.prose:not(.journal-prose,.page-panel)>section:not([class]){grid-template-columns:minmax(0,1fr)}}
+.release-card{padding:clamp(26px,3vw,44px) 0;margin:0;border:0;border-top:1px solid var(--line);border-radius:0;background:none}.release-card h2{font-size:clamp(26px,2.6vw,40px);letter-spacing:-.045em}
+
+/* Phones */
+@media(max-width:680px){
+ .footer-inner{gap:40px 20px}.footer-group:nth-of-type(2){grid-row:span 2}.footer-group{gap:4px}.footer-group strong{margin-bottom:6px}.footer-group a{display:flex;align-items:center;min-height:40px;font-size:16px}
+ .page-heading,.topic-hero.topic-hero{padding-block:26px 34px}
+ .journal-filters,.native-demo-nav{display:flex;flex-wrap:nowrap!important;overflow-x:auto;scrollbar-width:none;margin-inline:calc(var(--gutter)*-1);padding-inline:var(--gutter)}.journal-filters>*{flex:none}
+ .journal-card>*{padding-inline:0!important}
+ .control-row{display:grid!important;grid-template-columns:minmax(0,1fr)}.control-row>*{max-width:none!important}
+}
+.release-notes{display:grid;gap:10px;margin:0 0 22px;padding:0;list-style:none;max-width:72ch;color:var(--muted);font-size:16.5px;line-height:1.6}.release-notes li{position:relative;padding-inline-start:20px}.release-notes li::before{content:"";position:absolute;inset-inline-start:2px;top:.68em;width:6px;height:6px;border-radius:50%;background:currentColor}
+.phone-send{margin-bottom:44px;padding:26px 22px 24px;border-radius:26px;background:var(--surface2)}.phone-send h2{margin:0;font-size:27px;line-height:1.25;letter-spacing:-.035em}html[lang=ar] .phone-send h2{letter-spacing:0}.phone-send p{margin:10px 0 20px;font-size:17px;line-height:1.6;color:var(--muted)}.phone-send .button{width:100%;min-height:56px;font-size:17px}
+.download-grid[data-phone=true] .download-device{display:none}.download-grid[data-phone=true] .product-download-button{background:none;color:var(--ink);border:1px solid color-mix(in srgb,var(--ink) 24%,transparent)}
+@media(max-width:560px){.download-device{flex-wrap:wrap}.download-device>div{flex:1 1 60%}.download-device>.button{width:100%}.download-main .product-download-button{width:100%}}
+@media(max-width:680px){.native-demo-bottom{overflow:hidden}.native-demo-nav{margin-inline:0;padding-inline:0;max-width:100%}.native-demo-nav button{flex:none;white-space:nowrap}}
+html[lang=ar] .journal-card-copy :is(h2,h3){line-height:1.4}

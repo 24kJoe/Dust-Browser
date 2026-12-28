@@ -3,6 +3,17 @@ export type Words=readonly [en:string,ar:string,es:string];
 export type Scene="themes"|"frame"|"address"|"profiles"|"updates";
 export type Story={version:string;lead:Words;parts:readonly {scene:Scene;title:Words;text:Words}[];more:readonly Words[]};
 export const stories:readonly Story[]=[{
+ version:"0.12.1",
+ lead:["Tab groups now take the shape you chose for your tabs.","تأخذ مجموعات علامات التبويب الآن الشكل الذي اخترته لعلامات التبويب.","Los grupos de pestañas toman ahora la forma que elegiste para tus pestañas."],
+ parts:[
+  {scene:"themes",title:["Groups that match","مجموعات متناسقة","Grupos que combinan"],text:["Tabs in a group follow your round corners and the kind of tabs you picked: floating, joined or line. A thin line in the color of the group shows what belongs together.","تتبع علامات التبويب داخل المجموعة استدارة الزوايا وشكل علامات التبويب الذي اخترته: عائم أو متصل أو خط. ويوضح خط رفيع بلون المجموعة ما ينتمي إليها.","Las pestañas de un grupo siguen tus esquinas redondeadas y el tipo de pestaña elegido: flotante, unida o de línea. Una línea fina del color del grupo muestra lo que va junto."]},
+  {scene:"updates",title:["Updates that come by themselves","تحديثات تصل من تلقاء نفسها","Actualizaciones que llegan solas"],text:["Dust now looks for a new version right after you open it, every two hours while it is open, and whenever you open the page of updates. Without a network it tries again after ten minutes. If the computer was shut down before the new version went in, it goes in the next time Dust opens.","يبحث Dust الآن عن إصدار جديد بعد فتحه مباشرة، وكل ساعتين ما دام مفتوحًا، وكلما فتحت صفحة التحديثات. وإذا انقطعت الشبكة أعاد المحاولة بعد عشر دقائق. وإذا أُغلق الحاسوب قبل تثبيت الإصدار الجديد، يُثبَّت عند فتح Dust في المرة التالية.","Dust ahora busca una versión nueva justo después de abrirse, cada dos horas mientras está abierto y cada vez que abres la página de actualizaciones. Sin red, lo intenta de nuevo a los diez minutos. Si el equipo se apagó antes de instalarla, entra la próxima vez que Dust se abre."]},
+ ],
+ more:[
+  ["The names of groups, in the tabs and in the bookmarks bar, follow the round corners too.","تتبع أسماء المجموعات استدارة الزوايا أيضًا، في علامات التبويب وفي شريط الإشارات المرجعية.","Los nombres de los grupos, en las pestañas y en la barra de marcadores, también siguen las esquinas redondeadas."],
+  ["Dust also starts on copies of Windows that lack the database engine. Only importing from other browsers needs it.","يعمل Dust أيضًا على نسخ Windows التي ينقصها محرك قواعد البيانات، فلا يحتاجه إلا الاستيراد من المتصفحات الأخرى.","Dust también arranca en copias de Windows sin el motor de base de datos. Solo lo necesita la importación desde otros navegadores."],
+ ],
+},{
  version:"0.12.0",
  lead:["Bring your bookmarks, history and open tabs in from other browsers, every profile at once.","انقل إشاراتك المرجعية وسجلك وعلامات تبويبك المفتوحة من المتصفحات الأخرى، بكل الملفات الشخصية دفعة واحدة.","Trae tus marcadores, historial y pestañas abiertas de otros navegadores, con todos los perfiles a la vez."],
  parts:[

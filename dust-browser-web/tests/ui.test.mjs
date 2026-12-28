@@ -31,3 +31,17 @@ test("what's new tells the version Dust is at, in three languages, and respects 
  assert.doesNotMatch(css,/transition:\s*all|\.turned/);
 });
 test("the download button is a plain link to the file",()=>{const s=read("src/components/pages.tsx");assert.ok(s.includes('"/api/v1/downloads/start?"'));assert.ok(s.includes("<DownloadLink main"));assert.ok(read("src/components/home.tsx").includes('/download?start=1'))});
+test("the header and its menus can turn round halfway: they are moved by transitions, never by keyframes",()=>{
+ const site=read("src/components/site.tsx"),css=read("src/app/fresh.css");
+ assert.ok(site.includes('data-shown={open}'));assert.ok(site.includes("dataset.away"));
+ assert.doesNotMatch(css,/@keyframes/);assert.doesNotMatch(css,/backdrop-filter:blur/);
+ assert.match(css,/\.header[^{]*\{[^}]*transition:transform/);assert.match(css,/prefers-reduced-motion:reduce/);
+});
+test("no class of ours has the name of one that draws or turns something else",()=>{
+ // "ring" draws a line round the picture and "turned" turns a section upside down: both have happened.
+ for(const f of ["home","site","help"]){const s=read("src/components/"+f+".tsx");assert.doesNotMatch(s,/className="(?:[^"]* )?(?:ring|outline|shadow|blur|invert)(?: [^"]*)?"/);assert.doesNotMatch(s,/<section className="[^"]*\bturned\b/)}
+ const css=read("src/app/fresh.css");assert.match(css,/\.nav-links,\.nav-links\.opened\{position:absolute[^}]*height:100dvh/);
+});
+test("the Arabic of the website is formal, and no note to ourselves is left in it",()=>{
+ for(const f of ["pages","home","help","product-pages","site"]){assert.doesNotMatch(read("src/components/"+f+".tsx"),/(?:إيه|اللي |مش |لسه|خلّي|عشان |ليك"|مراجعة المالك)/,f)}
+});

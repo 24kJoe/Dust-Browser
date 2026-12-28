@@ -2,15 +2,18 @@
 
 use super::*;
 use crate::update::{self, News};
-use browser_core::update::{How, Updates, Version};
+use browser_core::update::{How, Updates, Version, is_due};
 
-/// How long after the last look Dust looks again by itself, in seconds.
-const AGAIN: u64 = 5 * 3600;
+/// Going back and forth between pages asks nobody twice, in seconds.
+const JUST_NOW: u64 = 60;
 
 #[derive(Default)]
 pub struct Renewal {
     known: Updates,
     busy: bool,
+    /// Whether this Dust has looked since it was opened, and when it last reached nobody.
+    looked: bool,
+    failed_at: Option<u64>,
     /// What the last look led to, as a word for the interface.
     said: &'static str,
     /// The release there is, and whether it was loaded and checked.
@@ -86,10 +89,25 @@ impl App {
             "done": r.done, "notes": r.notes, "count": r.known.count, "problems": !r.known.quiet, "key": update::has_key(), "installed": update::home().is_some(), "before": update::before(), "arch": update::ARCH, "default": r.default, "ask": ask })
     }
 
-    /// Looks every few hours by itself, and only in a copy that can be brought up to date.
+    /// Only a copy that can be brought up to date looks by itself.
+    fn may_look(&self) -> bool {
+        !self.renewal.busy && self.renewal.known.how != How::Off && update::has_key() && update::home().is_some() && !self.is_guest()
+    }
+
+    /// Looks soon after Dust was opened, and then every few hours.
     pub(super) fn renew_sometimes(&mut self) {
-        let known = &self.renewal.known;
-        if known.how != How::Off && site::now().saturating_sub(known.checked_at) > AGAIN && update::has_key() && update::home().is_some() && !self.is_guest() {
+        if self.renewal.busy {
+            return;
+        }
+        // Every profile is a program of its own, and another one may have looked.
+        let known = update::load(&self.root);
+        if known.checked_at != self.renewal.known.checked_at && known.ready.is_some() && known.ready.as_ref() != self.renewal.there.as_ref().filter(|t| t.2).map(|t| &t.0) {
+            if let Some((version, notes)) = update::ready(&self.root).filter(|(v, _)| !known.refused.contains(v)) {
+                (self.renewal.there, self.renewal.closed) = (Some((version, notes, true)), false);
+            }
+        }
+        self.renewal.known = known;
+        if self.may_look() && is_due(site::now(), self.renewal.known.checked_at, self.renewal.looked, self.renewal.failed_at) {
             self.look_for_update(false);
         }
     }
@@ -99,6 +117,7 @@ impl App {
             return;
         }
         self.renewal.known = update::load(&self.root);
+        self.renewal.looked = true;
         // One that was refused may come back when the person asks for it.
         let refused = if pressed { Vec::new() } else { self.renewal.known.refused.clone() };
         (self.renewal.busy, self.renewal.pressed, self.renewal.said) = (true, pressed, "");
@@ -108,6 +127,7 @@ impl App {
 
     pub(super) fn update_known(&mut self, news: News) {
         self.renewal.busy = false;
+        self.renewal.failed_at = matches!(news, News::Unreachable).then(site::now);
         let (said, there) = match news {
             News::Newest(true) => ("newest", None),
             News::Newest(false) => ("none", None),
@@ -125,11 +145,11 @@ impl App {
         let saved = update::change(&self.root, |u| {
             if said != "unreachable" {
                 u.ready = ready.clone();
+                u.checked_at = site::now();
             }
             if pressed && let Some(version) = &ready {
                 u.refused.retain(|r| r != version);
             }
-            u.checked_at = site::now();
         });
         match saved {
             Ok(known) => self.renewal.known = known,
@@ -154,6 +174,11 @@ impl App {
         };
         match command {
             UpdateCommand::Check => self.look_for_update(true),
+            UpdateCommand::Visit => {
+                if self.may_look() && site::now().abs_diff(self.renewal.known.checked_at) >= JUST_NOW {
+                    self.look_for_update(false);
+                }
+            }
             UpdateCommand::How { how } => change(self, &|u| u.how = how),
             UpdateCommand::Channel { channel } => {
                 change(self, &|u| (u.channel, u.ready) = (channel, None));

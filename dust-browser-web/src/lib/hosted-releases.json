@@ -1,18 +1,25 @@
 [
  {
-  "version": "0.12.0",
+  "version": "0.12.1",
   "channel": "stable",
-  "publishedAt": "2026-12-27T21:40:16.334Z",
-  "notes": "- Bring bookmarks, history and open tabs in from Chrome, Brave, Firefox and other browsers, every profile at once\n- Open tabs come as saved groups and load only when you open them\n- Leave out websites, import again without doubles, and take an import out again\n- Bookmarks keep their folders",
+  "publishedAt": "2026-12-28T00:42:31.731Z",
+  "notes": "- Tabs in a group follow the round corners and the shape of tabs you chose\n- The names of groups follow them too, in the tabs and in the bookmarks bar\n- Dust also starts on copies of Windows that lack the database engine\n- Dust looks for new versions by itself soon after it opens and every two hours, and tries again when there was no network\n- A new version that was loaded before the computer was shut down goes in the next time Dust opens",
   "files": [
    {
     "name": "DustSetup-x64.exe",
     "platform": "windows",
     "arch": "x64",
-    "size": 6847308,
-    "sha256": "0fc33f7f5796c6a08cabcf3127c6c85a7ddb3f008cc8fe4533a9c03cea38ca84"
+    "size": 6842176,
+    "sha256": "5519c709316d2993007c10d838ed359bd4eb3f8a77ea1da8660ff2963addf9ff"
    }
   ]
+ },
+ {
+  "version": "0.12.0",
+  "channel": "stable",
+  "publishedAt": "2026-12-27T21:40:16.334Z",
+  "notes": "- Bring bookmarks, history and open tabs in from Chrome, Brave, Firefox and other browsers, every profile at once\n- Open tabs come as saved groups and load only when you open them\n- Leave out websites, import again without doubles, and take an import out again\n- Bookmarks keep their folders",
+  "files": []
  },
  {
   "version": "0.11.3",

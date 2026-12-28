@@ -111,7 +111,10 @@ fn stop(child: &mut Child) {
 fn open(wish: &Wish, exe: &Path, tell: Option<&PathBuf>) -> std::io::Result<Child> {
     let mut program = Command::new(exe);
     // It lives longer than whoever started this, so it must not hold on to anything of theirs.
-    program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir(std::env::temp_dir()).arg("--restart").arg("--tabs-back");
+    program.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).current_dir(std::env::temp_dir()).arg("--restart");
+    if !wish.as_usual {
+        program.arg("--tabs-back");
+    }
     if let Some(person) = &wish.reopen {
         program.arg("--profile").arg(person);
     }

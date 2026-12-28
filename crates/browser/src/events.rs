@@ -847,6 +847,8 @@ pub enum Panel {
 #[serde(tag = "do", rename_all = "snake_case")]
 pub enum UpdateCommand {
     Check,
+    /// The page of updates was opened.
+    Visit,
     How { how: browser_core::update::How },
     Channel { channel: browser_core::update::Channel },
     Load,

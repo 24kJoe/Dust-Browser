@@ -7,9 +7,12 @@ import path from "node:path";
 import {pathToFileURL} from "node:url";
 import sharp from "sharp";
 import {sharePictures} from "../src/lib/seo.ts";
+// The icon is that of the browser itself.
+const root=path.resolve(import.meta.dirname,"../.."),svg=fs.readFileSync(path.join(root,"design/logo/dust.svg"),"utf8");
 const pub=path.resolve(import.meta.dirname,"../public"),out=path.join(pub,"share"),file=p=>pathToFileURL(path.join(pub,p)).href;
-const edge=["C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe","C:/Program Files/Microsoft/Edge/Application/msedge.exe"].find(p=>fs.existsSync(p));
-if(!edge)throw Error("Microsoft Edge is needed to draw the pictures.");
+fs.writeFileSync(path.join(pub,"icon.svg"),svg);
+const edge=["C:/Program Files/Google/Chrome/Application/chrome.exe","C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe","C:/Program Files/Microsoft/Edge/Application/msedge.exe"].find(p=>fs.existsSync(p));
+if(!edge)throw Error("Chrome is needed to draw the pictures.");
 const colors={dust:["#dfe5fa","#f1dff2"],"dust-dark":["#2a3046","#3a2c40"],aurora:["#c4e9e1","#d5ddf5"],dunes:["#f3ddd0","#f4e7cd"],ocean:["#c9def4","#c6e8ec"],rose:["#f5d5df","#f3dfcf"],forest:["#cfe0d7","#e2e8cf"],settings:["#dfe5fa","#f1dff2"]};
 const esc=s=>s.replace(/[&<>]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;"})[c]);
 const page=({title,shot,lang})=>{const [one,two]=colors[shot],rtl=lang==="ar",dark=shot==="dust-dark";return `<!doctype html><html lang="${lang}" dir="${rtl?"rtl":"ltr"}"><meta charset="utf-8"><style>
@@ -43,11 +46,13 @@ try{
  await ask("Browser.close");
 }finally{await wait(500);child.kill();try{fs.rmSync(dir,{recursive:true,force:true,maxRetries:10,retryDelay:200})}catch{}}
 
-const svg=fs.readFileSync(path.join(pub,"icon.svg"),"utf8"),icon=(size,text=svg)=>sharp(Buffer.from(text),{density:72*size/96*2}).resize(size,size).png({compressionLevel:9}).toBuffer();
+const icon=(size,text=svg)=>sharp(Buffer.from(text),{density:144}).resize(size,size).png({compressionLevel:9}).toBuffer();
 for(const size of [192,512])fs.writeFileSync(path.join(pub,`icon-${size}.png`),await icon(size));
-// iPhones round the corners themselves.
-fs.writeFileSync(path.join(pub,"apple-touch-icon.png"),await icon(180,svg.replace(/ rx="\d+"/,"")));
-const small=await Promise.all([16,32,48].map(s=>icon(s))),head=Buffer.alloc(6+16*small.length);head.writeUInt16LE(1,2);head.writeUInt16LE(small.length,4);
-let at=head.length;small.forEach((png,i)=>{const o=6+16*i,s=[16,32,48][i];head[o]=s;head[o+1]=s;head.writeUInt16LE(1,o+4);head.writeUInt16LE(32,o+6);head.writeUInt32LE(png.length,o+8);head.writeUInt32LE(at,o+12);at+=png.length});
+// iPhones round the corners themselves, so theirs has neither corners nor the line that follows them.
+fs.writeFileSync(path.join(pub,"apple-touch-icon.png"),await icon(180,svg.replace(/ rx="118"/,"").replace(/<rect x="7"[^>]*>/,"")));
+// The small ones are drawn by hand for the browser: a bigger planet and a thicker ring. They are taken as they are.
+const ico=fs.readFileSync(path.join(root,"crates/browser/assets/dust.ico")),wanted=Array.from({length:ico.readUInt16LE(4)},(_,i)=>ico.subarray(6+16*i,22+16*i)).filter(e=>[16,32,48].includes(e[0]));
+const head=Buffer.alloc(6+16*wanted.length);head.writeUInt16LE(1,2);head.writeUInt16LE(wanted.length,4);let at=head.length;
+const small=wanted.map((e,i)=>{const from=e.readUInt32LE(12),size=e.readUInt32LE(8);e.copy(head,6+16*i);head.writeUInt32LE(at,6+16*i+12);at+=size;return ico.subarray(from,from+size)});
 fs.writeFileSync(path.join(pub,"favicon.ico"),Buffer.concat([head,...small]));
 console.log("icons done");

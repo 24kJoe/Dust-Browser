@@ -75,7 +75,7 @@ button.caption { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; width: 
 /* The kept groups: a dot when closed, filled with its colour when open. The button after them has all of them, also those there is no room for. */
 #kept { flex: none; display: flex; flex-wrap: wrap; gap: 4px; max-width: 60%; height: 26px; overflow: hidden; }
 #kept:empty { display: none; }
-#kept button { display: flex; align-items: center; gap: 7px; max-width: 170px; height: 26px; padding: 0 10px; border-radius: 13px; background: color-mix(in srgb, var(--c) 13%, transparent); font-weight: 600; font-size: 12px; }
+#kept button { display: flex; align-items: center; gap: 7px; max-width: 170px; height: 26px; padding: 0 10px; border-radius: min(13px, var(--r)); background: color-mix(in srgb, var(--c) 13%, transparent); font-weight: 600; font-size: 12px; }
 #kept button:hover:enabled { background: color-mix(in srgb, var(--c) 24%, transparent); }
 #kept i { flex: none; width: 9px; height: 9px; border-radius: 50%; background: var(--c); }
 #kept .open { background: var(--c); color: #fff; }
@@ -130,16 +130,24 @@ button.caption { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; width: 
 [data-tabs=joined][data-frame=float] #toolbar { border-radius: var(--round-page) var(--round-page) 0 0; }
 [data-tabs=joined][data-frame=float] #tabs { padding-inline-start: 12px; }
 [data-tabs=joined][data-frame=float] #view { border-start-start-radius: 0; border-start-end-radius: 0; }
-[data-tabs=line] .tab[aria-selected=true]:not(.grouped) { background-color: transparent; --text: var(--strip-text); --muted: var(--strip-muted); --ink: var(--strip-ink); }
+[data-tabs=line] .tab[aria-selected=true] { background-color: transparent; --text: var(--strip-text); --muted: var(--strip-muted); --ink: var(--strip-ink); }
 [data-tabs=line] .tab[aria-selected=true]::after { content: ""; position: absolute; inset-inline: 12px; bottom: 1px; height: 3px; border-radius: 2px; background: var(--strip-ink); }
 #tabs.sorting .tab { transition: transform .18s var(--ease-out); }
 #incoming { position: absolute; top: 0; height: 100%; min-width: 0; z-index: 1; background-color: var(--address); color: var(--text); box-shadow: inset 0 0 0 1.5px var(--accent); pointer-events: none; }
 #tabs.sorting .tab.dragging { transition: none; z-index: 1; background-color: var(--address); color: var(--text); }
-/* A group: its name sits in its first tab, and all of them have a breath of its colour. */
-.tab.grouped { background-color: color-mix(in srgb, var(--c) 17%, transparent); border-block-end: 3px solid var(--c); border-radius: 8px 8px 0 0; }
+/* A group: its name sits in its first tab, and all of them have a breath of its colour and a line of it, which ends where the corners begin.
+   Their shape is that of every other tab, so it follows the chosen corners and the chosen kind of tabs. */
+.tab.grouped { background: color-mix(in srgb, var(--c) 17%, transparent) linear-gradient(var(--c), var(--c)) center bottom / calc(100% - 2 * max(var(--round), 6px)) 2px no-repeat padding-box; }
 .tab.grouped:hover { background-color: color-mix(in srgb, var(--c) 28%, transparent); }
 .tab.grouped[aria-selected=true] { background-color: color-mix(in srgb, var(--c) 22%, var(--address)); box-shadow: inset 0 0 0 1.5px var(--c); }
-.chip { flex: none; max-width: 110px; height: 20px !important; width: auto !important; min-width: 14px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 10px; background: var(--c); color: #fff; font-size: 11px; font-weight: 600; }
+.tab.grouped[aria-selected=true], .tab.dragging.grouped { background-image: none; }
+/* One that stands on the toolbar has its colour above, as nothing may part it from the bar. */
+[data-tabs=joined]:not(.side-tabs) .tab.grouped[aria-selected=true] { background: var(--bar) linear-gradient(var(--c), var(--c)) center top / calc(100% - 2 * max(var(--round), 6px)) 2px no-repeat padding-box; box-shadow: none; }
+[data-tabs=line] .tab.grouped { background-color: transparent; }
+[data-tabs=line] .tab.grouped:hover { background-color: var(--hover); }
+[data-tabs=line] .tab.grouped[aria-selected=true] { background-color: color-mix(in srgb, var(--c) 17%, transparent); box-shadow: none; }
+[data-tabs=line] .tab.grouped[aria-selected=true]::after { background: var(--c); }
+.chip { flex: none; max-width: 110px; height: 20px !important; width: auto !important; min-width: 14px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: calc(var(--round) * .6); background: var(--c); color: #fff; font-size: 11px; font-weight: 600; }
 .chip:hover:enabled { background: var(--c); filter: brightness(1.1); }
 .chip:empty { width: 14px !important; height: 14px !important; padding: 0; }
 .tab:has(.chip:not([hidden])) { min-width: 150px; max-width: 300px; padding-inline-start: 6px; }
@@ -667,7 +675,8 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 [data-frame=full] #side { padding: 6px 8px; background: var(--strip); border-inline-end: 1px solid var(--line); }
 .side-tabs #tabs { flex: 0 1 auto; align-self: auto; flex-direction: column; min-height: 0; overflow: hidden auto; }
 .side-tabs :is(.tab, .tab.pinned, .tab:has(.chip:not([hidden]))) { flex: none; width: 100%; min-width: 0; max-width: none; height: 36px; border-block-width: 0; border-radius: var(--round); padding-inline: 10px 5px; justify-content: start; }
-.side-tabs .tab.grouped { border-block-end: 0; border-inline-start: 3px solid var(--c); }
+.side-tabs .tab.grouped { background-position: left center; background-size: 3px calc(100% - 2 * max(var(--round), 6px)); }
+.side-tabs .tab.grouped:dir(rtl) { background-position: right center; }
 .side-tabs .tab::before { display: none; }
 .side-tabs .tab.name-only.grouped.name-only { padding-inline: 6px; height: 30px; }
 .side-tabs .tab.folded.folded { height: 0; padding: 0; border: 0; margin: -4px 0 0; }

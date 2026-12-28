@@ -11,6 +11,8 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 const withKeys = process.argv.includes("--keys"); // takes over the screen and keyboard
 const exe = path.resolve(process.env.DUST_EXE ?? "target/debug/dust.exe"); // another copy, when that one is in use
 // Only a debug build hides its windows and keeps away from the real Dust. A released one would show itself to whoever sits here.
+// What else runs on this computer must not decide what Dust keeps ready.
+process.env.BROWSER_TEST_MEMORY ??= "40";
 for (const file of [exe]) if (!fs.readFileSync(file).includes("BROWSER_TEST_BACKGROUND")) { console.error(`${file} is a released build. The tests need a debug build.`); process.exit(2); }
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "browser-drive-"));
@@ -2541,8 +2543,20 @@ if (!withKeys && (!wantedPart || wantedPart === 20)) {
     await leave(); const line = await until("begun", () => fs.existsSync(begun) && told(fs.readFileSync(begun, "utf8"))); same([line.includes("--when-closed"), line.includes("--reopen")], [true, false], "how"); fs.rmSync(begun);
     await launch(); await until("still ready", async () => (await update()).there?.ready); await send("update", { do: "how", how: "tell" }); await until("tell", async () => (await update()).how === "tell"); await leave(); await sleep(300); same(fs.existsSync(begun), false, "only told");
   });
+  await test("Dust looks for a new version by itself soon after it opens, and when its page is opened", async () => {
+    const file = path.join(folder, "update.json"), ago = s => fs.writeFileSync(file, JSON.stringify({ seen: "99.0.0", checked_at: Math.floor(Date.now() / 1000) - s }));
+    releases = []; publish("8.0.1", "By itself"); ago(3600); await launch(); await until("loaded without a press", async () => { const t = (await update()).there; return t?.version === "8.0.1" && t.ready; });
+    await until("told", async () => run(await ui(), `!$("suggest").hidden && $("suggest-text").textContent.includes("8.0.1")`)); await stop();
+    ago(120); let n = releaseAsks; await launch(); await sleep(1500); same(releaseAsks, n, "looked two minutes ago"); await settingsAt("updates"); await until("asked on its page", () => releaseAsks > n); await until("ready", async () => (await update()).there?.ready);
+    n = releaseAsks; await settingsAt("look"); await settingsAt("updates"); await sleep(800); same(releaseAsks, n, "not twice"); await stop();
+  });
+  await test("a version that waits goes in when Dust opens, once, if nobody closed Dust before", async () => {
+    fs.rmSync(begun, { force: true }); process.env.BROWSER_TEST_AT_START = "1"; const before = child, first = launch(); first.catch(() => {}); await until("started", () => child !== before); const mine = child; mine.stopping = true;
+    const line = await until("begun", () => fs.existsSync(begun) && told(fs.readFileSync(begun, "utf8"))); await until("made way", () => mine.exitCode !== null); same([line.includes("--reopen"), line.includes("--as-usual")], [true, true], "how"); fs.rmSync(begun);
+    await launch(); await until("still offered", async () => (await update()).there?.ready); same(fs.existsSync(begun), false, "only once"); delete process.env.BROWSER_TEST_AT_START; await stop(); await first.catch(() => {});
+  });
   await test("a version that did not work here is named, and not offered again by itself", async () => {
-    fs.writeFileSync(path.join(folder, "report.json"), JSON.stringify({ ok: false, back: false, version: "8.0.0", why: "x" })); await launch(); await until("told", async () => run(await ui(), `$("suggest-text").textContent.includes("earlier version is back")`)); same([(await update()).there, fs.existsSync(path.join(folder, "report.json"))], [null, false], "refused");
+    fs.writeFileSync(path.join(folder, "report.json"), JSON.stringify({ ok: false, back: false, version: "8.0.1", why: "x" })); await launch(); await until("told", async () => run(await ui(), `$("suggest-text").textContent.includes("earlier version is back")`)); same([(await update()).there, fs.existsSync(path.join(folder, "report.json"))], [null, false], "refused");
     await click("#suggest-later"); await until("gone", async () => run(await ui(), `$("suggest").hidden`)); await send("update", { do: "how", how: "auto" });
     fs.mkdirSync(path.join(dir, "home"), { recursive: true }); fs.writeFileSync(path.join(dir, "home", "dust-before.exe"), "x"); fs.writeFileSync(path.join(dir, "home", "dust-before.txt"), "0.8.0"); await send("reload"); await settingsAt("updates"); await until("way back", async () => run(await ui(), `$("options").textContent.includes("Go back to 0.8.0")`));
     await send("update", { do: "back" }); await popupOpen("Go back"); await sleep(500); await pick("Go back"); const line = await until("begun", () => fs.existsSync(begun) && told(fs.readFileSync(begun, "utf8"))); same(line.includes("--back"), true, "how");
@@ -2580,6 +2594,21 @@ if (!withKeys && (!wantedPart || wantedPart === 20)) {
     await go(base, "Home"); const wide = async () => run(await site("127.0.0.1"), "innerWidth"), floating = await wide(); await setLook(`look.style.frame = "full"`); await until("edge to edge", async () => await wide() === floating + 16);
     for (const tabs of ["joined", "line", "pill"]) { await setLook(`look.style.tabs = "${tabs}"`); await until(tabs, async () => run(await ui(), `document.documentElement.dataset.tabs === "${tabs}"`)); }
     await setLook(`look.style.frame = "float"`); await until("floating", async () => await wide() === floating);
+  });
+  await test("a tab in a group has the shape of every other tab, whatever corners and kind of tabs are chosen", async () => {
+    await go(base, "Home"); await send("tab_action", { id: (await state()).active, action: "close_others" }); await until("one", async () => (await state()).tabs.length === 1);
+    for (const at of ["/second", "/link", "/player"]) await send("go", { text: base + at, new_tab: true });
+    await until("four", async () => (await state()).tabs.length === 4); const [plain, other, first, second] = (await state()).tabs.map(t => t.id);
+    await send("tab_menu", { id: first, x: 50, y: 30 }); await popupOpen("Add to new group"); await pick("Add to new group"); await popupOpen("Ungroup"); await popupKey("Escape", 27); await popupGone();
+    await send("tab_menu", { id: second, x: 50, y: 30 }); await popupOpen("Add to"); await pick("Add to Group"); await popupGone(); await until("grouped", async () => (await state()).tabs.filter(t => t.group).length === 2);
+    const nth = async id => (await state()).tabs.findIndex(t => t.id === id), calm = async () => until("calm", async () => run(await ui(), `!$("tabs").getAnimations({ subtree: true }).some(a => a.playState === "running" && a.animationName !== "spin")`));
+    const open = async id => { await send("select_tab", { id }); const n = await nth(id); await until("open", async () => run(await ui(), `document.querySelectorAll("#tabs .tab")[${n}]?.ariaSelected === "true"`)); await calm(); };
+    const shape = async id => run(await ui(), `(() => { const n = document.querySelectorAll("#tabs .tab")[${await nth(id)}], s = getComputedStyle(n), r = n.getBoundingClientRect(); return [s.borderStartStartRadius, s.borderStartEndRadius, s.borderEndStartRadius, s.borderEndEndRadius, s.borderBlockStartWidth, s.borderBlockEndWidth, r.top, r.bottom].join(" "); })()`);
+    for (const tabs of ["pill", "joined", "line"]) for (const corners of [0, 8, 14, 20]) {
+      await setLook(`look.style.tabs = "${tabs}"; look.style.corners = ${corners}`); await until("look", async () => run(await ui(), `document.documentElement.dataset.tabs === "${tabs}" && document.documentElement.style.getPropertyValue("--r") === "${corners}px"`));
+      await open(plain); const rest = await shape(other), chosen = await shape(plain); same(await shape(second), rest, `${tabs} ${corners} at rest`); await shot(`group-${tabs}-${corners}-rest`);
+      await open(second); same(await shape(second), chosen, `${tabs} ${corners} open`); same(await shape(first), rest, `${tabs} ${corners} the first`); await shot(`group-${tabs}-${corners}-open`);
+    }
   });
   await test("Dust suggests itself as the usual browser, and waits when told to", async () => {
     await stop(); process.env.BROWSER_TEST_DEFAULT = "other"; await launch(); await until("line", async () => run(await ui(), `!$("suggest").hidden && $("suggest-yes").textContent === "Choose Dust"`)); await shot("suggest-default"); await click("#suggest-later"); await until("gone", async () => run(await ui(), `$("suggest").hidden`));

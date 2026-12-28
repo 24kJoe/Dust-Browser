@@ -49,7 +49,7 @@ This runs off-screen. Add `--keys` to also test the keyboard shortcuts, which ta
 
 ## Releases and updates
 
-An installed Dust asks the website (`dust-browser-web`, `/api/v1/updates/feed`) for newer versions first and then looks among the [releases of this project on GitHub](https://github.com/24kJoe/Dust-Browser/releases), every five hours at most. `DUST_SITE=https://…` while building points to another website. It sends nothing about the person or the computer. `DUST_RELEASES=owner/name` while building points it to another project.
+An installed Dust asks the website (`dust-browser-web`, `/api/v1/updates/feed`) for newer versions first and then looks among the [releases of this project on GitHub](https://github.com/24kJoe/Dust-Browser/releases), soon after it opens and every two hours at most. `DUST_SITE=https://…` while building points to another website. It sends nothing about the person or the computer. `DUST_RELEASES=owner/name` while building points it to another project.
 
 A release only counts with a signature made with the maker's own key. Until there is one, Dust says in Settings > Updates that it can't be updated. Once, before the first release:
 

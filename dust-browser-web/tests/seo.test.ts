@@ -34,6 +34,7 @@ test("private pages stay out, old addresses point to the page that replaced them
 test("the picture of every page exists",()=>{
  for(const lang of languages)for(const path of [...staticPaths,...publicPaths])assert.ok(fs.existsSync("public/share/"+meta(path,lang).openGraph.images[0].url.split("/").pop()),path);
  assert.equal(new Set(sharePictures().map(p=>p.name)).size,sharePictures().length);
+ assert.equal(fs.readFileSync("public/icon.svg","utf8"),fs.existsSync("../design/logo/dust.svg")?fs.readFileSync("../design/logo/dust.svg","utf8"):fs.readFileSync("public/icon.svg","utf8"),"the icon of the browser");
  for(const f of ["favicon.ico","icon.svg","icon-192.png","icon-512.png","apple-touch-icon.png"])assert.ok(fs.existsSync("public/"+f),f);
 });
 test("structured data has no empty or invented facts",()=>{

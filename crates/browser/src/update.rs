@@ -240,10 +240,26 @@ fn args(home: &Path, root: &Path, more: &[&str]) -> Vec<std::ffi::OsString> {
 
 /// Starts the installer, which closes Dust and opens it again. Without a profile it waits until Dust is closed, and opens nothing.
 pub fn install(root: &Path, reopen: Option<&str>) -> bool {
+    install_with(root, &reopen.map_or(vec!["--update", "--when-closed"], |person| vec!["--update", "--reopen", person]))
+}
+
+fn install_with(root: &Path, more: &[&str]) -> bool {
     let (Some(home), Some(key)) = (home(), key()) else { return false };
     let Some((_, file)) = waiting(&folder(root), &key) else { return false };
-    let more = reopen.map_or(vec!["--update", "--when-closed"], |person| vec!["--update", "--reopen", person]);
-    begin(&file, args(&home, root, &more), root)
+    begin(&file, args(&home, root, more), root)
+}
+
+/// Whoever shuts the computer down without closing Dust would keep the old version for ever, so one that waits also goes in before the first window.
+/// Says whether this program should make way. `person` is who opens again, and nobody does when Windows started Dust without a window.
+pub fn at_the_start(root: &Path, person: Option<&str>) -> bool {
+    if crate::window::in_background() && crate::window::test_setting("BROWSER_TEST_AT_START").is_none() {
+        return false;
+    }
+    let now = load(root);
+    let newer = |v: &String| Version::read(v) > Version::read(NOW) && !now.refused.contains(v) && now.begun.as_ref() != Some(v);
+    let Some(version) = now.ready.clone().filter(|v| now.how == How::Auto && newer(v)) else { return false };
+    change(root, |u| u.begun = Some(version)).is_ok()
+        && install_with(root, &person.map_or(vec!["--update", "--when-closed"], |p| vec!["--update", "--reopen", p, "--as-usual"]))
 }
 
 /// Lets the version from before the last update take its place again.

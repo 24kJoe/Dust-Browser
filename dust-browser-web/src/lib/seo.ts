@@ -82,7 +82,8 @@ export function metadataFor(path:string,lang:Language,article?:Article):Metadata
   robots:entry.hidden?{index:false,follow:true}:{index:true,follow:true,googleBot:{index:true,follow:true,"max-image-preview":"large","max-snippet":-1,"max-video-preview":-1}},
   openGraph:{type:blog?"article":"website",siteName,title,description,url,locale:locales[lang],alternateLocale:languages.filter(l=>l!==lang).map(l=>locales[l]),images,...(blog&&article?.date?{publishedTime:article.date}:{})},
   twitter:{card:"summary_large_image",title,description,images},
-  icons:{icon:[{url:"/favicon.ico",sizes:"32x32"},{url:"/icon.svg",type:"image/svg+xml"}],apple:"/apple-touch-icon.png"},
+  // The number makes browsers forget the icon they kept from before.
+  icons:{icon:[{url:"/favicon.ico?v=2",sizes:"16x16 32x32 48x48"},{url:"/icon-192.png?v=2",sizes:"192x192",type:"image/png"}],apple:"/apple-touch-icon.png?v=2"},
   manifest:"/manifest.webmanifest",
   // The words that Google Search Console and Bing Webmaster Tools give the owner.
   verification:{google:process.env.DUST_GOOGLE_VERIFICATION||undefined,...(process.env.DUST_BING_VERIFICATION?{other:{"msvalidate.01":process.env.DUST_BING_VERIFICATION}}:{})},

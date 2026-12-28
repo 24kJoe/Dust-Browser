@@ -296,6 +296,7 @@ function settingsPage() {
   return wholePage("options-page", tr("Settings"), nav, el("div", { id: "options" }), find);
 }
 function openSection(name, quiet) {
+  if (name === "updates") send("update", { do: "visit" });
   settingsAt = name;
   settingsWords = "";
   if (!$("options")) return;

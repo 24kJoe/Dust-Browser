@@ -1,0 +1,12 @@
+{
+ "version": "0.12.1",
+ "notes": "- Tabs in a group follow the round corners and the shape of tabs you chose\n- The names of groups follow them too, in the tabs and in the bookmarks bar\n- Dust also starts on copies of Windows that lack the database engine\n- Dust looks for new versions by itself soon after it opens and every two hours, and tries again when there was no network\n- A new version that was loaded before the computer was shut down goes in the next time Dust opens",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 6842176,
+   "sha256": "5519c709316d2993007c10d838ed359bd4eb3f8a77ea1da8660ff2963addf9ff"
+  }
+ ]
+}

@@ -201,6 +201,7 @@ pub fn memory_is_short() -> bool {
 
 /// Whether so little is left that programs may soon fail: of the memory, or of what Windows can promise to programs.
 pub fn memory_is_critical() -> bool {
+    if let Some(used) = test_setting("BROWSER_TEST_MEMORY") { return used >= 93 }
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut now = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     let known = unsafe { GlobalMemoryStatusEx(&mut now).is_ok() };
@@ -235,6 +236,7 @@ pub fn hear_of_low_memory() {
 
 /// How much of the memory is in use, in percent.
 pub fn memory_used() -> Option<u32> {
+    if let Some(used) = test_setting("BROWSER_TEST_MEMORY") { return Some(used as u32) }
     use windows::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     let mut now = MEMORYSTATUSEX { dwLength: size_of::<MEMORYSTATUSEX>() as u32, ..Default::default() };
     unsafe { GlobalMemoryStatusEx(&mut now).ok().map(|()| now.dwMemoryLoad) }

@@ -162,6 +162,12 @@ fn run() -> std::result::Result<(), String> {
         // What a guest left when Windows shut down, for example.
         let _ = profiles::forget_guest(&root, 1);
     }
+    // Only when nothing else of Dust is open, and nobody waits for a page.
+    let plain = launch == Launch::Show && !guest && !restarted && begin != Begin::Behind && from.is_none() && url.is_none();
+    let alone = || profiles.list.iter().filter(|p| p.id != person).filter_map(|p| profiles.folder(&root, &p.id)).all(|f| !is_open(&f)) && !is_open(&profiles::guest_folder(&root));
+    if plain && alone() && update::at_the_start(&root, (begin == Begin::Shown).then_some(person.as_str())) {
+        return Ok(());
+    }
     tools::prepare(&data_dir);
     let place = root.clone();
     let data = Data::open(&data_dir, root.clone(), person)
