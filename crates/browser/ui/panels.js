@@ -86,11 +86,11 @@ async function profileShortcut(id) {
   if (!p) return;
   const face = person(p);
   face.hidden = true; document.body.append(face);
-  const color = getComputedStyle(face).getPropertyValue("--c").trim() || "#5b6cff"; face.remove();
+  const { backgroundColor: color, color: ink } = getComputedStyle(face); face.remove();
   const pictures = [256, 64, 48, 32, 16].map(size => {
     const canvas = el("canvas", { width: size, height: size }), c = canvas.getContext("2d");
     c.fillStyle = color; c.beginPath(); c.roundRect(size * .04, size * .04, size * .92, size * .92, size * .24); c.fill();
-    c.fillStyle = "#fff"; c.textAlign = "center"; c.textBaseline = "alphabetic"; c.font = `600 ${size * .58}px "Segoe UI Variable Display", "Segoe UI", sans-serif`;
+    c.fillStyle = ink; c.textAlign = "center"; c.textBaseline = "alphabetic"; c.font = `600 ${size * .58}px "Segoe UI Variable Display", "Segoe UI", sans-serif`;
     const letter = face.textContent, box = c.measureText(letter);
     c.fillText(letter, size / 2, size / 2 + (box.actualBoundingBoxAscent - box.actualBoundingBoxDescent) / 2);
     return canvas.toDataURL("image/png");

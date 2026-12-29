@@ -437,8 +437,10 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 .who .tools .icon { width: 32px; height: 32px; border-radius: 50%; background: var(--field); color: var(--field-text); font-size: 13px; opacity: .75; transition: opacity .15s ease, color .15s ease; }
 .who .tools .icon:hover, .who:focus-within .tools .icon { opacity: 1; }
 .who .tools .bin:hover { color: var(--danger, #e5484d); }
-.people .editing { display: grid; justify-items: center; gap: 14px; padding: 22px 16px 16px; }
-.editing > .setting { width: 100%; }
+.people .editing { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: center; gap: 14px; padding: 22px 16px 16px; }
+.editing > .setting, .editing > .colors { width: 100%; }
+.editing .dots { justify-content: space-between; gap: 0; }
+.editing .dots button { width: 18px; height: 18px; }
 .editing input.box { width: 100%; text-align: center; }
 .editing .more { display: grid; gap: 4px; width: 100%; }
 .editing .more button { width: 100%; background: var(--field); color: var(--field-text); }
