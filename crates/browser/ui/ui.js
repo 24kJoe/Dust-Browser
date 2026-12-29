@@ -55,20 +55,33 @@ const ownIcons = { start: "\uE80F", settings: "\uE713", downloads: "\uE896", fav
 /** One line at the top: a new version, or Dust as the browser for links. It never comes twice in a row, and "never" means never. */
 let suggested = "";
 function showSuggestion() {
-  const { update } = state, { ask, there, done } = update, key = JSON.stringify([ask, there, done]);
+  const { update } = state, { ask, there, done, bring, about } = update, key = JSON.stringify([ask, there, done, bring, about]);
   $("suggest").hidden = !ask;
   if (!ask || key === suggested) return;
   suggested = key;
+  $("suggest-stars").hidden = ask !== "rate";
   const say = (icon, text, yes, onYes, later, onLater, never, onNever) => {
     $("suggest-icon").textContent = icon; $("suggest-text").textContent = text;
     for (const [id, label, does] of [["suggest-yes", yes, onYes], ["suggest-later", later, onLater], ["suggest-never", never, onNever]]) { $(id).hidden = !label; $(id).textContent = label ?? ""; $(id).onclick = does; }
   };
   const close = () => send("update", { do: "close" }), more = () => { openSection("updates"); send("shortcut", { name: "settings" }); };
-  if (ask === "default") {
+  const account = (what, extra = {}) => () => send("account", { ask: { do: what, ...extra } });
+  if (ask === "account") {
+    // Another reason each time, so that it tells something new.
+    const reasons = [tr("A free account keeps your theme and settings, also when you change computers."), tr("Installing Dust again? With a free account your settings and bookmarks come back."), tr("Your bookmarks and homepage can wait for you on another computer. The account is free.")];
+    if (state.settings.assistant.on) reasons.push(tr("A free account gives the assistant up to 40 questions a day, and keeps your settings too."));
+    say("\uE77B", reasons[(about.times - 1) % reasons.length], tr("Make an account"), account("connect"), tr("Not now"), account("later"), tr("Don't ask again"), account("never"));
+  } else if (ask === "copy") {
+    say("\uE777", tr("Your account has your settings from {0}. Bring them here?", new Date(about.at * 1000).toLocaleDateString(LOCALE, { dateStyle: "medium" })), tr("Bring them here"), account("bring", { yes: true }), tr("Keep these"), account("bring", { yes: false }));
+  } else if (ask === "rate") {
+    $("suggest-stars").replaceChildren(...rateStars(() => 0, n => { rating.stars = n; account("later")(); openFeedback(); }));
+    say("\uE734", tr("How do you like Dust?"), null, null, tr("Not now"), account("later"), tr("Don't ask again"), account("never"));
+  } else if (ask === "default") {
     const wait = days => () => send("choose", { choice: { default_after: days ? Math.round(Date.now() / 1000) + days * 86400 : Number.MAX_SAFE_INTEGER } });
     say("\uE774", tr("Open links from other programs in Dust? Choose it as your default browser in Windows."), tr("Choose Dust"), () => send("update", { do: "make_default" }), tr("Not now"), wait(14), tr("Don't ask again"), wait(0));
   } else if (ask === "done") {
     const good = done.ok && !done.back;
+    if (good && bring) return say("\uE73E", tr("Dust is now version {0}. Bring your things over from your other browser?", done.version), tr("Bring in"), () => { close(); openBringing(); }, tr("What's new"), () => { close(); more(); }, tr("Not now"), close);
     say(good ? "\uE73E" : "\uE777", good ? tr("Dust is now version {0}.", done.version) : done.back ? tr("You are back on version {0}.", state.settings.version) : tr("The update to {0} didn't work here, so your earlier version is back. Nothing was lost.", done.version), good ? tr("What's new") : null, () => { close(); more(); }, tr("Done"), close);
   } else if (there.ready) say("\uE777", tr("Dust {0} is ready. It goes in when you close Dust, or now.", there.version), tr("Restart now"), () => send("update", { do: "install" }), tr("What's new"), more, tr("Later"), close);
   else say("\uE777", tr("Dust {0} is out.", there.version), tr("See it"), more, tr("Later"), close);
@@ -508,7 +521,7 @@ function showIncoming({ x, y, title, icon, web, group }) {
   if (x === null) {
     ghost?.remove();
     bar.classList.remove("sorting");
-    bar.style.padding = "";
+    bar.style.paddingInlineEnd = bar.style.paddingBlockEnd = ""; // `padding` alone leaves these two as they are
     for (const t of tabNodes.values()) t.node.style.transform = "";
     return;
   }
@@ -625,6 +638,7 @@ const choice = (type, name, label, checked, onchange) =>
 
 const views = {
   start() {
+    if (state.welcome) return welcome();
     const label = state.settings.used ? tr("Search {0} or enter website name", state.settings.used) : tr("Search the web or enter website name");
     const input = el("input", { id: "home-search", dir: "auto", placeholder: label, ariaLabel: label, autocomplete: "off", spellcheck: false });
     input.onkeydown = e => submitKeys(e, input);
@@ -670,6 +684,43 @@ const views = {
   favorites: () => library(tr("Bookmarks"), "favorites"),
   settings() { return settingsPage(); },
 };
+
+// The beginning
+
+let welcomeAt = 0;
+/** Three short questions for somebody new. Each can be left out, and all of it can be changed later. */
+function welcome() {
+  const done = () => { welcomeAt = 0; send("account", { ask: { do: "welcomed" } }); };
+  const card = el("section", { className: "welcome", ariaLabel: tr("Welcome to Dust") });
+  const draw = move => {
+    const title = text => el("h1", { textContent: text }), says = text => el("p", { textContent: text }), last = welcomeAt === 2;
+    const next = button(tr("Next"), () => { welcomeAt++; draw(true); }, "primary");
+    let parts;
+    if (welcomeAt === 0) {
+      const theme = segmented(tr("Theme"), [["System", tr("Windows")], ["Light", tr("Light")], ["Dark", tr("Dark")]], v => { send("set_theme", { theme: v }); theme.mark(v); }).mark(state.settings.theme);
+      const colors = el("div", { className: "welcome-colors", role: "group", ariaLabel: tr("Color") }, ...state.settings.swatches.map(([name, color]) => {
+        const b = button("", () => { setLook(l => { l.style.color = color || null; }); for (const n of colors.children) n.ariaPressed = String(n === b); }, "swatch");
+        b.title = b.ariaLabel = tr(name); b.style.setProperty("--one", color || "#1d6478"); b.style.setProperty("--two", color ? `color-mix(in srgb, ${color} 25%, white)` : "#e7e4e0"); b.ariaPressed = String((state.look.style.color ?? "") === color);
+        return b;
+      }));
+      parts = [title(tr("Welcome to Dust")), says(tr("Choose how it looks. You can change everything later.")), theme, colors, next];
+    } else if (welcomeAt === 1) {
+      const none = button(tr("No, thanks"), () => { assist("on", { on: false }); mark("None"); }), who = helpers(mark), mine = who.querySelectorAll("button");
+      function mark(name) { for (const b of [...mine, none]) b.ariaPressed = String(b === none ? name === "None" : b.dataset.helper === name); }
+      who.append(none);
+      mark(chosenHelper() || "None");
+      parts = [title(tr("Do you want an assistant?")), says(tr("Dust is free and answers beside the page. Gemini, Copilot, ChatGPT and Claude open beside it, with your own account there.")), who, next];
+    } else {
+      parts = [title(tr("Keep your settings")), says(tr("With a free account your theme, settings and bookmarks come back on a new computer or after installing Dust again.")),
+        button(tr("Make an account"), () => { done(); accountAsk("connect"); }, "primary"), button(tr("Bring things from another browser"), () => { done(); openBringing(); }), button(tr("Start browsing"), done)];
+    }
+    const dots = el("div", { className: "welcome-dots", role: "img", ariaLabel: tr("Step {0} of {1}", welcomeAt + 1, 3) }, ...[0, 1, 2].map(n => el("i", { className: n === welcomeAt ? "now" : "" })));
+    card.replaceChildren(logo(), ...parts, el("div", { className: "welcome-foot" }, dots, ...(last ? [] : [button(tr("Skip"), done, "quiet-link")])));
+    if (move) { card.querySelector(".primary").focus(); play(card, [{ opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" }], 180); }
+  };
+  draw();
+  return card;
+}
 
 // Homepage
 
@@ -969,7 +1020,7 @@ function showView() {
   // Rebuild only when something this view shows has changed, so typing in it is not lost.
   const { look } = state;
   const key = JSON.stringify([state.active, state.view, state.private,
-    { start: [state.favorites, state.favorites_mark, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes && !state.bare, look.moving && !state.light, look.home_bookmarks, look.screen_time, look.picture, look.scene, look.dim],
+    { start: [state.welcome, state.favorites, state.favorites_mark, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes && !state.bare, look.moving && !state.light, look.home_bookmarks, look.screen_time, look.picture, look.scene, look.dim],
       insecure: state.address, failed: [state.failed, state.address], enough: state.enough, extensions: [state.extensions, state.updating, look.buttons], profiles: [state.profiles, state.start] }[state.view]]);
   if (key === shownView) { if (state.view === "downloads") showFiles(); if (state.view === "settings") followSettings(); return; }
   shownView = key;
@@ -1024,6 +1075,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "sharpen") return sharpen(data);
   if (["assist", "assist_page", "assist_end", "assist_models", "assist_forgotten"].includes(data.type)) return heardAssist(data);
   if (data.type === "bring") return showBringing(data);
+  if (data.type === "rated") return rated(data.ok);
   if (data.type === "settings_at") return openSection(data.section, true);
   if (data.type === "incoming") return showIncoming(data);
   if (data.type === "place_group") return placeGroup(data.group, data.x / devicePixelRatio, data.y / devicePixelRatio);

@@ -92,6 +92,22 @@ impl Passwords {
         self.save().map(|()| count)
     }
 
+    /// Imports accounts without replacing a password already saved in this profile.
+    /// The caller seals every secret before handing it to the store.
+    pub fn bring_all(&mut self, many: Vec<(String, String, String)>, now: u64) -> io::Result<(usize, usize)> {
+        let (mut added, mut skipped) = (0, 0);
+        for (site, user, sealed) in many {
+            if self.data.logins.iter().any(|login| login.site == site && login.user == user) {
+                skipped += 1;
+            } else if self.set(&site, &user, sealed, now) {
+                added += 1;
+            } else {
+                skipped += 1;
+            }
+        }
+        self.save().map(|()| (added, skipped))
+    }
+
     /// Changes the name of an account, and its password if there is a new one. Two accounts of a site never have the same name.
     pub fn edit(&mut self, id: usize, user: &str, sealed: Option<String>, now: u64) -> io::Result<bool> {
         let Some(site) = self.get(id).map(|l| l.site.clone()) else { return Ok(false) };
@@ -214,7 +230,7 @@ pub fn is_leaked(list: &str, rest: &str) -> bool {
 
 /// Reads the file that other browsers write their passwords to: site, name and password of each line.
 pub fn read_csv(text: &str) -> Vec<(String, String, String)> {
-    let mut rows = table(text).into_iter();
+    let mut rows = table(text.trim_start_matches('\u{feff}')).into_iter();
     let Some(head) = rows.next() else { return Vec::new() };
     let column = |names: &[&str]| head.iter().position(|h| names.contains(&h.trim().trim_start_matches('\u{feff}').to_lowercase().as_str()));
     let (Some(url), Some(user), Some(password)) = (column(&["url", "login_uri", "website"]), column(&["username", "login_username", "user"]), column(&["password", "login_password"])) else { return Vec::new() };
@@ -246,6 +262,7 @@ fn table(text: &str) -> Vec<Vec<String>> {
             c => cell.push(c),
         }
     }
+    if quoted { return Vec::new() }
     if !cell.is_empty() || !row.is_empty() {
         row.push(cell);
         rows.push(row);
@@ -325,5 +342,32 @@ mod tests {
         assert_eq!(found, [("https://a.example".into(), "ann".into(), "p,\"q\n".into()), ("https://d.example".to_owned(), String::new(), "z".to_owned())]);
         assert!(read_csv("hello\nworld").is_empty());
         assert!(read_csv("").is_empty());
+    }
+
+    #[test]
+    fn importing_keeps_existing_passwords_and_separates_profiles() {
+        let a = tempfile::tempdir().unwrap();
+        let b = tempfile::tempdir().unwrap();
+        let mut first = Passwords::open(a.path()).unwrap();
+        first.put("https://a.example", "ann", "existing-sealed".into(), 1).unwrap();
+        let entries = vec![
+            ("https://a.example".into(), "ann".into(), "imported-sealed".into()),
+            ("https://a.example".into(), "bob".into(), "new-sealed".into()),
+            ("https://a.example".into(), "bob".into(), "duplicate-sealed".into()),
+        ];
+        assert_eq!(first.bring_all(entries.clone(), 2).unwrap(), (1, 2));
+        assert_eq!(first.of("https://a.example").iter().find(|l| l.user == "ann").unwrap().sealed, "existing-sealed");
+        assert_eq!(first.bring_all(entries.clone(), 3).unwrap(), (0, 3));
+        let mut second = Passwords::open(b.path()).unwrap();
+        assert_eq!(second.bring_all(entries, 2).unwrap(), (2, 1));
+        assert_eq!(Passwords::open(a.path()).unwrap().all().len(), 2);
+        assert_eq!(Passwords::open(b.path()).unwrap().of("https://a.example").iter().find(|l| l.user == "ann").unwrap().sealed, "imported-sealed");
+    }
+
+    #[test]
+    fn password_exports_accept_quoted_bom_headers_and_refuse_incomplete_quotes() {
+        assert!(read_csv("url,username,password\nhttps://a.example/login,ann,\"unfinished").is_empty());
+        assert_eq!(read_csv("\u{feff}\"url\",\"username\",\"password\"\r\nhttps://a.example/login,ann,\"a,\"\"b\"\"\""), vec![("https://a.example".into(), "ann".into(), "a,\"b\"".into())]);
+        assert_eq!(read_csv("url,username,password,httpRealm,formActionOrigin\nhttps://firefox.example,ann,fox,,https://firefox.example"), vec![("https://firefox.example".into(), "ann".into(), "fox".into())]);
     }
 }

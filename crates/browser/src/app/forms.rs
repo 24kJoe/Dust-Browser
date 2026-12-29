@@ -29,10 +29,17 @@ impl App {
     pub(super) fn form_field(&mut self, tab: TabId, context: i64, site: String, key: String, query: String, [x,y,width,height]: [i32;4]) {
         if !valid_key(&key) || !self.may_fill_form(tab, &site) { return }
         let query = query.to_lowercase();
-        let rows: Vec<_> = self.forms.of(&site, &key).into_iter().filter_map(|e| {
+        let mut rows: Vec<_> = self.forms.of(&site, &key).into_iter().filter_map(|e| {
             let value = seal::open(&e.sealed)?;
             (query.is_empty() || value.to_lowercase().starts_with(&query)).then(|| json!({"id":e.id,"value":value}))
         }).take(8).collect();
+        let mut values: HashSet<String> = rows.iter().filter_map(|r| r["value"].as_str().map(str::to_owned)).collect();
+        for address in self.forms.addresses() {
+            let Some(value) = self.address_value(address.id, &key) else { continue };
+            if rows.len() < 8 && (query.is_empty() || value.to_lowercase().starts_with(&query)) && values.insert(value.clone()) {
+                rows.push(json!({"id":address.id,"value":value,"address":true}));
+            }
+        }
         if rows.is_empty() { self.field_left(); return }
         let Some(w) = self.window_of(tab) else { return };
         let (from, top) = w.last_layout.map_or((0,0), |(_,r,..)| (r.left,r.top));
@@ -42,6 +49,11 @@ impl App {
     }
     pub(super) fn form_chosen(&mut self, tab: TabId, context: i64, site: &str, key: &str, id: usize) {
         if !self.may_fill_form(tab, site) { return }
+        if id >= browser_core::form_fill::ADDRESS_ID {
+            let Some(value) = self.address_value(id, key) else { return };
+            if let Some(core) = self.find_tab(tab).and_then(|t| t.core.clone()) { let _ = guard::answer(&core, context, "dustFormFill", &[site,key,&value]); }
+            return;
+        }
         let Some(e) = self.forms.get(id).filter(|e| e.site == site && e.key == key).cloned() else { return };
         let Some(value) = seal::open(&e.sealed) else { return };
         if let Some(core) = self.find_tab(tab).and_then(|t| t.core.clone()) {
@@ -52,7 +64,18 @@ impl App {
     }
     pub(super) fn form_remove(&mut self, turn: usize, id: usize) {
         let Some(Kind::FormFill {site,key,..}) = self.popup.current(turn).map(|p| &p.kind) else { return };
+        if id >= browser_core::form_fill::ADDRESS_ID {
+            if self.address_value(id, key).is_some() { let result = self.forms.remove_addresses(&[id]); self.check(result); self.popup.close(); }
+            return;
+        }
         if self.forms.get(id).is_none_or(|e| e.site != *site || e.key != *key) { return }
         let result = self.forms.remove(id);self.check(result);self.popup.close();
+    }
+
+    fn address_value(&self, id: usize, key: &str) -> Option<String> {
+        if !browser_core::migration::ADDRESS_FIELDS.contains(&key) { return None }
+        let opened = seal::open(&self.forms.addresses().iter().find(|a| a.id == id)?.sealed)?;
+        let data: browser_core::migration::Address = serde_json::from_str(&opened).ok()?;
+        browser_core::migration::clean_address(data)?.get(key).cloned()
     }
 }

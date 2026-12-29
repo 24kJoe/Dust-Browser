@@ -5,7 +5,7 @@ main:has(>.home){margin-top:-76px}.home+*,main:has(>.home)+.footer,main:has(>.ho
 .home h2{margin:0;font-size:clamp(34px,4.6vw,76px);line-height:1.03;letter-spacing:-.05em;font-weight:700;text-wrap:balance}
 html[lang=ar] .home :is(h1,h2){letter-spacing:0;line-height:1.28}
 .home p{text-wrap:pretty}
-.hero{position:relative;isolation:isolate;padding-top:clamp(128px,13vw,196px);padding-bottom:clamp(40px,5vw,72px)}
+.hero{max-width:none;margin:0;position:relative;isolation:isolate;padding-top:clamp(128px,13vw,196px);padding-bottom:clamp(40px,5vw,72px)}
 .hero::before{content:"";position:absolute;inset:0;z-index:-2;background:var(--dot);opacity:.1;transition:background-color .7s ease;-webkit-mask:linear-gradient(#000 55%,transparent);mask:linear-gradient(#000 55%,transparent)}
 [data-theme=dark] .hero::before{opacity:.2}
 .hero-words{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(300px,.8fr);gap:clamp(28px,5vw,88px);align-items:end}

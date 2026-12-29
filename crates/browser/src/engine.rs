@@ -579,7 +579,11 @@ pub fn setup_site(
         let strayed = Rc::new(RefCell::new(None));
         let gone = strayed.clone();
         guard::listen(&core, tab)?;
+        let _ = guard::introduce(&core, "");
         guard::watch_films(&core, tab);
+        if opened {
+            guard::dress_early(&core, tab);
+        }
         watch_notices(&core, tab)?;
         core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(include_str!("../ui/notice.js")), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))))?;
         core.add_NavigationStarting(
@@ -591,6 +595,13 @@ pub fn setup_site(
                 if url.as_ref().is_some_and(|u| u.scheme() == "dust-add") {
                     if flag(|v| args.IsUserInitiated(v)) {
                         post(Event::StorePressed(tab));
+                    }
+                    return args.SetCancel(true);
+                }
+                // The page of Dust's website that connects an account hands its key over this way. No other page is heard.
+                if let Some(given) = url.as_ref().filter(|u| u.scheme() == "dust-key") {
+                    if core.as_ref().and_then(|core| Url::parse(&text(|v| core.Source(v))).ok()).is_some_and(|page| crate::update::is_the_site(&page)) {
+                        post(Event::KeyGiven(tab, Secret(given.path().to_owned())));
                     }
                     return args.SetCancel(true);
                 }
@@ -1009,6 +1020,21 @@ pub fn sleep(core: &ICoreWebView2, tab: TabId) -> Result<()> {
         })
     }));
     unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/rest.js")), &done) }
+}
+
+/// Asks whether a website has a session here, or was left on purpose a moment ago.
+pub fn has_session(core: &ICoreWebView2, url: &Url, then: impl Fn(bool) + 'static) -> Result<()> {
+    ask(core, "Network.getCookies", serde_json::json!({ "urls": [url.as_str()] }), move |found| {
+        // Without an answer nothing is changed.
+        let Some(all) = found["cookies"].as_array() else { return then(true) };
+        then(all.iter().filter_map(|c| c["name"].as_str()).any(|n| n.ends_with("better-auth.session_token") || n == "dust_out"));
+    })
+}
+
+/// Keeps a session for one website, where no page can read it.
+pub fn keep_session(core: &ICoreWebView2, url: &Url, name: &str, value: &str, expires: u64, then: impl Fn(bool) + 'static) -> Result<()> {
+    let with = serde_json::json!({ "url": url.origin().ascii_serialization(), "name": name, "value": value, "path": "/", "httpOnly": true, "secure": url.scheme() == "https", "sameSite": "Lax", "expires": expires });
+    ask(core, "Network.setCookie", with, move |done| then(done["success"] == true))
 }
 
 /// One question to the engine about a page, and its answer.

@@ -105,7 +105,11 @@ const act = (() => {
       wrap(JSON, "parse", (f, self, args) => clean(apply(f, self, args)));
       wrap(Response.prototype, "json", (f, self, args) => apply(f, self, args).then(clean));
     },
-    ra: ([names, selector]) => { const all = names.split(/\s*\|\s*/), at = selector || all.map(a => `[${CSS.escape(a)}]`).join(); watch(() => { for (const n of document.querySelectorAll(at)) for (const a of all) if (n.hasAttribute(a)) n.removeAttribute(a); }); },
+    ra: ([names, selector, when = ""]) => { const all = names.split(/\s*\|\s*/), at = selector || all.map(a => `[${CSS.escape(a)}]`).join(), go = () => { for (const n of document.querySelectorAll(at)) for (const a of all) if (n.hasAttribute(a)) n.removeAttribute(a); };
+      // Before the part has a chance to use it.
+      if (/asap/.test(when)) { const eye = new MutationObserver(go); eye.observe(document, { childList: true, subtree: true }); addEventListener("load", () => setTimeout(() => eye.disconnect(), 10000), { once: true }); }
+      watch(go);
+    },
     rc: ([names, selector]) => { const all = names.split(/\s*\|\s*/), at = selector || all.map(c => "." + CSS.escape(c)).join(); watch(() => { for (const n of document.querySelectorAll(at)) for (const c of all) if (n.classList.contains(c)) n.classList.remove(c); }); },
     rmnt: ([kind = "", needle]) => {
       const name = /^\/.*\/$/.test(kind) ? regex(kind) : new RegExp("^" + wide(kind) + "$", "i"), fits = like(needle);
@@ -115,6 +119,41 @@ const act = (() => {
       const eye = new MutationObserver(list => { for (const m of list) for (const n of m.addedNodes) all(n); });
       eye.observe(document, { childList: true, subtree: true });
       addEventListener("load", () => setTimeout(() => eye.disconnect(), 4000), { once: true });
+    },
+    noinner: ([selector, needle]) => {
+      const had = getOwnPropertyDescriptor(Element.prototype, "innerHTML"), fits = like(needle), here = n => { try { return !selector || n.matches(selector); } catch { return false; } };
+      defineProperty(Element.prototype, "innerHTML", { ...had, set: hide(function (v) { if (here(this) && fits(String(v))) return; had.set.call(this, v); }, had.set) });
+    },
+    norefresh: () => {
+      const go = () => { const m = document.querySelector('meta[http-equiv="refresh" i][content]'); if (!m) return; const after = Math.max(0, Math.min(parseFloat(m.content) || 0, 60) - .3); setTimeout(() => window.stop(), after * 1000); };
+      if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", go, { once: true }); else go();
+    },
+    // Only plain values, or what another attribute of the same part says.
+    setattr: ([selector, name, value = ""]) => {
+      const other = /^\[([\w-]+)\]$/.exec(value)?.[1];
+      if (/^on|^srcdoc$/i.test(name) || !other && !/^(|true|false|-?\d{1,5})$/.test(value)) return;
+      watch(() => { for (const n of document.querySelectorAll(selector)) { const v = other ? n.getAttribute(other) : value; if (v !== null && !/^\s*(javascript|data):/i.test(v) && n.getAttribute(name) !== v) n.setAttribute(name, v); } });
+    },
+    noraf: ([needle]) => { if (!needle) return; const fits = like(needle); wrap(window, "requestAnimationFrame", (f, self, args) => { try { if (fits(text(args[0]))) args = [nothing]; } catch {} return apply(f, self, args); }); },
+    nonewtab: () => document.addEventListener("click", e => { const a = e.target?.closest?.("a[target]"); if (a && a.target !== "_self") { e.preventDefault(); e.stopPropagation(); } }, true),
+    // The page hears that something looks as it would without Dust.
+    spoofcss: ([selector, ...pairs]) => {
+      const said = new Map; for (let i = 0; i + 1 < pairs.length; i += 2) said.set(pairs[i].replace(/-([a-z])/g, (_, c) => c.toUpperCase()), pairs[i + 1]);
+      const here = n => { try { return n.matches(selector); } catch { return false; } };
+      wrap(window, "getComputedStyle", (f, self, args) => { const s = apply(f, self, args); if (!here(args[0])) return s; return new Proxy(s, { get: (s, k) => { if (said.has(k)) return said.get(k); if (k === "getPropertyValue") return name => said.get(name.replace(/-([a-z])/g, (_, c) => c.toUpperCase())) ?? s.getPropertyValue(name); const v = s[k]; return typeof v === "function" ? v.bind(s) : v; } }); });
+      wrap(Element.prototype, "getBoundingClientRect", (f, self, args) => { const r = apply(f, self, args), h = parseFloat(said.get("height")), w = parseFloat(said.get("width")); return (h >= 0 || w >= 0) && here(self) ? new DOMRect(r.x, r.y, w >= 0 ? w : r.width, h >= 0 ? h : r.height) : r; });
+      for (const [name, key] of [["offsetHeight", "height"], ["offsetWidth", "width"], ["clientHeight", "height"], ["clientWidth", "width"]]) {
+        const v = parseFloat(said.get(key)); if (!(v >= 0)) continue;
+        const on = name.startsWith("offset") ? HTMLElement.prototype : Element.prototype, had = getOwnPropertyDescriptor(on, name);
+        defineProperty(on, name, { ...had, get: hide(function () { return here(this) ? v : had.get.call(this); }, had.get) });
+      }
+    },
+    // One of the things that a function is given becomes something plain. Never where text turns into a script, and an attribute can only become empty.
+    swap: ([path, at, to = "", key, needle]) => {
+      const n = Number(at), plain = /^json:"([\w .#\/-]{0,60})"$/.exec(to), c = plain ? { value: plain[1] } : constant(to), sets = /setAttribute$/.test(path);
+      if (!c || !(n >= 0 && n < 8) || /eval|Function|setTimeout|setInterval|write|HTML|insert|Fragment|script|open|location|import|assign|fetch|send/i.test(path) || sets && c.value !== "") return;
+      const fits = key === "condition" ? like(needle) : () => true;
+      along(path, (owner, name) => wrap(owner, name, (f, self, args) => { try { if (n < args.length && fits(text(args[n]))) { args = [...args]; args[n] = c.value; } } catch {} return apply(f, self, args); }));
     },
     noeval: ([needle]) => { const fits = like(needle); wrap(window, "eval", (f, self, args) => fits(String(args[0])) ? undefined : apply(f, self, args)); },
     nobab: () => {

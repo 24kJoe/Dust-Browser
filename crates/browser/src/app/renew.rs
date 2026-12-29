@@ -47,6 +47,7 @@ impl App {
         }
         // A person who has used Dust before sees once what this version brought, however it got here.
         let known_here = known.seen.is_some() || self.root.join("settings.json").exists() || self.root.join("session.json").exists();
+        self.decide_welcome(known_here);
         let newer = known.seen.as_deref().and_then(Version::read).is_none_or(|v| Version::read(update::NOW).is_some_and(|now| now > v));
         let fresh = (newer && known_here && !self.is_guest()).then(|| known.seen.clone().unwrap_or_default());
         if known.seen.as_deref() != Some(update::NOW) && !self.is_guest() {
@@ -80,13 +81,23 @@ impl App {
     pub(super) fn describe_renewal(&self, w: &Window) -> serde_json::Value {
         let r = &self.renewal;
         // One line at the top at most, and never in a private window or during a focus session.
-        let ask = if w.private || w.work.is_some() || self.is_guest() { "" }
-            else if r.done.is_some() { "done" }
+        let quiet = w.private || w.work.is_some() || self.is_guest() || self.welcomes();
+        let mut ask = if quiet { "" } else { self.renewal_asks() };
+        let mut about = serde_json::Value::Null;
+        if !quiet && ask.is_empty() {
+            (ask, about) = self.account_asks();
+        }
+        json!({ "how": r.known.how, "channel": r.known.channel, "checked_at": r.known.checked_at, "busy": r.busy, "said": r.said, "there": r.there.as_ref().map(|(v, n, ready)| json!({ "version": v, "notes": n, "ready": ready })),
+            "done": r.done, "bring": ask == "done" && self.never_brought(), "notes": r.notes, "count": r.known.count, "problems": !r.known.quiet, "key": update::has_key(), "installed": update::home().is_some(), "before": update::before(), "arch": update::ARCH, "default": r.default, "ask": ask, "about": about })
+    }
+
+    /// What the line at the top says about versions and about being the usual browser.
+    pub(super) fn renewal_asks(&self) -> &'static str {
+        let r = &self.renewal;
+        if r.done.is_some() { "done" }
             else if r.closed { "" }
             else if r.there.as_ref().is_some_and(|(_, _, ready)| *ready || r.known.how == How::Tell) { "update" }
-            else if r.default == Some(false) && self.settings.default_after() <= site::now() { "default" } else { "" };
-        json!({ "how": r.known.how, "channel": r.known.channel, "checked_at": r.known.checked_at, "busy": r.busy, "said": r.said, "there": r.there.as_ref().map(|(v, n, ready)| json!({ "version": v, "notes": n, "ready": ready })),
-            "done": r.done, "notes": r.notes, "count": r.known.count, "problems": !r.known.quiet, "key": update::has_key(), "installed": update::home().is_some(), "before": update::before(), "arch": update::ARCH, "default": r.default, "ask": ask })
+            else if r.default == Some(false) && self.settings.default_after() <= site::now() { "default" } else { "" }
     }
 
     /// Only a copy that can be brought up to date looks by itself.
@@ -159,6 +170,7 @@ impl App {
 
     /// Says so the first time, and where to turn it off.
     pub(super) fn problem_sent(&mut self) {
+        self.ask_nothing_more();
         let known = update::load(&self.root);
         let Some(id) = self.windows.iter().find(|w| w.ready && !w.aside && !w.private).map(|w| w.id) else { return };
         if !known.told && let Ok(known) = update::change(&self.root, |u| u.told = true) {

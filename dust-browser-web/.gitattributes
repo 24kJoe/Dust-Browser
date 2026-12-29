@@ -1,2 +1,4 @@
 # The signature covers every byte, so git must not change line ends here.
 public/downloads/** -text
+# The database remembers these files by their bytes.
+drizzle/** text eol=lf

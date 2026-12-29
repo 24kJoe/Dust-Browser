@@ -3,7 +3,7 @@ use browser_core::{Url, address::display_host, connection::Connection, https_pol
 use std::{cell::RefCell, collections::{HashMap, VecDeque}, rc::Rc, time::Instant};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
-use windows::core::{HSTRING, Interface};
+use windows::core::Interface;
 
 #[derive(PartialEq)]
 pub enum View {
@@ -190,9 +190,7 @@ impl Tab {
     pub fn load(&self, url: &Url) {
         guard::asked(self.id, url);
         if let Some(core) = &self.core {
-            unsafe {
-                let _ = core.Navigate(&HSTRING::from(url.as_str()));
-            }
+            guard::open(core, self.id, url);
         }
     }
 

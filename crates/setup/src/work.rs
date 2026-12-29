@@ -1,7 +1,7 @@
 //! What installing and removing really do. Everything is for this person only, so Windows never asks for an administrator.
 
 use crate::pack;
-use browser_core::{say, words::tr};
+use browser_core::{say, update::Version, words::tr};
 use std::{fs, io, os::windows::fs::{MetadataExt, OpenOptionsExt}, path::{Path, PathBuf}, thread::sleep, time::Duration};
 use windows::{
     Win32::{
@@ -112,6 +112,10 @@ impl Place {
         })
     }
 
+    pub fn data(&self) -> &Path {
+        &self.data
+    }
+
     pub fn exe(&self) -> PathBuf {
         self.app.join("dust.exe")
     }
@@ -135,8 +139,13 @@ impl Place {
         if room(there).is_some_and(|(free, _)| free < ROOM) {
             return Err(tr("There is not enough space here."));
         }
+        Ok(self.at(app))
+    }
+
+    /// Exactly this folder, which was looked at already.
+    pub fn at(&self, app: PathBuf) -> Self {
         let before = [&self.app].into_iter().chain(&self.before).filter(|f| f.join("dust.exe").exists() && !same_place(f, &app)).cloned().collect();
-        Ok(Self { app, before, menu: self.menu.clone(), desktop: self.desktop.clone(), data: self.data.clone(), keys: self.keys.clone(), software: self.software.clone(), old: self.old.clone() })
+        Self { app, before, menu: self.menu.clone(), desktop: self.desktop.clone(), data: self.data.clone(), keys: self.keys.clone(), software: self.software.clone(), old: self.old.clone() }
     }
 
     pub fn note_version(&self, version: &str) -> io::Result<()> {
@@ -154,6 +163,11 @@ impl Place {
     /// The version that is here already.
     pub fn version(&self) -> Option<String> {
         self.programs().any(|p| p.exists()).then(|| read(&format!(r"{}\Dust", self.keys), "DisplayVersion").or_else(|| read(&format!(r"{}\{EARLIER}", self.keys), "DisplayVersion")).unwrap_or_default())
+    }
+
+    /// Whether the Dust that is here is newer than this version.
+    pub fn is_ahead(&self, version: &str) -> bool {
+        self.version().and_then(|v| Version::read(&v)).is_some_and(|here| Version::read(version).is_some_and(|v| here > v))
     }
 
     pub fn on_desktop(&self) -> bool {

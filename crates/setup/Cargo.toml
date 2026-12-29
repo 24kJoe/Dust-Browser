@@ -1,6 +1,6 @@
 [package]
 name = "setup"
-version = "0.14.0"
+version = "0.15.1"
 edition = "2024"
 
 [[bin]]
@@ -8,7 +8,9 @@ name = "dust-setup"
 path = "src/main.rs"
 
 [dependencies]
+base64 = "0.22"
 browser-core = { path = "../browser-core" }
+fetch = { path = "../fetch" }
 loader = { path = "../loader" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

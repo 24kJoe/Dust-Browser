@@ -25,7 +25,7 @@ pub const TABS: [&str; 3] = ["pill", "joined", "line"];
 pub const DENSITIES: [&str; 3] = ["compact", "normal", "roomy"];
 /// Every button that can be in the toolbar, besides the menu.
 pub const BUTTONS: [&str; 16] = ["extensions", "private", "history", "bookmarks", "copy_link", "devtools", "media", "downloads", "find", "print", "focus", "customize", "profile", "assistant", "tasks", "time"];
-const BUTTONS_AT_FIRST: [&str; 4] = ["extensions", "media", "downloads", "profile"];
+const BUTTONS_AT_FIRST: [&str; 5] = ["extensions", "media", "downloads", "assistant", "profile"];
 /// What it was before 1.0. Whoever never changed it gets the shorter row.
 const BUTTONS_BEFORE: [&str; 8] = ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"];
 const SAVED_LIMIT: usize = 50;
@@ -125,7 +125,7 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, people_row: true, side_tabs: false, tabs_right: false, tabs_narrow: false, full_address: true,
-            bookmarks_bar: true, clock: true, screen_time: true, motes: false, moving: false, home_bookmarks: false, picture: false, picture_key: String::new(), scene: String::new(), dim: 30, settled: 1,
+            bookmarks_bar: true, clock: true, screen_time: true, motes: false, moving: false, home_bookmarks: false, picture: false, picture_key: String::new(), scene: String::new(), dim: 30, settled: 2,
         }
     }
 }
@@ -163,6 +163,14 @@ impl Look {
         // The homepage has only its light since 0.14. Who wants dust in the air can have it again.
         if look.settled == 0 {
             (look.motes, look.settled) = (false, 1);
+        }
+        // The assistant can be found in the toolbar since 0.15, also before it is switched on. Who switched it on or off chose already.
+        if look.settled == 1 {
+            look.settled = 2;
+            if !dir.join("assistant.json").exists() && !look.buttons.iter().any(|b| b == "assistant") {
+                let to = look.buttons.iter().position(|b| b == "profile").unwrap_or(look.buttons.len());
+                look.buttons.insert(to, "assistant".into());
+            }
         }
         look.clean();
         if !dir.join("look.json").exists() {

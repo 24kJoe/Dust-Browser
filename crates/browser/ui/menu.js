@@ -4,7 +4,7 @@ const root = document.getElementById("root");
 const send = (cmd, data = {}) => chrome.webview.postMessage({ cmd, ...data });
 
 // Names on the left are ours, or the engine's for a page's own menu.
-const glyphs = {
+const glyphs = { sparkle: "\uF4A5",
   add: "\uE710", split: "\uE7A0", splitDown: "\uE7A1", window: "\uE78B", private: "\uE727", focus: "\uE7B3", clock: "\uE823", play: "\uE768", pause: "\uE769", skip: "\uE893", search: "\uE721", favorite: "\uE734", favorite_on: "\uE735", favorites: "\uE728",
   history: "\uE81C", downloads: "\uE896", reader: "\uE736", find: "\uE773", print: "\uE749", save: "\uE74E", settings: "\uE713", keyboard: "\uE765",
   fullscreen: "\uE740", zoom: "\uE71E", reload: "\uE72C", duplicate: "\uE7C4", pin: "\uE718", unpin: "\uE77A", mute: "\uE74F", unmute: "\uE767",
@@ -144,7 +144,8 @@ const shows = {
     };
     for(const row of rows) {
       const fill=el("button",{className:"item",role:"menuitem",onclick:()=>choose(row.id)},icon("person"),el("span",{textContent:row.value,dir:"auto"}));
-      const remove=el("button",{className:"icon",ariaLabel:tr("Remove suggestion"),title:tr("Remove suggestion"),textContent:"\uE711",onclick:()=>send("form_remove",{turn,id:row.id})});
+      const removeLabel = tr(row.address ? "Remove saved address" : "Remove suggestion");
+      const remove=el("button",{className:"icon",ariaLabel:removeLabel,title:removeLabel,textContent:"\uE711",onclick:()=>send("form_remove",{turn,id:row.id})});
       action(fill,()=>choose(row.id));action(remove,()=>send("form_remove",{turn,id:row.id}));
       list.append(el("div",{className:"form-fill-row"},fill,remove));
     }

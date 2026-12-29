@@ -2,19 +2,16 @@
 //! so neither the web nor whoever keeps the files can put another program in its place.
 //! Nothing is sent but the addresses: no name, no number of this computer.
 
-use crate::{events::{Distant, tell_from_afar}, store::{sha256, test_store}, web::{Place, Problem, Web}};
+use crate::{events::{Distant, tell_from_afar}, store::test_store, web::{Place, Problem, Web}};
+use fetch::signed::{KEY, is_signed, is_whole};
 use base64::{Engine, engine::general_purpose::STANDARD};
-use browser_core::{Url, json_file, update::{Channel, How, MANIFEST, Manifest, Part, SIGNATURE, Updates, Version, choose}};
+use browser_core::{Url, json_file, update::{Channel, How, MANIFEST, Manifest, SIGNATURE, Updates, Version, choose}};
 use std::{fs, path::{Path, PathBuf}, sync::Mutex};
-use windows::Win32::Security::Cryptography::*;
-use windows::core::Owned;
 
 /// Whose releases on GitHub these are. Another one can be given while building.
 const SOURCE: &str = match option_env!("DUST_RELEASES") { Some(source) => source, None => "24kJoe/Dust-Browser" };
 /// Dust's own website. It carries the newest installer, and the page that tells what is new.
 pub const SITE: &str = match option_env!("DUST_SITE") { Some(site) => site, None => "https://dust-browser.vercel.app" };
-/// Made by `node shipping/new-key.mjs`. Empty until then, and Dust says so instead of trusting anything.
-const KEY: &str = include_str!("../update-key.txt");
 const LARGEST: usize = 300_000_000;
 
 pub const NOW: &str = env!("CARGO_PKG_VERSION");
@@ -63,25 +60,6 @@ pub fn change(root: &Path, change: impl FnOnce(&mut Updates)) -> std::io::Result
     Ok(now)
 }
 
-/// ECDSA with P-256 over the SHA-256 of the file: 32 bytes and 32 bytes.
-fn is_signed(key: &[u8], file: &[u8], signature: &[u8]) -> bool {
-    let Some(hash) = sha256(file).filter(|_| key.len() == 64 && signature.len() == 64) else { return false };
-    let blob = [&BCRYPT_ECDSA_PUBLIC_P256_MAGIC.to_le_bytes()[..], &32u32.to_le_bytes(), key].concat();
-    unsafe {
-        let mut handle = BCRYPT_KEY_HANDLE::default();
-        if BCryptImportKeyPair(BCRYPT_ECDSA_P256_ALG_HANDLE, None, BCRYPT_ECCPUBLIC_BLOB, &mut handle, &blob, 0).is_err() {
-            return false;
-        }
-        let handle = Owned::new(handle);
-        BCryptVerifySignature(*handle, None, &hash, signature, BCRYPT_FLAGS(0)).is_ok()
-    }
-}
-
-fn is_whole(part: &Part, file: &[u8]) -> bool {
-    let hex = || sha256(file).map(|h| h.iter().map(|b| format!("{b:02x}")).collect::<String>());
-    file.len() as u64 == part.size && hex().is_some_and(|h| h.eq_ignore_ascii_case(&part.sha256))
-}
-
 fn get(web: &Web, address: &str, largest: usize) -> Result<Vec<u8>, Problem> {
     let url = Url::parse(address).map_err(|_| Problem::Refused)?;
     let path = url.query().map_or(url.path().to_owned(), |q| format!("{}?{q}", url.path()));
@@ -107,6 +85,11 @@ pub fn on_the_site(path: &str) -> Option<Url> {
     let mut url = Url::parse(&format!("{base}{path}")).ok()?;
     url.query_pairs_mut().append_pair("lang", crate::words::now().code());
     Some(url)
+}
+
+/// Whether a page is one of Dust's own website.
+pub fn is_the_site(url: &Url) -> bool {
+    on_the_site("/").is_some_and(|site| site.origin() == url.origin())
 }
 
 /// Adds one to the number of finished updates on the website. Nothing but these words is sent.

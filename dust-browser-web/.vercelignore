@@ -1,0 +1,14 @@
+# What never goes to the server. The values stand in the project's settings on Vercel instead.
+.env*
+!.env.example
+*.pem
+*.key
+client_secret*.json
+node_modules/
+.next/
+out/
+dist/
+tests/
+docs/
+scripts/article-shots/
+*.tsbuildinfo

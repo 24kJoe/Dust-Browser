@@ -14,6 +14,7 @@ import "@/app/home.css";
 import "@/app/polish.css";
 import "@/app/fresh.css";
 import "@/app/help.css";
+import "@/app/account.css";
 const theme=`document.documentElement.dataset.theme=localStorage.getItem("dust-theme")||(matchMedia("(prefers-color-scheme: dark)").matches?"dark":"light")`;
 /** English has the plain addresses, so people who chose another language, or whose browser speaks it, go on to theirs. */
 const onward=`const known=["ar","en","es"],asked=new URLSearchParams(location.search).get("lang");let lang=localStorage.getItem("dust-lang");if(!known.includes(lang)&&known.includes(asked)){lang=asked;localStorage.setItem("dust-lang",asked)}if(!known.includes(lang))lang=(navigator.languages||[]).map(x=>x.split("-")[0]).find(x=>known.includes(x))||"en";if(lang!=="en")location.replace("/"+lang+(location.pathname==="/"?"":location.pathname)+location.search+location.hash)`;

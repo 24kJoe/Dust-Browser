@@ -1,6 +1,7 @@
 #![windows_subsystem = "windows"]
 //! Installs Dust and takes it away again, in a window of its own.
 
+mod newest;
 mod pack;
 mod renew;
 mod runtime;
@@ -22,6 +23,9 @@ pub struct Wish {
     pub trial: Option<PathBuf>,
     /// The folder in which Dust gets its own, for a quiet run.
     to: Option<PathBuf>,
+    /// Exactly the folder that was chosen in the window of an older installer, and whether Dust goes on the desktop.
+    at: Option<PathBuf>,
+    desktop: Option<bool>,
     /// Takes the place of the version that runs, and keeps that one.
     update: bool,
     /// Lets the version from before the last update come back.
@@ -62,6 +66,9 @@ fn main() {
             "--report" => wish.report = args.next().map(PathBuf::from),
             "--trial" => wish.trial = args.next().map(PathBuf::from),
             "--to" => wish.to = args.next().map(PathBuf::from),
+            "--at" => wish.at = args.next().map(PathBuf::from).filter(|a| a.is_absolute()),
+            "--desktop" => wish.desktop = Some(true),
+            "--no-desktop" => wish.desktop = Some(false),
             "--from" => wish.from = args.next().map(PathBuf::from),
             "--pack" => {
                 let (Some(program), Some(to)) = (args.next(), args.next()) else { std::process::exit(2) };
@@ -106,10 +113,13 @@ fn run(wish: Wish) -> Result<(), String> {
     if let Some(to) = wish.to.as_ref().filter(|_| !wish.remove) {
         place = place.moved(to)?;
     }
+    if let Some(at) = wish.at.clone().filter(|_| !wish.remove) {
+        place = place.at(at);
+    }
     if !place.close_running() {
         return Err(tr("A part of Dust is still in use. Close all of its windows, then try again."));
     }
-    if wish.remove { work::remove(&place, wish.data_too, |_| {}) } else { work::install(&place, place.on_desktop(), |_| {}) }
+    if wish.remove { work::remove(&place, wish.data_too, |_| {}) } else { work::install(&place, wish.desktop.unwrap_or(place.on_desktop()), |_| {}) }
 }
 
 /// The copy below cannot delete itself, so the next one does. One that still runs stays.
@@ -120,6 +130,9 @@ fn tidy_copies() {
         let old = || file.metadata().and_then(|m| m.created()).is_ok_and(|at| at.elapsed().is_ok_and(|age| age.as_secs() > 3600));
         if name.strip_prefix("dust-setup-").is_some_and(|n| n.parse::<u32>().is_ok()) && old() {
             let _ = std::fs::remove_dir_all(file.path());
+        }
+        if name.starts_with("dust-newer-") && old() {
+            let _ = std::fs::remove_file(file.path());
         }
         if name.strip_prefix("dust-remove-").and_then(|n| n.strip_suffix(".exe")).is_some_and(|n| n.parse::<u32>().is_ok()) {
             let _ = std::fs::remove_file(file.path());

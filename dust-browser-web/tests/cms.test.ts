@@ -10,7 +10,7 @@ test("admin and auth fail closed without configured secrets",async()=>{
  assert.equal(admin.status,503);assert.equal(admin.headers.get("cache-control"),"no-store");
  assert.equal((await admin.json()).error.code,"ADMIN_NOT_CONFIGURED");
  assert.equal((await handleAuth(request("/api/auth/sign-in/email","POST"),{})).status,503);
- assert.equal((await handleAuth(request("/api/auth/sign-up/email","POST"),{})).status,404);
+ assert.equal((await handleAuth(request("/api/auth/sign-up/email","POST"),{})).status,503);assert.equal((await handleAuth(request("/api/auth/update-user","POST"),{})).status,404);
  assert.equal((await handleContent(request("/api/v1/content/posts"),{})).status,503);
  assert.equal((await handleContent(request("/api/v1/content/posts","POST"),{})).status,405);
 });

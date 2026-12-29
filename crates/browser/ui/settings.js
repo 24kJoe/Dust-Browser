@@ -74,13 +74,14 @@ const sections = {
     option(tr("Bookmarks on the homepage"), "", onOff(tr("Bookmarks on the homepage"), () => state.look.home_bookmarks, on => setLook(l => { l.home_bookmarks = on; })), "favorites new tab"),
     option(tr("Clock"), "", onOff(tr("Clock"), () => state.look.clock, on => setLook(l => { l.clock = on; })), "time date new tab"),
   ]],
-  bring: [tr("Other browsers"), "\uE77B", () => { setTimeout(send, 0, "bring_look"); return [el("div", { id: "bring" })]; }],
+  bring: [tr("Other browsers"), "\uE774", () => { setTimeout(send, 0, "bring_look"); return [el("div", { id: "bring" })]; }],
   search: [tr("Search"), "\uE721", () => [
     option(tr("Search engine"), tr("Used by the address bar and the homepage. Results come in the language of Dust."), list(state.settings.engines.map(n => [n, n]), s => s.engine, name => send("set_search", { name }), "engine"), "google bing duckduckgo brave default"),
     option(tr("In private windows"), tr("Google often asks new private windows to prove they aren't a robot. Another engine rarely does."), list([["", tr("The same engine")], ...state.settings.engines.map(n => [n, n])], s => s.private_engine ?? "", name => send("set_private_search", { name: name || null }), "private-engine"), "incognito robot captcha engine"),
     option(tr("Suggest searches while I type"), tr("What you type goes to your search engine without cookies. Addresses, mail addresses and long numbers are not sent, and private windows send nothing. Brave Search gives none."), onOff(tr("Suggest searches while I type"), s => s.live, on => send("set_live_search", { on })), "autocomplete suggestions live"),
   ]],
-  ai: [tr("AI"), "\uE8BD", () => aiSettings()],
+  account: [tr("Account"), "\uE77B", () => accountSettings()],
+  ai: [tr("AI"), "\uF4A5", () => aiSettings()],
   tabs: [tr("Tabs and memory"), "\uE7C4", () => {
     const after = list([5, 15, 30, 60, 120, 360].map(n => [n, minutesOf(n)]), s => s.sleep_after, v => choose("sleep_after", Number(v)), "sleep-after");
     follow(after, s => { after.disabled = !s.sleep; });
@@ -142,6 +143,7 @@ const sections = {
     return [
       option(tr("Block ads"), tr("Pages load faster and use less memory. The lock in the address bar shows what was stopped, and lets one site show everything."), onOff(tr("Block ads"), s => s.block_ads, on => choose("block_ads", on)), "adblock advertisement banner tracker"),
       option(tr("Stop pages from sending you elsewhere"), tr("Part of the same switch. A click on a player opens nothing but the video. Betting sites and advertisers never open by themselves, and Dust asks before it opens a window you may not have wanted."), null, "popup popunder redirect betting gambling casino video"),
+      option(tr("Undo messages against blockers"), tr("Part of the same switch. Some sites cover the page, empty it or say that your session ended when they notice that ads are stopped. Dust brings the page back. Messages that ask you to pay or sign in stay."), null, "anti adblock detected wall session ended expired disable blocker"),
       el("div", { id: "stopped", className: "facts" }),
       option(tr("Close windows in doubt at once"), tr("Dust asks about a window that you may not have wanted. With this it closes it without asking."), onOff(tr("Close windows in doubt at once"), s => s.ads_level > 1, on => choose("ads_level", on ? 2 : 1)), "protection level strict popup"),
       option(tr("Tracking prevention"), tr("How much is held back from those who follow you from site to site."), button(tr("Privacy"), () => openSection("privacy")), "trackers level basic balanced strict"),
@@ -227,6 +229,7 @@ const sections = {
         usual.box.replaceChildren(d ? el("small", { textContent: tr("Dust is your default browser.") }) : button(tr("Choose Dust"), () => send("update", { do: "make_default" })));
       }), "default browser links windows")];
   }],
+  feedback: [tr("Rate Dust"), "\uE734", () => feedbackSettings()],
   about: [tr("About and reset"), "\uE946", () => [
     option(tr("Dust {0}", state.settings.version), tr("Engine {0}", state.settings.engine_version), null, "version update engine"),
     option(tr("Help on the web"), tr("Guides, answers, and a page to report a problem."), [button(tr("Help"), () => send("update", { do: "help" })), button(tr("Report a problem"), () => send("update", { do: "report" }))], "support contact bug website"),
@@ -263,24 +266,80 @@ function showNotices({ blocked, sites }) {
     return node;
   }) : [nothing("\uEA8F", tr("No site has asked yet. When one does, you decide, and it is listed here."))]));
 }
-const parts = [["look", "home", "bring", "search", "ai", "tabs", "focus", "downloads", "keys"], ["shield", "privacy", "sites", "notices", "passwords", "clear"], ["updates", "about"]];
+const parts = [["account", "look", "home", "bring", "search", "ai", "tabs", "focus", "downloads", "keys"], ["shield", "privacy", "sites", "notices", "passwords", "clear"], ["updates", "feedback", "about"]];
 
-const openBringing = () => { settingsAt = "bring"; send("shortcut", { name: "settings" }); };
+const accountAsk = (what, more = {}) => send("account", { ask: { do: what, ...more } });
+function accountSettings() {
+  const only = (node, when) => follow(node, s => { node.hidden = !when(s.account); });
+  const who = option(tr("Your account"), "", button(tr("Disconnect"), () => accountAsk("disconnect")), "sign out log out"), whoWords = el("small", { dir: "auto" });
+  who.querySelector(".words").append(follow(whoWords, s => { whoWords.textContent = s.account.email || tr("Connected"); }));
+  const keep = option(tr("Keep my settings in the account"), "", onOff(tr("Keep my settings in the account"), s => s.account.keeps, on => accountAsk("keep", { on })), "sync backup restore cloud"), keepWords = el("small", { role: "status" });
+  keep.querySelector(".words").append(follow(keepWords, s => {
+    const a = s.account, at = a.saved_at ? new Date(a.saved_at * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" }) : "";
+    keepWords.textContent = a.said === "deleted" ? tr("The copy was deleted on the website, so this is off now.") : !a.keeps ? tr("Off. Nothing is sent.") : a.said === "offline" ? tr("The website can't be reached. Dust tries again by itself.") : a.said === "large" ? tr("This is more than the account can hold.") : at ? tr("Saved {0}", at) : tr("Saving\u2026");
+  }));
+  const gone = el("p", { role: "status" });
+  follow(gone, s => { gone.hidden = s.account.said !== "key"; gone.textContent = tr("Your account no longer knows this Dust. Connect it again."); });
+  return [only(el("p", { textContent: tr("A guest leaves nothing behind. Open a profile to connect an account.") }), a => !a.can),
+    only(option(tr("Keep your settings with a free account"), tr("Theme, settings, bookmarks and homepage come back on a new computer or after installing Dust again."), button(tr("Connect"), () => accountAsk("connect"), "primary"), "sign in log in register sync"), a => a.can && !a.connected),
+    only(who, a => a.connected), only(keep, a => a.connected),
+    only(option(tr("What is kept"), tr("Theme, settings, background, bookmarks, homepage, keyboard shortcuts and your skills. The website encrypts them and holds the key to that. Passwords, history, extensions and open tabs stay here."), null, "privacy"), a => a.can),
+    only(option(tr("On the website"), tr("Delete the copy or the account there."), button(tr("Open"), () => openSite(`${state.settings.assistant.site}/account`))), a => a.connected),
+    gone];
+}
+
+// What someone thinks of Dust
+
+const rating = { stars: 0, text: "", said: "" };
+let drawRating = () => {};
+const rateStars = (read, pick) => {
+  const stars = [1, 2, 3, 4, 5].map(n => {
+    const b = button("\uE734", () => pick(n), "icon star");
+    b.title = b.ariaLabel = tr("{0} of 5 stars", n);
+    b.onpointerenter = () => mark(n); b.onpointerleave = () => mark(read());
+    return b;
+  }), mark = n => stars.forEach((b, i) => { b.textContent = i < n ? "\uE735" : "\uE734"; b.classList.toggle("on", i < n); b.ariaPressed = String(i + 1 === read()); });
+  mark(read());
+  stars.mark = () => mark(read());
+  return stars;
+};
+const openFeedback = () => { rating.said = ""; send("show_view", { name: "settings" }); settingsAt = "feedback"; if (state.view === "settings") openSection("feedback"); };
+function rated(ok) { rating.said = ok ? "ok" : "no"; if (ok) { rating.stars = 0; rating.text = ""; } drawRating(); }
+function feedbackSettings() {
+  const stars = rateStars(() => rating.stars, n => { rating.stars = n; rating.said = ""; draw(); });
+  const text = el("textarea", { className: "box", rows: 4, maxLength: 2000, dir: "auto", placeholder: tr("What do you like, and what is missing?"), ariaLabel: tr("What do you like, and what is missing?"), value: rating.text, oninput: () => { rating.text = text.value; } });
+  const says = el("small", { role: "status" }), go = button(tr("Send"), () => { rating.said = "wait"; draw(); accountAsk("rate", { stars: rating.stars, text: rating.text }); }, "primary");
+  const draw = drawRating = () => {
+    stars.mark();
+    if (rating.said === "ok") text.value = "";
+    go.disabled = !rating.stars || rating.said === "wait";
+    says.textContent = { ok: tr("Thank you. It was sent."), no: tr("It couldn't be sent. Try again in a moment."), wait: tr("Sending\u2026") }[rating.said] ?? tr("Only the stars, your words, the version and the language are sent.");
+  };
+  draw();
+  const form = el("div", { id: "feedback", className: "option" }, el("div", { className: "words" }, el("span", { textContent: tr("How do you like Dust?") })), el("div", { className: "stars", role: "group", ariaLabel: tr("Stars") }, ...stars), text, el("div", { className: "actions" }, says, go));
+  form.dataset.words = "feedback rating review stars opinion suggestion";
+  return [form, option(tr("Report a problem"), tr("Something doesn't work? The page on the website asks what we need to know."), button(tr("Open"), () => send("update", { do: "report" })), "bug support")];
+}
+
+const openBringing = () => { send("show_view", { name: "settings" }); settingsAt = "bring"; if (state.view === "settings") openSection("bring"); };
 /** What was chosen stays while the lists are drawn again. */
-const bringing = { out: new Set(), apart: true, bookmarks: true, visits: true, tabs: true, leave_out: "" };
-const counted = ({ bookmarks, visits, tabs, groups }) => [bookmarks ? tr("Bookmarks: {0}", bookmarks.toLocaleString(LOCALE)) : "", visits ? tr("Visits: {0}", visits.toLocaleString(LOCALE)) : "", tabs ? tr("Open tabs: {0}", tabs) : "", groups ? tr("Tab groups: {0}", groups) : ""].filter(Boolean).join(" \u00b7 ");
+const bringing = { out: new Set(), apart: true, bookmarks: true, visits: true, tabs: true, settings: true, addresses: true, extensions: true, leave_out: "" };
+const counted = ({ bookmarks, visits, tabs, groups, settings, addresses, extensions }) => [bookmarks ? tr("Bookmarks: {0}", bookmarks.toLocaleString(LOCALE)) : "", visits ? tr("Visits: {0}", visits.toLocaleString(LOCALE)) : "", tabs ? tr("Open tabs: {0}", tabs) : "", groups ? tr("Tab groups: {0}", groups) : "", settings ? tr("Settings: {0}", settings) : "", addresses ? tr("Addresses: {0}", addresses) : "", extensions ? tr("Extensions: {0}", extensions) : ""].filter(Boolean).join(" \u00b7 ");
 function showBringing({ can, sources, busy, done, batches }) {
   const box = $("bring");
   if (!box) return;
   if (!can) return box.replaceChildren(nothing("\uE77B", tr("A guest leaves nothing behind. Open a profile to bring something in.")));
   const card = (...rows) => el("div", { className: "bring-rows" }, ...rows), title = text => el("h2", { textContent: text });
-  const go = button(tr("Bring in"), () => send("bring", { pick: chosen(), apart: bringing.apart, bookmarks: bringing.bookmarks, visits: bringing.visits, tabs: bringing.tabs, leave_out: bringing.leave_out }), "primary");
+  const go = button(tr("Bring in"), () => send("bring", { pick: chosen(), apart: bringing.apart, bookmarks: bringing.bookmarks, visits: bringing.visits, tabs: bringing.tabs, settings: bringing.settings, addresses: bringing.addresses, extensions: bringing.extensions, leave_out: bringing.leave_out }), "primary");
   go.id = "bring-go";
   const chosen = () => (sources ?? []).map((_, i) => i).filter(i => !bringing.out.has(`${sources[i].browser}/${sources[i].profile}/${i}`));
-  const settle = () => { go.disabled = busy || !chosen().length || !(bringing.bookmarks || bringing.visits || bringing.tabs); };
+  const settle = () => { go.disabled = busy || !chosen().length || !(bringing.bookmarks || bringing.visits || bringing.tabs || bringing.settings || bringing.addresses || bringing.extensions); };
   const rows = (sources ?? []).map((s, i) => {
     const key = `${s.browser}/${s.profile}/${i}`, name = `${s.browser} \u00b7 ${s.profile}`;
-    const node = option(name, [counted(s), s.held ? tr("Close it to bring in its open tabs too.") : ""].filter(Boolean).join(" \u00b7 "), toggle(name, !bringing.out.has(key), e => { bringing.out[e.target.checked ? "delete" : "add"](key); settle(); }));
+    const passwords = button(tr("Import passwords"), () => send("bring_passwords", { source: i, apart: bringing.apart, leave_out: bringing.leave_out }));
+    passwords.ariaLabel = tr("Import passwords for {0}", name);
+    passwords.disabled = busy;
+    const node = option(name, [counted(s), s.passwords ? tr("Passwords can be exported from this browser.") : "", s.held ? tr("Close it to bring in its open tabs too.") : ""].filter(Boolean).join(" \u00b7 "), el("div", { className: "actions" }, passwords, toggle(name, !bringing.out.has(key), e => { bringing.out[e.target.checked ? "delete" : "add"](key); settle(); })));
     node.classList.add("bring-from");
     node.prepend(el("span", { className: "letter", ariaHidden: "true", textContent: [...s.browser][0].toUpperCase() }));
     return node;
@@ -291,20 +350,24 @@ function showBringing({ can, sources, busy, done, batches }) {
   const leave = el("input", { id: "bring-leave", className: "box", dir: "ltr", autocomplete: "off", spellcheck: false, placeholder: "example.com, example.org", ariaLabel: tr("Leave out these websites"), value: bringing.leave_out, oninput: e => { bringing.leave_out = e.target.value; } });
   const wait = busy ? [el("p", { role: "status", textContent: sources ? tr("Bringing it in\u2026") : tr("Looking for other browsers\u2026") })] : [];
   const told = done.map(d => el("p", { role: "status", className: "bring-done", dir: "auto", textContent: `${d.from}${d.to ? ` \u2192 ${d.to}` : ""}: ` + (d.open ? tr("This profile is open. Close its windows, then try again.")
-    : (counted(d.batch) || tr("Nothing new.")) + (d.batch.already ? ` \u00b7 ${tr("Already here: {0}", d.batch.already)}` : "")) }));
+    : (counted(d.batch) || tr("Nothing new.")) + (d.batch.already ? ` \u00b7 ${tr("Already here: {0}", d.batch.already)}` : "") + (d.batch.skipped ? ` \u00b7 ${tr("Skipped or already saved: {0}", d.batch.skipped)}` : "") + (d.batch.warnings?.length ? ` \u00b7 ${d.batch.warnings.join(" ")}` : "")) }));
   settle();
   box.replaceChildren(...wait, ...told,
     ...(rows.length ? [el("div", { className: "bring-head" }, title(tr("Found on this computer")), button(tr("Look again"), () => send("bring_look"))), card(...rows), title(tr("What to bring in")), card(
       pick("bookmarks", tr("Bookmarks"), tr("With their folders. Those you have already don't come twice.")),
       pick("visits", tr("History"), tr("Dust remembers up to 10,000 visits. Its own always stay.")),
       pick("tabs", tr("Open tabs"), tr("They come as saved tab groups and load only when you open them.")),
+      pick("settings", tr("Browser settings"), tr("Theme, search engine, startup behavior, zoom and bookmarks bar. Your existing custom choices stay.")),
+      pick("addresses", tr("Saved addresses"), tr("Contact details, encrypted in this profile. Enable Remember form entries to use them.")),
+      pick("extensions", tr("Extensions"), tr("Compatible packages are copied without account data. Review permissions before first use.")),
       option(tr("Leave out these websites"), tr("Nothing of theirs is brought in."), leave),
-      option(tr("Where it goes"), "", how)), el("div", { className: "actions" }, go)] : sources && !busy ? [nothing("\uE77B", tr("No other browser with something to bring in was found."))] : []),
+      option(tr("Where it goes"), "", how)), el("p", { textContent: tr("Export passwords as CSV in your other browser, then use Import passwords beside its profile. Where it goes and excluded websites apply to passwords too. Existing passwords stay unchanged.") }), el("div", { className: "actions" }, go)] : sources && !busy ? [nothing("\uE77B", tr("No other browser with something to bring in was found."))] : []),
     title(tr("By file")), card(
       option(tr("Bookmarks from a file"), tr("Every browser can export its bookmarks as an HTML file."), button(tr("Choose file"), () => send("bring_file"))),
       option(tr("Passwords"), tr("Browsers seal them for themselves, and Dust doesn't break that. Export them in the settings of the other browser as a CSV file, choose it here, and delete it afterwards."), button(tr("Choose file"), () => send("passwords_import")))),
     ...(batches.length ? [title(tr("Brought into this profile")), card(...batches.map(b => option(b.from, `${new Date(b.at * 1000).toLocaleString(LOCALE, { dateStyle: "medium", timeStyle: "short" })} \u00b7 ${counted(b)}`, button(tr("Take out again"), () => send("bring_undo", { at: b.at, from: b.from })))))] : []),
-    el("p", { textContent: tr("Dust only reads the files of other browsers. Cookies stay there, so you sign in to websites once more.") }));
+    el("p", { textContent: tr("Dust only reads the files of other browsers. Cookies stay there, so you sign in to websites once more.") }),
+    el("p", { textContent: tr("Take out again removes imported addresses and extensions awaiting review, and restores imported settings you have not changed. Extensions you enabled are kept.") }));
 }
 
 /** What was stopped, and how the person's own rules were understood. */

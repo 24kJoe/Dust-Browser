@@ -6,6 +6,49 @@ use serde_json::Value;
 use std::{collections::{BTreeMap, HashSet}, io, path::Path};
 use url::Url;
 
+/// How a browser keeps its profiles.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Family {
+    Chromium,
+    /// Keeps its only profile, or its profiles beside each other, without a folder for all of them.
+    Opera,
+    Firefox,
+}
+
+/// Name, whether its data moves with the person to other computers of a company, folder and family.
+pub const BROWSERS: [(&str, bool, &str, Family); 17] = [
+    ("Chrome", false, "Google/Chrome/User Data", Family::Chromium),
+    ("Chrome Beta", false, "Google/Chrome Beta/User Data", Family::Chromium),
+    ("Chrome Canary", false, "Google/Chrome SxS/User Data", Family::Chromium),
+    // Named by what it is: the one that comes with Windows.
+    ("The browser of Windows", false, "Microsoft/Edge/User Data", Family::Chromium),
+    ("Brave", false, "BraveSoftware/Brave-Browser/User Data", Family::Chromium),
+    ("Vivaldi", false, "Vivaldi/User Data", Family::Chromium),
+    ("Yandex", false, "Yandex/YandexBrowser/User Data", Family::Chromium),
+    ("Chromium", false, "Chromium/User Data", Family::Chromium),
+    ("Thorium", false, "Thorium/User Data", Family::Chromium),
+    ("Opera", true, "Opera Software/Opera Stable", Family::Opera),
+    ("Opera GX", true, "Opera Software/Opera GX Stable", Family::Opera),
+    ("Firefox", true, "Mozilla/Firefox", Family::Firefox),
+    ("Zen", true, "zen", Family::Firefox),
+    ("LibreWolf", true, "librewolf", Family::Firefox),
+    ("Waterfox", true, "Waterfox", Family::Firefox),
+    ("Floorp", true, "Floorp", Family::Firefox),
+    ("Tor Browser", true, "Tor Browser", Family::Firefox),
+];
+
+/// The other browsers that somebody used here, by their folders alone. `home` tells the folder of programs' data, for those that move along or not.
+pub fn browsers_here(home: impl Fn(bool) -> Option<std::path::PathBuf>) -> Vec<&'static str> {
+    BROWSERS.iter().filter(|(_, roaming, path, family)| home(*roaming).is_some_and(|h| {
+        let root = h.join(path);
+        match family {
+            Family::Firefox => root.join("profiles.ini").is_file(),
+            Family::Opera => root.join("Local State").is_file() || root.join("Bookmarks").is_file(),
+            Family::Chromium => root.join("Local State").is_file(),
+        }
+    })).map(|(name, ..)| *name).collect()
+}
+
 /// A page someone kept in another browser, and the folders it was in.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Mark {
@@ -66,11 +109,21 @@ pub struct Batch {
     /// How many bookmarks were there before.
     #[serde(default)]
     pub already: usize,
+    #[serde(default)]
+    pub addresses: Vec<usize>,
+    #[serde(default)]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    pub preferences: Vec<crate::migration::Change>,
+    #[serde(default)]
+    pub skipped: usize,
+    #[serde(default)]
+    pub warnings: Vec<String>,
 }
 
 impl Batch {
     pub fn is_empty(&self) -> bool {
-        self.bookmarks.is_empty() && self.visits.is_empty() && self.groups.is_empty()
+        self.bookmarks.is_empty() && self.visits.is_empty() && self.groups.is_empty() && self.addresses.is_empty() && self.extensions.is_empty() && self.preferences.is_empty()
     }
 }
 

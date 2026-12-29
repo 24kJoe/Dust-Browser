@@ -22,9 +22,9 @@ export const faq:{id:string;question:Localized;answer:Localized}[]=[
   "نعم. يفحص Dust الصفحات على جهازك بقوائم عامة للمعلنين والمتتبعات، ويوقف كثيرًا من نوافذ الإعلانات. ونقرة واحدة تسمح لموقع بعرض كل شيء. لا يوجد مانع يوقف كل إعلان في كل موقع.",
   "Sí. Dust compara las páginas con listas públicas de anunciantes y rastreadores en tu propio equipo, y detiene muchas ventanas publicitarias. Un clic permite todo en un sitio. Ningún bloqueador detiene todos los anuncios de todos los sitios."]},
  {id:"data",question:["Where does Dust keep my data?","أين يحفظ Dust بياناتي؟","¿Dónde guarda Dust mis datos?"],answer:[
-  "History, settings and profiles stay on your computer. Saved passwords are sealed by your Windows account and never reach our server.",
-  "يبقى السجل والإعدادات والملفات الشخصية على جهازك. وكلمات المرور المحفوظة مؤمّنة بحسابك في ويندوز ولا تصل إلى خادمنا أبدًا.",
-  "El historial, los ajustes y los perfiles se quedan en tu equipo. Las contraseñas guardadas van selladas por tu cuenta de Windows y nunca llegan a nuestro servidor."]},
+  "History, settings and profiles stay on your computer. If you connect a free account, settings and bookmarks are also kept there. Saved passwords are sealed by your Windows account and never reach our server.",
+  "يبقى السجل والإعدادات والملفات الشخصية على جهازك. وإن ربطت حسابًا مجانيًا تُحفظ الإعدادات والإشارات فيه أيضًا. وكلمات المرور المحفوظة مؤمّنة بحسابك في ويندوز ولا تصل إلى خادمنا أبدًا.",
+  "El historial, los ajustes y los perfiles se quedan en tu equipo. Si conectas una cuenta gratuita, los ajustes y marcadores se guardan también allí. Las contraseñas guardadas van selladas por tu cuenta de Windows y nunca llegan a nuestro servidor."]},
  {id:"warning",question:["Why does Windows or Chrome warn me about the installer?","لماذا يحذرني ويندوز أو Chrome من المثبّت؟","¿Por qué Windows o Chrome me avisan sobre el instalador?"],answer:[
   "Dust is new and doesn't have a paid publisher certificate yet, so few people have downloaded each version. Compare the file's SHA-256 with the one under File details on the download page before you open it.",
   "Dust جديد ولا يملك شهادة ناشر مدفوعة بعد، وعدد من حمّلوا كل إصدار قليل. قارن بصمة SHA-256 للملف بالموجودة في تفاصيل الملف بصفحة التحميل قبل أن تفتحه.",

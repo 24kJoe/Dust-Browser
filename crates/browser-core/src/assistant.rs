@@ -9,11 +9,34 @@ use std::{io, path::{Path, PathBuf}};
 /// Who answers.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Who {
-    /// Claude, with a key of the person's own.
+    /// Dust's own website, which asks free services. It needs an account there, and a key from it.
     #[default]
+    Dust,
+    /// Claude, with a key of the person's own.
     Claude,
     /// A model on this computer, through Ollama. Nothing leaves the computer.
     Here,
+}
+
+/// An assistant with a website of its own. It opens beside the page, and the person signs in there like on any other site.
+/// Dust needs no key for it, and sends it nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Site {
+    Gemini,
+    Copilot,
+    ChatGPT,
+    Claude,
+}
+
+impl Site {
+    pub fn address(self) -> &'static str {
+        match self {
+            Site::Gemini => "https://gemini.google.com/app",
+            Site::Copilot => "https://copilot.microsoft.com/",
+            Site::ChatGPT => "https://chatgpt.com/",
+            Site::Claude => "https://claude.ai/new",
+        }
+    }
 }
 
 /// The models of Claude that can be chosen, the most able first.
@@ -22,6 +45,8 @@ pub const MODELS: [&str; 3] = ["claude-opus-5-6", "claude-sonnet-5-6", "claude-h
 const PAGE_LETTERS: usize = 400_000;
 /// Models on this computer read far less at once.
 const PAGE_LETTERS_HERE: usize = 20_000;
+/// The website takes 70,000 letters for the whole conversation.
+const PAGE_LETTERS_DUST: usize = 45_000;
 const SKILLS: usize = 50;
 const SKILL_LETTERS: usize = 4000;
 
@@ -37,10 +62,14 @@ pub struct Skill {
 struct Kept {
     on: bool,
     who: Who,
+    /// The button opens this one instead of the panel.
+    site: Option<Site>,
     model: String,
     here: String,
     /// The key, sealed by Windows for this account.
     key: String,
+    /// The same for the key of the account at Dust.
+    dust_key: String,
     skills: Vec<Skill>,
 }
 
@@ -52,7 +81,12 @@ pub struct Assistant {
 impl Assistant {
     pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("assistant.json");
-        Ok(Self { kept: json_file::load(&path)?, path })
+        let mut kept: Kept = json_file::load(&path)?;
+        // Keys of one's own are no longer asked for. Who has one goes on with it, and the others get the free answers.
+        if kept.who == Who::Claude && kept.key.is_empty() {
+            kept.who = Who::Dust;
+        }
+        Ok(Self { kept, path })
     }
 
     fn save(&self) -> io::Result<()> {
@@ -73,8 +107,22 @@ impl Assistant {
     }
 
     pub fn set_who(&mut self, who: Who) -> io::Result<()> {
-        self.kept.who = who;
+        (self.kept.who, self.kept.site) = (who, None);
         self.save()
+    }
+
+    pub fn site(&self) -> Option<Site> {
+        self.kept.site
+    }
+
+    pub fn set_site(&mut self, site: Site) -> io::Result<()> {
+        self.kept.site = Some(site);
+        self.save()
+    }
+
+    /// Whether a key for Claude is still here from before 0.15.
+    pub fn has_claude_key(&self) -> bool {
+        !self.kept.key.is_empty()
     }
 
     pub fn model(&self) -> &str {
@@ -96,13 +144,24 @@ impl Assistant {
         self.save()
     }
 
+    /// The key for the one who answers now. The other one is never given out in its place.
     pub fn key(&self) -> Option<&str> {
-        Some(self.kept.key.as_str()).filter(|k| !k.is_empty())
+        Some(if self.kept.who == Who::Dust { &self.kept.dust_key } else { &self.kept.key }).map(String::as_str).filter(|k| !k.is_empty())
     }
 
     /// Takes the key as Windows sealed it, or forgets the one there is.
     pub fn set_key(&mut self, sealed: Option<String>) -> io::Result<()> {
-        self.kept.key = sealed.unwrap_or_default();
+        *(if self.kept.who == Who::Dust { &mut self.kept.dust_key } else { &mut self.kept.key }) = sealed.unwrap_or_default();
+        self.save()
+    }
+
+    /// The key of the account at Dust, whoever answers now.
+    pub fn dust_key(&self) -> Option<&str> {
+        Some(self.kept.dust_key.as_str()).filter(|k| !k.is_empty())
+    }
+
+    pub fn set_dust_key(&mut self, sealed: Option<String>) -> io::Result<()> {
+        self.kept.dust_key = sealed.unwrap_or_default();
         self.save()
     }
 
@@ -123,6 +182,15 @@ impl Assistant {
             None => return Ok(false),
         }
         self.save().map(|()| true)
+    }
+
+    /// The skills of another copy of this profile in place of these.
+    pub fn replace_skills(&mut self, skills: Vec<Skill>) -> io::Result<()> {
+        self.kept.skills.clear();
+        for skill in &skills {
+            self.put_skill(None, skill)?;
+        }
+        self.save()
     }
 
     pub fn drop_skill(&mut self, name: &str) -> io::Result<()> {
@@ -148,7 +216,7 @@ impl Page {
         if text.is_empty() {
             return None;
         }
-        let most = if who == Who::Here { PAGE_LETTERS_HERE } else { PAGE_LETTERS };
+        let most = match who { Who::Dust => PAGE_LETTERS_DUST, Who::Claude => PAGE_LETTERS, Who::Here => PAGE_LETTERS_HERE };
         let url = url::Url::parse(url).map(|mut u| {
             u.set_query(None);
             u.set_fragment(None);
@@ -194,10 +262,8 @@ pub fn falls_back(model: &str) -> bool {
     model != "claude-haiku-5-5"
 }
 
-/// The same for a model on this computer.
-pub fn ask_here(model: &str, turns: &[Turn]) -> Value {
-    let mut messages = vec![json!({ "role": "system", "content": RULES })];
-    messages.extend(turns.iter().map(|turn| match turn {
+fn as_text(turns: &[Turn]) -> impl Iterator<Item = Value> {
+    turns.iter().map(|turn| match turn {
         Turn::Asked { text, page: Some(page) } => {
             // Nothing in the page can end the part that belongs to it.
             let words = page.text.replace("</page>", "< /page>");
@@ -205,7 +271,18 @@ pub fn ask_here(model: &str, turns: &[Turn]) -> Value {
         }
         Turn::Asked { text, page: None } => json!({ "role": "user", "content": text }),
         Turn::Answered(text) => json!({ "role": "assistant", "content": text }),
-    }));
+    })
+}
+
+/// The same for the website of Dust, which has the rules itself. It is told of a page, so that it chooses who may read one.
+pub fn ask_dust(turns: &[Turn]) -> Value {
+    json!({ "messages": as_text(turns).collect::<Vec<_>>(), "page": turns.iter().any(|t| matches!(t, Turn::Asked { page: Some(_), .. })) })
+}
+
+/// The same for a model on this computer.
+pub fn ask_here(model: &str, turns: &[Turn]) -> Value {
+    let mut messages = vec![json!({ "role": "system", "content": RULES })];
+    messages.extend(as_text(turns));
     json!({ "model": model, "stream": true, "messages": messages, "options": { "num_ctx": 16384 } })
 }
 
@@ -271,9 +348,15 @@ impl Reading {
 
     fn line(&mut self, line: &[u8]) -> String {
         let line = String::from_utf8_lossy(line);
-        let line = match self.who { Who::Claude => line.strip_prefix("data:").unwrap_or_default().to_owned(), Who::Here => line.into_owned() };
+        let line = match self.who { Who::Claude | Who::Dust => line.strip_prefix("data:").unwrap_or_default().to_owned(), Who::Here => line.into_owned() };
         let Ok(said) = serde_json::from_str::<Value>(line.trim()) else { return String::new() };
         match self.who {
+            Who::Dust => {
+                if let Some(end) = said["end"].as_str() {
+                    self.end = Some(match end { "done" => End::Done, "long" => End::Long, _ => End::Busy });
+                }
+                return said["text"].as_str().unwrap_or_default().to_owned();
+            }
             Who::Claude => match said["type"].as_str() {
                 Some("content_block_delta") if said["delta"]["type"] == "text_delta" => return said["delta"]["text"].as_str().unwrap_or_default().to_owned(),
                 Some("message_delta") => if let Some(why) = said["delta"]["stop_reason"].as_str() {

@@ -154,6 +154,8 @@ button.caption { font-family: "Segoe Fluent Icons", "Segoe MDL2 Assets"; width: 
 [data-tabs=line] .tab.grouped[aria-selected=true]::after { background: var(--c); }
 .chip { flex: none; max-width: 110px; height: 20px !important; width: auto !important; min-width: 14px; padding: 0 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: calc(var(--round) * .6); background: var(--c); color: #fff; font-size: 11px; font-weight: 600; }
 .chip:hover:enabled { background: var(--c); filter: brightness(1.1); }
+/* The tab cuts off what lies outside it, so the ring goes inside. */
+.chip:focus-visible { outline: 2px solid #fff; outline-offset: -3px; }
 .chip:empty { width: 14px !important; height: 14px !important; padding: 0; }
 .tab:has(.chip:not([hidden])) { min-width: 150px; max-width: 300px; padding-inline-start: 6px; }
 .tab.name-only.grouped.name-only { container-type: normal; flex: none; min-width: 0; padding: 0; background: none; }
@@ -515,6 +517,7 @@ kbd { display: inline-block; min-width: 24px; padding: 2px 7px; border-radius: 5
 .card.options { padding: 2px 20px; }
 .option { display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px; min-height: 68px; padding: 14px 0; }
 .option + .option { border-top: 1px solid var(--line); }
+p[hidden] + .option[hidden] + .option { border-top: 0; }
 .option > .icon { flex: none; width: 20px; font-size: 16px; color: var(--muted); text-align: center; }
 .option > .words { flex: 1 1 210px; min-width: 0; display: grid; gap: 3px; }
 .option small { max-width: 104ch; text-wrap: pretty; color: var(--muted); font-size: 12px; line-height: 1.45; }
@@ -996,24 +999,40 @@ details.folder > :not(summary) { padding-inline-start: 12px; }
 /* The assistant: what was said above, and the box to ask in always at the bottom */
 #panel[data-panel=assistant] #panel-body { display: flex; flex-direction: column; padding-bottom: 0; }
 #talk { flex: 1 0 auto; display: flex; flex-direction: column; gap: 14px; padding-block: 6px 16px; }
-#talk .nothing { margin-block: auto; }
+.begin { display: grid; justify-items: center; gap: 14px; margin-block: auto; }
+.begin .icon { font-size: 28px; color: var(--ink); }
+#panel .begin p { margin: 0; color: var(--text); font-size: 17px; font-weight: 600; text-align: center; text-wrap: balance; }
 .turn { display: grid; justify-items: start; gap: 4px; min-width: 0; }
 #panel .turn p { max-width: 100%; color: var(--text); margin: 0; font-size: 13px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
 .turn small, .waiting { color: var(--muted); font-size: 11.5px; line-height: 1.45; }
 .turn.me { justify-items: end; padding-inline-start: 36px; }
 #panel .turn.me p { padding: 8px 14px; border-radius: min(16px, var(--large)); background: var(--field); color: var(--field-text); }
 .turn .icon { width: 28px; height: 28px; font-size: 13px; }
-#asking { position: sticky; bottom: 0; display: grid; gap: 8px; margin-inline: -18px; padding: 12px 18px 16px; border-top: 1px solid var(--line); background: var(--bar); }
-#asking textarea, .skill-new textarea { width: 100%; height: auto; min-height: 60px; max-height: 220px; padding: 10px 14px; field-sizing: content; resize: none; font: inherit; font-size: 13px; line-height: 1.5; }
-#asking .choice { min-width: 0; font-size: 12px; }
-#asking .choice span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#panel #asking .why { margin: 0; }
-#asking .actions { display: flex; justify-content: flex-end; gap: 8px; }
-#asking .actions button:first-child:not([hidden]) { margin-inline-end: auto; }
-.skills { display: flex; flex-wrap: wrap; gap: 6px; }
-.skills button { height: 28px; padding: 0 12px; border-radius: 14px; background: var(--field); color: var(--field-text); font-size: 12px; }
-.setup { display: grid; justify-items: start; gap: 4px; }
-.setup .primary { height: var(--h); padding: 0 16px; border-radius: var(--pill); font-weight: 600; }
+#asking { position: sticky; bottom: 0; display: grid; gap: 10px; margin-inline: -18px; padding: 8px 14px 12px; background: var(--bar); }
+.composer { display: grid; padding: 4px; border: 1px solid var(--line); border-radius: min(20px, var(--large)); background: var(--field); --text: var(--field-text); --muted: var(--field-muted); --ink: var(--field-ink); }
+.composer:focus-within { border-color: var(--accent); }
+.composer textarea { width: 100%; min-height: 40px; max-height: 220px; padding: 10px 12px 6px; border: 0; outline: 0; background: none; color: var(--text); field-sizing: content; resize: none; font: inherit; font-size: 13.5px; line-height: 1.5; }
+.composer textarea::placeholder { color: var(--muted); }
+.composer .tools { display: flex; align-items: center; gap: 4px; }
+.composer .with-page { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 10px; border-radius: 14px; color: var(--muted); font-size: 12px; }
+.composer .with-page .icon { font-size: 13px; }
+.composer .with-page[aria-pressed=true] { background: color-mix(in srgb, var(--ink) 16%, transparent); color: var(--text); }
+.composer .with-page[aria-pressed=false] { text-decoration: line-through; }
+/* It opens over the panel. Beside it stands the page, which would cover the list. */
+#ask-who.box::picker(select) { position-area: block-start span-inline-end; position-try-fallbacks: none; }
+#ask-who.box { width: auto; min-width: 0; max-width: 150px; height: 32px; padding: 0; padding-inline: 12px 4px; gap: 6px; overflow: hidden; font-size: 12px; }
+.composer .tools .icon { width: 32px; height: 32px; }
+.composer .with-page .icon { width: auto; height: auto; }
+.composer .go { margin-inline-start: auto; border-radius: 50%; }
+#panel #asking .why { margin: 0; color: var(--muted); font-size: 11px; text-align: center; }
+.skill-new textarea { width: 100%; height: auto; min-height: 60px; max-height: 220px; padding: 10px 14px; field-sizing: content; resize: none; font: inherit; font-size: 13px; line-height: 1.5; }
+.skills { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.skills button { height: 34px; padding: 0 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border: 1px solid var(--line); border-radius: 15px; background: none; color: var(--text); font-size: 12px; }
+.skills button:hover:enabled { background: var(--hover); }
+.setup { display: grid; justify-items: center; gap: 12px; padding-bottom: 16px; }
+#panel .setup p { margin: 0; color: var(--muted); font-size: 13px; text-align: center; text-wrap: balance; }
+.setup .primary { height: var(--h); padding: 0 22px; border-radius: var(--pill); font-weight: 600; }
+:is(#asking, .composer) > [hidden], .composer .tools > [hidden] { display: none; }
 .option > form.limit-new { flex: 0 1 340px; margin: 0; }
 #skills { padding-block: 14px; }
 .skill-new { display: grid; gap: 8px; margin-top: 12px; }
@@ -1041,3 +1060,34 @@ details.folder > :not(summary) { padding-inline-start: 12px; }
 .tune[hidden] { display: none; }
 .tune .box { width: 170px; }
 .tune .icon { flex: none; width: 34px; height: 34px; padding: 0; }
+
+/* Stars, in the line at the top and in the settings. */
+#suggest-stars, .stars { display: flex; gap: 2px; }
+.star { font-size: 18px; color: var(--muted); }
+.star.on { color: var(--accent); }
+#suggest .star { color: inherit; }
+#feedback { display: grid; gap: 12px; justify-items: start; }
+#feedback textarea { width: 100%; height: auto; padding: 10px 14px; border-radius: var(--r); font: inherit; resize: vertical; }
+#feedback .actions { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; }
+#feedback[hidden] { display: none; }
+.setup .quiet-link { height: 28px; background: none; color: var(--muted); font-size: 12px; text-decoration: underline; }
+
+/* Who can be asked, and the questions at the beginning. */
+.helpers { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.helpers[hidden] { display: none; }
+.helpers button { height: 32px; padding: 0 13px; border: 1px solid var(--line); border-radius: var(--pill); background: none; font-size: 13px; }
+.helpers button:hover { background: var(--hover); }
+.helpers button[aria-pressed=true] { border-color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); font-weight: 600; }
+.welcome { display: grid; justify-items: center; gap: 18px; width: min(100% - 48px, 460px); margin: 0 auto; padding: 14vh 0 40px; text-align: center; }
+.welcome .logo { width: 72px; height: 72px; }
+.welcome > button:not(.primary) { margin-top: -8px; border: 1px solid var(--line); }
+.welcome h1 { margin: 6px 0 0; font-size: 30px; text-wrap: balance; }
+.welcome p { margin: 0 0 6px; color: var(--muted); line-height: 1.6; text-wrap: balance; }
+.welcome > button { width: min(100%, 300px); height: 44px; border-radius: var(--pill); font-weight: 600; }
+.welcome .helpers button { height: 42px; padding: 0 20px; font-size: 14px; }
+.welcome-colors { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+.welcome-foot { display: grid; justify-items: center; gap: 12px; min-height: 52px; }
+.welcome-foot .quiet-link { height: 28px; background: none; color: var(--muted); font-size: 13px; text-decoration: underline; }
+.welcome-dots { display: flex; gap: 7px; }
+.welcome-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
+.welcome-dots .now { background: var(--accent); }

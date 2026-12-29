@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {articles,categories,categoryArticles,getArticle,getCategory,searchArticles,relatedArticles,popularIds} from "../src/lib/help-content.ts";
 test("all 42 bilingual articles have unique IDs, valid categories and complete steps",()=>{
- assert.equal(articles.length,42);
+ assert.equal(articles.length,45);
  assert.equal(new Set(articles.map(a=>a.id)).size,articles.length);
  for(const a of articles){assert.ok(getCategory(a.category));for(const pair of [a.title,a.summary,...a.steps])assert.ok(pair[0].trim()&&pair[1].trim());assert.ok(a.steps.length>=2)}
  for(const c of categories)assert.ok(categoryArticles(c.id).length>=3);

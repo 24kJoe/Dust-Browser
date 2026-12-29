@@ -95,6 +95,18 @@ pub fn listen(on: bool) {
     LISTENING.set(on);
 }
 
+/// The person's own keys, for the copy that an account keeps.
+pub fn copy() -> Value {
+    OWN.with_borrow(|own| json!(own))
+}
+
+pub fn take(theirs: &Value, dir: &std::path::Path) -> std::io::Result<()> {
+    if let Ok(theirs) = serde_json::from_value::<BTreeMap<String, Vec<String>>>(theirs.clone()) {
+        OWN.set(theirs.into_iter().filter(|(name, _)| ACTIONS.iter().any(|a| a.0 == name)).collect());
+    }
+    save(dir)
+}
+
 /// How the keys are called in menus and in the file.
 fn called(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<String> {
     let name = match key {

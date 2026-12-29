@@ -165,6 +165,8 @@ pub enum Event {
     ExtensionRemoved { id: String, ok: bool },
     /// The button on a page that may be one of Chrome's store was pressed.
     StorePressed(TabId),
+    /// A page of Dust's website handed over the key of an account.
+    KeyGiven(TabId, Secret),
     Distant(Distant),
     /// Which sites have cookies on the page.
     Cookies { tab: TabId, sites: Vec<CookieSite> },
@@ -243,6 +245,15 @@ impl PartKind {
     }
 }
 
+/// Something that must not end up in a message about a mistake.
+pub struct Secret(pub String);
+
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Secret")
+    }
+}
+
 /// What work beside the program found out.
 #[derive(Debug)]
 pub enum Distant {
@@ -268,6 +279,8 @@ pub enum Distant {
     Shield { shield: Option<std::sync::Arc<browser_core::shield::Shield>>, at: Option<u64> },
     /// A report about a problem in Dust reached its maker.
     ProblemSent,
+    /// What the website answered about the account.
+    Account(crate::app::AccountNews),
     /// What looking for a newer release led to.
     Update(crate::update::News),
     /// Whether Windows knows the person. None if it cannot tell.
@@ -638,6 +651,8 @@ pub enum Command {
     BringLook,
     Bring(crate::app::Wanted),
     BringFile,
+    /// Passwords exported by the source browser, routed to its chosen Dust profile.
+    BringPasswords { source: usize, apart: bool, #[serde(default)] leave_out: String },
     BringUndo { at: u64, from: String },
     PasswordUser { id: usize },
     PasswordPut { id: Option<usize>, site: String, user: String, secret: Option<String> },
@@ -774,6 +789,7 @@ pub enum Command {
     /// The names of the fonts on this computer.
     Fonts,
     Assist { ask: AssistCommand },
+    Account { ask: AccountCommand },
     /// How one of the window's own short animations came out.
     Pace { smooth: bool },
     /// Another folder for downloads, or the usual one again.
@@ -929,6 +945,9 @@ pub enum Panel {
 pub enum AssistCommand {
     On { on: bool },
     Who { who: browser_core::assistant::Who },
+    Site { site: browser_core::assistant::Site },
+    /// The chosen site beside the page, or away again. With `stay` it is only opened.
+    Beside { #[serde(default)] stay: bool },
     Model { model: String },
     Here { model: String },
     /// An empty one forgets the key.
@@ -946,6 +965,31 @@ pub enum AssistCommand {
 impl std::fmt::Debug for AssistCommand {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("AssistCommand")
+    }
+}
+
+/// The account at Dust's website, and what Dust asks now and then.
+#[derive(Deserialize)]
+#[serde(tag = "do", rename_all = "snake_case")]
+pub enum AccountCommand {
+    Connect,
+    /// A key that was made on the website and pasted here.
+    Key { key: String },
+    Disconnect,
+    Keep { on: bool },
+    Now,
+    /// Whether the settings from before come here, or those of this computer take their place.
+    Bring { yes: bool },
+    Later,
+    Never,
+    Rate { stars: u8, text: String },
+    /// The questions at the beginning are over.
+    Welcomed,
+}
+
+impl std::fmt::Debug for AccountCommand {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AccountCommand")
     }
 }
 

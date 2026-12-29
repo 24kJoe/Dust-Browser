@@ -1,0 +1,12 @@
+Bring portable browser settings, contact addresses and supported extension packages into Dust alongside your profiles.
+Import recognized theme, search engine, startup, zoom and bookmarks-bar settings while preserving your custom Dust choices.
+Keep imported contact details encrypted in the destination profile and choose them from form suggestions.
+Copy supported Manifest V3 extension packages without account storage; review permissions before first use.
+See imported and skipped counts, avoid duplicates, and undo imports while keeping later changes.
+Import an exported password file into its matching profile without replacing existing passwords.
+Connect a free account to keep your theme, settings and bookmarks when you change computers or install Dust again.
+Try the assistant with one free question, without an account or a key.
+Open Gemini, Copilot, ChatGPT or Claude beside any page, with your own account there.
+Three short questions at the beginning set up the look and the assistant, and can be skipped.
+Rate Dust and tell us what is missing, in Settings.
+A new installer in the colors of the logo: it fetches the newest version by itself and brings your things over from other browsers.

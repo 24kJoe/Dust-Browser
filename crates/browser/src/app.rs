@@ -1,5 +1,6 @@
 //! All browser state, and what happens for each event.
 
+mod account;
 mod assist;
 mod brought;
 mod features;
@@ -22,6 +23,7 @@ mod site;
 mod time;
 mod work;
 
+pub use account::AccountNews;
 pub use brought::Wanted;
 pub use keeper::Typed;
 pub use page_menu::PageMenu;
@@ -87,6 +89,7 @@ pub struct Data {
     favorites: FavoritesStore,
     settings: SettingsStore,
     assistant: browser_core::assistant::Assistant,
+    account: browser_core::account::Account,
     rules: SiteRules,
     zooms: Zooms,
     passwords: Passwords,
@@ -126,6 +129,7 @@ impl Data {
             favorites: FavoritesStore::open(dir)?,
             settings: SettingsStore::open(dir)?,
             assistant: browser_core::assistant::Assistant::open(dir)?,
+            account: browser_core::account::Account::open(dir)?,
             rules: SiteRules::open(dir)?,
             zooms: Zooms::open(dir)?,
             passwords: { crate::shortcuts::load(dir)?; Passwords::open(dir)? },
@@ -192,6 +196,8 @@ struct Window {
     tools: Option<RECT>,
     /// Tabs that are shown beside each other. A tab is in one of them at most.
     splits: Vec<browser_core::split::Split>,
+    /// The tab with the assistant that opens beside the page, and which one it is.
+    helper: Option<(TabId, browser_core::assistant::Site)>,
     /// Where a tab that is held over this window would go.
     edge: Option<parts::Edge>,
     /// All the room for pages, and how it is divided.
@@ -406,6 +412,8 @@ pub struct App {
     sweeping: Option<(Instant, Option<ICoreWebView2Controller>)>,
     swept: bool,
     assistant: browser_core::assistant::Assistant,
+    account: browser_core::account::Account,
+    joined: account::Joined,
     /// What was said to the assistant in each window.
     talks: HashMap<WindowId, assist::Talk>,
     busy: assist::Busy,
@@ -497,6 +505,8 @@ impl App {
             sweeping: None,
             swept: false,
             assistant: data.assistant,
+            account: data.account,
+            joined: Default::default(),
             talks: HashMap::new(),
             busy: assist::Busy::default(),
             renewal: Default::default(),
@@ -575,7 +585,7 @@ impl App {
             id, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: 0, panel: None, panel_width: 0, side_width: 0, side_rest: 0, alone: false, groups, tabs, active, policy, focus: None,
             maximize: taken.unwrap_or(first && self.placement.is_some_and(|p| p.maximized)),
             bad_hosts: HashSet::new(), find: None, notice: String::new(), name: String::new(), fullscreen: None, wants_fullscreen: false, only: None, work: None, aside: false, last_state: String::new(),
-            last_layout: None, tools: None, splits: Vec::new(), edge: None, room: None, parts: Vec::new(),
+            last_layout: None, tools: None, splits: Vec::new(), helper: None, edge: None, room: None, parts: Vec::new(),
         });
         if first && let Some(w) = self.windows.last_mut().filter(|w| w.tabs.len() == self.saved_session.urls.len()) {
             w.splits = self.saved_session.splits.iter().map(|s| browser_core::split::Split { tabs: s.tabs.iter().map(|at| w.tabs[*at].id).collect(), ..s.clone() }).collect();
@@ -646,7 +656,7 @@ impl App {
         let window_like_it = Window {
             id: new, hwnd, private, ui: None, ui_window: None, ready: false, chrome_height: w.chrome_height, panel: None, panel_width: 0, side_width: w.side_width, side_rest: w.side_rest, alone: w.alone, groups: Vec::new(), tabs: Vec::new(), active: id, policy: HttpsPolicy::default(),
             focus: None, maximize: false, bad_hosts: HashSet::new(), find: None, notice: String::new(), name: String::new(), fullscreen: None, wants_fullscreen: false,
-            only: None, work: None, aside: false, last_state: String::new(), last_layout: None, tools: None, splits: Vec::new(), edge: None, room: None, parts: Vec::new(),
+            only: None, work: None, aside: false, last_state: String::new(), last_layout: None, tools: None, splits: Vec::new(), helper: None, edge: None, room: None, parts: Vec::new(),
         };
         self.windows.push(window_like_it);
         if let Some((number, own)) = group {
@@ -881,6 +891,7 @@ impl App {
                 self.warm_usual();
                 self.freshen_shield();
                 self.renew_sometimes();
+                self.keep_account();
                 self.save_totals();
             }
             Event::Arrival(arrival) => self.arrive(arrival),
@@ -1076,6 +1087,9 @@ impl App {
             Event::Finished { tab, id, ok, status, http } => {
                 self.too_many();
                 self.finished(tab, id, ok, status);
+                if ok {
+                    self.look_for_session(tab);
+                }
                 self.explain(tab, ok, status, http);
             }
             Event::Changed(tab) => {
@@ -1247,6 +1261,8 @@ impl App {
                     self.add_from_store(window, None);
                 }
             }
+            Event::KeyGiven(tab, key) => self.key_given(tab, &key.0),
+            Event::Distant(Distant::Account(news)) => self.account_heard(news),
             Event::Distant(Distant::Fetched(result)) => self.fetched(result),
             Event::Distant(Distant::Leaked(found)) => self.leaks_known(found),
             Event::Distant(Distant::Owner(answer)) => self.owner_known(answer),
@@ -1383,7 +1399,7 @@ impl App {
                             let _ = engine::before_next(&core, &script);
                         }
                         crate::guard::asked(id, url);
-                        let _ = core.Navigate(&HSTRING::from(url.as_str()));
+                        crate::guard::open(&core, id, url);
                     }
                     t.controller = Some(controller);
                     t.core = Some(core);
@@ -2561,6 +2577,9 @@ impl App {
                     problems::started(began);
                 }
                 let Some(w) = self.window(id) else { return };
+                if let Some((_, page)) = &w.ui {
+                    crate::guard::learn_name(page);
+                }
                 let again = std::mem::replace(&mut w.ready, true);
                 window::started(hwnd);
                 w.last_state.clear();
@@ -2587,6 +2606,7 @@ impl App {
                         window::say_taken(a.from, a.beside.is_some());
                     }
                     self.show_news_once(id);
+                    self.bring_as_asked(id);
                     // The housekeeping timer runs once a minute. Prepare the most
                     // recently used profile as soon as the first interface is ready,
                     // while still respecting stay-ready and memory limits.
@@ -2691,6 +2711,7 @@ impl App {
             Command::BringLook => self.bring_look(),
             Command::Bring(wanted) => self.bring_in_from(wanted),
             Command::BringFile => self.bring_file(id),
+            Command::BringPasswords { source, apart, leave_out } => self.bring_passwords(id, source, apart, &leave_out),
             Command::BringUndo { at, from } => self.bring_undo(id, at, &from),
             Command::PasswordUser { id: login } => if let Some(user) = self.passwords.get(login).map(|l| l.user.clone()) {
                 if window::copy_text(hwnd, &user) {
@@ -2882,6 +2903,7 @@ impl App {
             Command::EndTask { id: tab } => self.end_task(tab),
             Command::Fonts => w.send(&json!({ "type": "fonts", "names": window::fonts() })),
             Command::Assist { ask } => self.assist(id, ask),
+            Command::Account { ask } => self.account_command(id, ask),
             Command::FreeMemory => {
                 self.freeing = Some(Instant::now());
                 self.nap();
@@ -3475,7 +3497,7 @@ impl App {
         // Only the first of them go along. The number says when any of them changed.
         let favorites_mark = self.favorites.search("").iter().fold(0u32, |sum, p| p.url.bytes().chain(p.title.bytes()).fold(sum, |sum, b| (sum ^ u32::from(b)).wrapping_mul(0x0100_0193)));
         let state = json!({
-            "type": "state", "private": w.private, "dark": dark, "maximized": window::is_maximized(w.hwnd),
+            "type": "state", "welcome": self.welcomes() && !w.private, "private": w.private, "dark": dark, "maximized": window::is_maximized(w.hwnd),
             "fullscreen": w.fullscreen.is_some(), "active": w.active, "view": t.view_name(),
             "focus": focus, "enough": self.enough(t), "panel": w.panel, "colors": colors, "look": self.look,
             "groups": w.groups.iter().filter(|_| w.only.is_none()).map(|(id, g)| json!({ "id": id, "name": g.name, "color": g.color, "folded": g.hidden(), "away": g.away })).collect::<Vec<_>>(),
@@ -3491,7 +3513,7 @@ impl App {
             "store": self.in_store(t).filter(|_| !w.private).map(|id| json!({ "added": self.extensions.iter().any(|e| e.id == id), "busy": self.fetching.is_some() || self.candidate.is_some() })),
             "updating": self.fetching.as_ref().map(|(_, id)| id),
             "playing": self.tabs_for(w.id).iter().any(|t| t.playing),
-            "extensions": self.extensions.iter().map(|e| json!({ "id": e.id, "name": e.name, "version": e.version, "about": e.about, "powers": e.powers.iter().map(|p| power(p)).collect::<Vec<_>>(), "on": e.on, "store": e.store, "sites": e.sites, "reaches": browser_core::extension::reach(&e.powers) != "No website access", "blocks": e.powers.iter().any(|p| p == "Block content on websites"), "options": e.options.is_some(), "popup": e.popup.is_some() })).collect::<Vec<_>>(),
+            "extensions": self.extensions.iter().map(|e| json!({ "id": e.id, "name": e.name, "version": e.version, "about": e.about, "powers": e.powers.iter().map(|p| power(p)).collect::<Vec<_>>(), "on": e.on, "pending": e.pending, "store": e.store, "sites": e.sites, "reaches": browser_core::extension::reach(&e.powers) != "No website access", "blocks": e.powers.iter().any(|p| p == "Block content on websites"), "options": !e.pending && e.options.is_some(), "popup": !e.pending && e.popup.is_some() })).collect::<Vec<_>>(),
             "log": if t.view == View::Downloads && !w.private { self.earlier(w.id).into_iter().map(describe_logged).collect() } else { Vec::new() },
             "tabs": w.tabs.iter().filter(|t| w.only.is_none_or(|only| only == t.id)).map(|t| json!({ "id": t.id, "title": t.label(), "view": t.view_name(), "loading": t.loading, "asleep": t.asleep,
                 "pinned": t.pinned, "split": w.splits.iter().any(|s| s.has(t.id)), "group": t.group.filter(|_| w.only.is_none()), "asks": t.prompts.iter().any(|(_, p)| matches!(p, Prompt::Dialog(_) | Prompt::SignIn(_))), "playing": t.playing, "muted": t.muted, "web": t.is_web(), "private": w.private })).collect::<Vec<_>>(),
@@ -3509,7 +3531,7 @@ impl App {
                 "language": self.settings.language(), "restore": self.settings.restore_tabs(), "frequent": self.settings.show_frequent(), "sleep": self.settings.sleep_tabs(), "passwords": self.settings.save_passwords(), "fill_asks": self.settings.fill_asks(), "autofill": self.settings.autofill(),
                 "tracking": self.settings.tracking(), "folder": self.download_folder(), "own_folder": self.settings.download_folder().is_some(), "ask_download": self.settings.ask_download(),
                 "sleep_after": self.settings.sleep_after(), "notice_sound": self.settings.notice_sound(), "notice_tune": self.settings.notice_tune(), "tunes": browser_core::tunes::TUNES, "notice_top": self.settings.notice_top(), "notice_text": self.settings.notice_text(), "zoom": self.settings.zoom(), "focus_minutes": self.settings.focus_minutes(), "focus_stay": self.settings.focus_stay(), "focus_hush": self.settings.focus_hush(), "focus_plain": self.settings.focus_plain(), "focus_tell": self.settings.focus_tell(), "focus_rounds": self.settings.focus_rounds(), "focus_rest": self.settings.focus_rest(), "focus_sound": self.settings.focus_sound(), "count_time": self.settings.count_time(),
-                "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "films": self.settings.films(), "films_left_out": self.settings.films_left_out(), "power": self.settings.power(), "smooth": self.settings.smooth_scroll(), "ask_privacy": self.settings.ask_privacy(), "foreign_cookies": self.settings.foreign_cookies(), "graphics": self.settings.graphics(), "dark_sites": self.settings.dark_sites(), "on_close": self.settings.on_close(), "next_start": { "foreign_cookies": self.settings.foreign_cookies() != self.engine_has.foreign_cookies, "graphics": self.settings.graphics() != self.engine_has.graphics }, "site_font": self.settings.site_font().unwrap_or_default(), "search_ai": self.settings.search_ai(), "assistant": self.assistant_state(), "stay_ready": self.settings.stay_ready(), "with_windows": self.with_windows, "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
+                "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "films": self.settings.films(), "films_left_out": self.settings.films_left_out(), "power": self.settings.power(), "smooth": self.settings.smooth_scroll(), "ask_privacy": self.settings.ask_privacy(), "foreign_cookies": self.settings.foreign_cookies(), "graphics": self.settings.graphics(), "dark_sites": self.settings.dark_sites(), "on_close": self.settings.on_close(), "next_start": { "foreign_cookies": self.settings.foreign_cookies() != self.engine_has.foreign_cookies, "graphics": self.settings.graphics() != self.engine_has.graphics }, "site_font": self.settings.site_font().unwrap_or_default(), "search_ai": self.settings.search_ai(), "assistant": self.assistant_state(), "account": self.account_state(), "stay_ready": self.settings.stay_ready(), "with_windows": self.with_windows, "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
                 "swatches": SWATCHES, "buttons": BUTTONS, "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
         });
         let text = state.to_string();

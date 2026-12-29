@@ -30,40 +30,12 @@
   };
   const soon = () => { timer ||= setTimeout(look, 250); };
 
-  // Some sites cover everything with a demand to switch the blocker off. That goes away again, and the page can be scrolled. What asks for money or a name stays.
-  const blocker = /ad[\s-]?block|ublock|(?:مانع|حاجب|حظر|مانعات)\s*(?:ال)?[إا]?علان|bloqueador(?:es)? de (?:anuncios|publicidad)|bloqueur de pub|werbeblocker|blocco (?:degli )?annunci|блокировщик/i;
-  const demand = /disabl|turn(?:ed|ing)? off|deactivat|detect|whitelist|allow ads|pause|remove|switch off|عط[ّ]?ل|تعطيل|[إا]يقاف|[أا]وقف|[إا]غلاق|اكتش|desactiv|deshabilit|détect|désactiv|deaktivier|disattiv|отключ/i;
-  const paid = /subscri|sign in|log ?in|password|اشترك|اشتراك|تسجيل الدخول|suscr|abonn/i;
-  let walls = 0, wallTimer = 0;
-  const fixed = n => { const s = getComputedStyle(n); return s.position === "fixed" || s.position === "absolute" && Number(s.zIndex) > 99; };
-  const wall = () => {
-    wallTimer = 0;
-    if (walls > 20 || !document.body) return;
-    for (const [x, y] of [[.5, .5], [.5, .3], [.5, .12]]) {
-      let found = null;
-      for (let n = document.elementFromPoint(innerWidth * x, innerHeight * y); n && n !== document.body && n !== document.documentElement; n = n.parentElement) if (fixed(n)) found = n;
-      if (!found || found.textContent.length > 8000) continue;
-      const said = found.innerText;
-      if (said.length > 2500 || found.querySelector("video, input[type=password], input[type=email]") || !blocker.test(said) || !demand.test(said) || paid.test(said)) continue;
-      walls++;
-      found.style.setProperty("display", "none", "important");
-      // The dark sheet behind it.
-      for (let i = 0; i < 4; i++) { const n = document.elementFromPoint(innerWidth * x, innerHeight * y); if (!n || n === document.body || !fixed(n) || n.innerText?.trim() || n.querySelector("video, iframe, img") || n.offsetWidth < innerWidth * .9 || n.offsetHeight < innerHeight * .9) break; n.style.setProperty("display", "none", "important"); }
-      for (const n of [document.documentElement, document.body]) { const s = getComputedStyle(n); if (/hidden|clip/.test(s.overflowY)) n.style.setProperty("overflow", "auto", "important"); if (s.position === "fixed") n.style.setProperty("position", "static", "important"); }
-      return void wallSoon();
-    }
-  };
-  const wallSoon = () => { wallTimer ||= setTimeout(wall, performance.now() < 30000 ? 350 : 1500); };
-  // A page that moves something changes its style all the time, and each change would be told. So after the first half minute only new parts count,
-  // and what is done to the page as a whole, as such a demand does to stop it from being scrolled.
-  let guarding = false;
-  const guardWalls = () => {
-    if (guarding || window !== top) return;
-    guarding = true;
-    const start = () => { wallSoon(); const seen = new MutationObserver(wallSoon), marks = { attributes: true, attributeFilter: ["style", "class", "open"] }; seen.observe(document.documentElement, { childList: true, subtree: true, ...marks });
-      setTimeout(() => { seen.disconnect(); seen.observe(document.documentElement, { childList: true, subtree: true }); const whole = new MutationObserver(wallSoon); for (const n of [document.documentElement, document.body]) if (n) whole.observe(n, marks); }, 30000); };
-    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start, { once: true }); else start();
-  };
+  // Demands to switch the blocker off, see `walls` in wall.js. Dust says whether it really stopped an advertisement here.
+  let hurt = false, guarding = null;
+  const guardWalls = () => { if (window === top) guarding ??= walls(() => hurt, () => { if (!hurt) tell("hurt", { page }); }); };
+  globalThis.dustHurt = () => { hurt = true; guarding?.(); };
+  // What the lists' longer rules do here, see `steps` in steps.js.
+  globalThis.dustSteps = text => { try { steps(JSON.parse(text), more => { const own = new CSSStyleSheet(); own.replaceSync(more); document.adoptedStyleSheets = [...document.adoptedStyleSheets, own]; }); } catch {} };
   globalThis.dustHide = (more, watch) => {
     guardWalls();
     sheet ??= new CSSStyleSheet();
@@ -154,7 +126,7 @@
   const formKey = n => {
     if (!(n instanceof HTMLInputElement) || !isName(n) || n.autocomplete === "off") return "";
     const tokens = n.autocomplete.toLowerCase().split(/\s+/);
-    const known = ["name","given-name","family-name","additional-name","nickname","username","email","tel","organization","street-address","address-line1","address-line2","address-level1","address-level2","postal-code","country-name"];
+    const known = ["name","given-name","family-name","additional-name","nickname","username","email","tel","organization","street-address","address-line1","address-line2","address-line3","address-level1","address-level2","postal-code","country","country-name"];
     const semantic = tokens.find(k => known.includes(k));
     if (semantic) return semantic;
     if (tokens.some(k => /password|one-time-code|cc-/.test(k))) return "";

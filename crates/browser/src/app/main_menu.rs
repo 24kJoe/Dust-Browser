@@ -120,7 +120,7 @@ impl App {
             vec![pin(line(50, "tasks", "Task manager\tShift+Esc"), "tasks"), pin(line(21, "code", "Developer tools\tF12"), "devtools")],
         ]));
 
-        let help = more("help", "Help", vec![vec![line(72, "star", "What's new"), line(73, "help", "Help on the web"), line(16, "keyboard", "Keyboard shortcuts\tF1"), line(53, "info", "About Dust")]]);
+        let help = more("help", "Help", vec![vec![line(72, "info", "What's new"), line(73, "help", "Help on the web"), line(74, "star", "Rate Dust"), line(16, "keyboard", "Keyboard shortcuts\tF1"), line(53, "info", "About Dust")]]);
         let content = json!({
             "type": "main", "top": top,
             "sections": [{ "title": tr(if private { "Private window" } else { "Yours" }), "rows": yours }, { "title": tr("This page"), "zoom": format!("{:.0}%", zoom * 100.0), "zooms": web, "rows": tools }],
@@ -258,6 +258,7 @@ impl App {
             53 => self.settings_at(id, "about"),
             72 => self.update_command(id, UpdateCommand::News),
             73 => self.update_command(id, UpdateCommand::Help),
+            74 => self.settings_at(id, "feedback"),
             54 | 64 => self.show(id, View::Passwords),
             10 => self.shortcut(id, Shortcut::NewTab),
             11 => self.shortcut(id, Shortcut::NewWindow),

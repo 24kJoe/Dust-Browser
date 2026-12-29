@@ -21,12 +21,12 @@ mod store;
 mod tab;
 mod tools;
 mod update;
-mod web;
 mod window;
 
 use app::{App, Data};
 use browser_core::{profiles::{self, Profiles}, rename::adopt_old_data, say, words::{self, tr}};
 use events::*;
+use fetch::web;
 use std::{cell::RefCell, hash::{DefaultHasher, Hash, Hasher}, path::{Path, PathBuf}, thread::sleep, time::Duration};
 use windows::Win32::{
     Foundation::{CloseHandle, ERROR_ALREADY_EXISTS, GetLastError, HANDLE, HWND, LPARAM, LRESULT, WPARAM},
@@ -77,6 +77,7 @@ fn run() -> std::result::Result<(), String> {
     let (mut restarted, mut launch) = (false, Launch::Show);
     let mut begin = Begin::Shown;
     let (mut from, mut url) = (None, None);
+    let mut bring = Vec::new();
     let mut args = std::env::args_os().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--data-dir" {
@@ -91,6 +92,9 @@ fn run() -> std::result::Result<(), String> {
             beside = args.next().and_then(|a| { let (x, y) = a.to_str()?.split_once(',')?; Some((x.parse().ok()?, y.parse().ok()?)) });
         } else if arg == "--open" {
             url = args.next().and_then(|a| a.into_string().ok());
+        } else if arg == "--bring" {
+            // From the installer: names of browsers, with a line between them.
+            bring = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default().split('|').filter(|n| !n.is_empty()).map(str::to_owned).collect();
         } else if arg == "--version" {
             return say_version();
         } else if arg == "--self-check" {
@@ -172,7 +176,7 @@ fn run() -> std::result::Result<(), String> {
     let place = root.clone();
     let data = Data::open(&data_dir, root.clone(), person)
         .map_err(|e| failed("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.", &e))?;
-    let ended = start(&name, data, begin, launch == Launch::Private, (from.is_some() || url.is_some()).then(|| Arrival { from: from.unwrap_or(0), url, beside }), began).map_err(|e| {
+    let ended = start(&name, data, begin, launch == Launch::Private, (from.is_some() || url.is_some()).then(|| Arrival { from: from.unwrap_or(0), url, beside }), bring, began).map_err(|e| {
         problems::note_start(&e);
         failed("Dust couldn't start. The part of Windows 11 that shows pages (WebView2) is missing.", &e)
     });
@@ -308,7 +312,7 @@ fn wake_existing(name: &HSTRING, launch: Launch) {
     }
 }
 
-fn start(name: &HSTRING, data: Data, begin: Begin, private: bool, arriving: Option<Arrival>, began: u64) -> webview2_com::Result<()> {
+fn start(name: &HSTRING, data: Data, begin: Begin, private: bool, arriving: Option<Arrival>, bring: Vec<String>, began: u64) -> webview2_com::Result<()> {
     unsafe {
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let instance = window::register_classes()?;
@@ -328,6 +332,7 @@ fn start(name: &HSTRING, data: Data, begin: Begin, private: bool, arriving: Opti
             Ok(app) => app,
             Err(e) => { if let Some(hwnd)=opening { window::destroy(hwnd); } return Err(e) },
         };
+        app.bring_later(bring);
         match begin {
             Begin::Shown => {
                 app.began = Some(began);

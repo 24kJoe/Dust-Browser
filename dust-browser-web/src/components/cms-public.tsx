@@ -6,7 +6,7 @@ import type {Post} from "@/lib/blog-content";
 import type {CmsPost,CmsRelease} from "@/lib/cms";
 export type PublicPost=Omit<CmsPost,"revision"|"status"|"updatedAt">;
 export type PublicRelease=Omit<CmsRelease,"revision"|"status"|"updatedAt">;
-export function toPost(p:PublicPost):Post{return {id:p.slug,category:p.category,image:p.image,title:p.title,description:p.description,paragraphs:p.paragraphs}}
+export function toPost(p:PublicPost):Post{return {id:p.slug,category:p.category,image:p.image,title:p.title,description:p.description,paragraphs:p.paragraphs,date:p.publishedAt}}
 export function useEditorialReleases(){
  const [items,setItems]=useState<PublicRelease[]>([]);
  useEffect(()=>{const controller=new AbortController();fetch("/api/v1/content/releases",{signal:controller.signal}).then(r=>r.ok?r.json():null).then(r=>{if(r)setItems(r.releases)}).catch(()=>{});return()=>controller.abort()},[]);

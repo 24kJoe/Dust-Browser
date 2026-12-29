@@ -5,19 +5,19 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
 <title>Dust</title>
 <style>
-:root { color-scheme: dark; --page: #12110f; --text: #f4efe7; --muted: #a9a196; --gold: #d9a860; --line: rgb(244 239 231 / .12); --danger: #e8604f; --ease-out: cubic-bezier(.23, 1, .32, 1); }
+:root { color-scheme: dark; --page: #0c0c0d; --text: #f4f5f6; --muted: #a0a3a8; --silver: #dfe2e6; --line: rgb(255 255 255 / .12); --danger: #e8604f; --ease-out: cubic-bezier(.23, 1, .32, 1); }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
 html, body { height: 100%; margin: 0; overflow: hidden; }
-body { position: relative; background: radial-gradient(90% 120% at 82% 45%, #2b241b 0%, #1a1815 42%, var(--page) 78%); color: var(--text); font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", sans-serif; user-select: none; cursor: default; }
-[dir=rtl] body { background: radial-gradient(90% 120% at 18% 45%, #2b241b 0%, #1a1815 42%, var(--page) 78%); }
+body { position: relative; background: radial-gradient(90% 120% at 82% 45%, #27292c 0%, #151617 42%, var(--page) 78%); color: var(--text); font: 14px/1.5 "Segoe UI Variable Text", "Segoe UI", sans-serif; user-select: none; cursor: default; }
+[dir=rtl] body { background: radial-gradient(90% 120% at 18% 45%, #27292c 0%, #151617 42%, var(--page) 78%); }
 #drag { position: absolute; inset: 0 0 auto; height: 48px; app-region: drag; }
 #captions { position: absolute; top: 0; inset-inline-end: 0; display: flex; app-region: no-drag; }
 #captions button { width: 46px; height: 38px; border-radius: 0; padding: 0; background: transparent; color: var(--muted); font: 10px "Segoe Fluent Icons", "Segoe MDL2 Assets"; }
 #captions button:hover { background: rgb(255 255 255 / .08); color: var(--text); }
 #captions #close:hover { background: #c42b1c; color: #fff; }
 canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
-#planet { position: absolute; top: 50%; inset-inline-end: 84px; width: 236px; height: 236px; margin-top: -118px; opacity: 0; transition: opacity .9s ease; filter: drop-shadow(0 24px 60px rgb(217 168 96 / .22)); }
+#planet { position: absolute; top: 50%; inset-inline-end: 84px; width: 236px; height: 236px; margin-top: -118px; opacity: 0; transition: opacity .9s ease; filter: drop-shadow(0 24px 60px rgb(223 226 230 / .16)); }
 #planet svg { width: 100%; height: 100%; }
 /* Only the D and its ring, without the tile of the icon. */
 #planet svg > rect { display: none; }
@@ -29,33 +29,33 @@ h1 { margin: 0 0 10px; font: 300 46px/1.1 "Segoe UI Variable Display", "Segoe UI
 [dir=rtl] h1 { font-weight: 400; font-size: 40px; line-height: 1.3; letter-spacing: 0; }
 p { margin: 0 0 26px; color: var(--muted); font-size: 15px; text-wrap: pretty; }
 .actions { display: flex; align-items: center; gap: 10px; }
-button { height: 44px; padding: 0 22px; border: 0; border-radius: 22px; background: rgb(255 255 255 / .08); color: var(--text); font: 600 14px "Segoe UI Variable Text", "Segoe UI", sans-serif; transition: background-color .14s ease, scale .16s var(--ease-out), filter .14s ease; }
+button { height: 44px; padding: 0 22px; border: 0; border-radius: 22px; background: rgb(255 255 255 / .08); color: var(--text); white-space: nowrap; font: 600 14px "Segoe UI Variable Text", "Segoe UI", sans-serif; transition: background-color .14s ease, scale .16s var(--ease-out), filter .14s ease; }
 button:hover { background: rgb(255 255 255 / .14); }
 button:active { scale: .97; }
 #captions button:active { scale: 1; }
-.primary { padding: 0 30px; background: var(--text); color: #1a1815; }
+.primary { padding: 0 30px; background: var(--text); color: #111213; }
 .primary:hover { background: #fff; }
 .danger { background: var(--danger); color: #fff; }
 .danger:hover { background: var(--danger); filter: brightness(1.1); }
-:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+:focus-visible { outline: 2px solid var(--silver); outline-offset: 3px; }
 label { display: flex; align-items: center; gap: 12px; margin: 0 0 26px; }
 label span { flex: 1; }
 label small { display: block; color: var(--muted); font-size: 12px; }
 input[type=checkbox] { appearance: none; flex: none; position: relative; width: 42px; height: 24px; margin: 0; border-radius: 12px; background: rgb(255 255 255 / .14); transition: background-color .18s ease; }
 input[type=checkbox]::after { content: ""; position: absolute; top: 4px; inset-inline-start: 4px; width: 16px; height: 16px; border-radius: 50%; background: var(--text); transition: translate .2s var(--ease-out); }
-input:checked { background: var(--gold); }
-input:checked::after { translate: 18px; background: #1a1815; }
+input:checked { background: var(--silver); }
+input:checked::after { translate: 18px; background: #111213; }
 [dir=rtl] input:checked::after { translate: -18px; }
 .risky:has(:checked) small { color: var(--danger); }
 .risky input:checked { background: var(--danger); }
 svg { flex: none; width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 #planet svg { stroke: none; }
 .place { display: flex; align-items: center; gap: 12px; width: 100%; height: 46px; margin: -8px 0 26px; padding: 0 14px; border: 1px solid var(--line); border-radius: 14px; background: rgb(255 255 255 / .04); font-weight: 400; font-size: 13px; }
-.place svg { color: var(--gold); }
+.place svg { color: var(--silver); }
 .place bdi { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: start; }
 [dir=rtl] .place bdi { text-align: end; }
-.place em { font-style: normal; font-weight: 600; color: var(--gold); }
-#older { margin: -14px 0 22px; font-size: 13px; color: var(--gold); }
+.place em { font-style: normal; font-weight: 600; color: var(--silver); }
+#older { margin: -14px 0 22px; font-size: 13px; color: var(--silver); }
 #older bdi { overflow-wrap: anywhere; }
 main:has(#where:not([hidden])) { width: 470px; }
 #where h1 { font-size: 32px; margin-bottom: 20px; }
@@ -64,8 +64,8 @@ main:has(#where:not([hidden])) { width: 470px; }
 #drives button { display: flex; flex: none; align-items: center; gap: 12px; height: 60px; padding: 0 18px 0 10px; border: 1px solid var(--line); border-radius: 18px; background: rgb(255 255 255 / .03); font-weight: 400; text-align: start; }
 [dir=rtl] #drives button { padding: 0 10px 0 18px; }
 #drives button:hover { background: rgb(255 255 255 / .08); }
-#drives [aria-pressed=true] { border-color: var(--gold); background: rgb(217 168 96 / .1); }
-#drives i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #57524c, #2a2724 68%) content-box, conic-gradient(var(--gold) var(--full), rgb(255 255 255 / .14) 0) border-box; padding: 5px; font: 600 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
+#drives [aria-pressed=true] { border-color: var(--silver); background: rgb(255 255 255 / .09); }
+#drives i { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: radial-gradient(circle at 35% 30%, #55585c, #242628 68%) content-box, conic-gradient(var(--silver) var(--full), rgb(255 255 255 / .14) 0) border-box; padding: 5px; font: 600 13px "Segoe UI Variable Text", "Segoe UI", sans-serif; }
 #drives b { display: block; font-size: 13px; }
 #drives small { color: var(--muted); font-size: 12px; }
 #drives.many { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); }
@@ -77,18 +77,28 @@ body:has(#where:not([hidden])) #version { display: none; }
 #here button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; }
 #here button:disabled { opacity: .3; }
 #here bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#folders { height: 148px; margin-bottom: 8px; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: rgb(18 17 15 / .5); scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .2) transparent; }
+#folders { height: 148px; margin-bottom: 8px; padding: 4px; overflow-y: auto; border: 1px solid var(--line); border-radius: 14px; background: rgb(12 12 13 / .5); scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .2) transparent; }
 #folders button { display: flex; align-items: center; gap: 12px; width: 100%; height: 34px; padding: 0 12px; border-radius: 10px; background: transparent; font-weight: 400; font-size: 13px; }
 #folders button:hover { background: rgb(255 255 255 / .07); }
 #folders button:active { scale: 1; }
-#folders svg { color: var(--gold); width: 16px; height: 16px; }
+#folders svg { color: var(--silver); width: 16px; height: 16px; }
 #folders span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #folders div { padding: 10px 12px; color: var(--muted); font-size: 13px; }
 #where-why { min-height: 20px; margin: 0 0 10px; font-size: 13px; }
 #where-why.wrong { color: #f08a7c; }
+#browsers { margin: -10px 0 22px; }
+#browsers p { margin: 0; font-size: 13px; }
+#browser-list { display: flex; flex-wrap: wrap; gap: 8px; max-height: 128px; margin: 10px 0; padding: 3px; overflow-y: auto; scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .2) transparent; }
+#browser-list label { gap: 9px; margin: 0; padding: 9px 15px 9px 12px; border: 1px solid var(--line); border-radius: 18px; font-size: 13px; }
+[dir=rtl] #browser-list label { padding: 9px 12px 9px 15px; }
+#browser-list label:has(:checked) { border-color: var(--silver); background: rgb(255 255 255 / .09); }
+#browser-list input { width: 16px; height: 16px; border-radius: 5px; }
+#browser-list input::after { top: 2px; inset-inline-start: 5px; width: 5px; height: 9px; border: solid #111213; border-width: 0 2px 2px 0; border-radius: 0; background: none; opacity: 0; rotate: 40deg; transition: none; }
+#browser-list input:checked::after { translate: none; opacity: 1; }
 #far { font: 300 64px/1 "Segoe UI Variable Display", "Segoe UI", sans-serif; letter-spacing: -.03em; font-variant-numeric: tabular-nums; margin-bottom: 14px; }
 #track { height: 2px; margin-top: 4px; border-radius: 1px; background: var(--line); overflow: hidden; }
-#track i { display: block; height: 100%; background: var(--gold); transform: scaleX(0); transform-origin: left; }
+#track i { display: block; height: 100%; background: var(--silver); transform: scaleX(0); transform-origin: left; }
+#skip { height: 36px; margin-top: 22px; padding: 0 18px; border-radius: 18px; font-size: 13px; }
 [dir=rtl] #track i { transform-origin: right; }
 #version { position: absolute; bottom: 22px; inset-inline-start: 56px; color: var(--muted); font-size: 12px; }
 @media (prefers-reduced-motion: reduce) { section, #planet, button { transition: none; } }
@@ -126,11 +136,13 @@ body:has(#where:not([hidden])) #version { display: none; }
     <div id="far" role="progressbar" aria-valuemin="0" aria-valuemax="100"></div>
     <p id="doing"></p>
     <div id="track"><i></i></div>
+    <button id="skip" hidden>Use the version in this installer</button>
   </section>
   <section id="finished" hidden>
     <h1 id="end-title"></h1>
     <p id="end-about" role="status"></p>
-    <div class="actions"><button id="open" class="primary">Open Dust</button><button id="again" class="primary">Try again</button><button id="end">Close</button></div>
+    <div id="browsers" role="group" aria-labelledby="browsers-title" hidden><p id="browsers-title">Bring your things from</p><div id="browser-list"></div><p id="browsers-why">Bookmarks, history, open tabs and settings. You can take them out again.</p></div>
+    <div class="actions"><button id="open" class="primary">Open Dust</button><button id="only">Only open Dust</button><button id="again" class="primary">Try again</button><button id="end">Close</button></div>
   </section>
 </main>
 <div id="version"></div>
@@ -161,7 +173,7 @@ const motes = Array.from({ length: 1500 }, (_, i) => {
   while (!flies && !(inRing ? is(ring, x, y) : is(above, x, y) || is(below, x, y)));
   const light = flies ? .5 : inRing ? .95 : is(above, x, y) ? Math.max(.15, 1 - (x + y - 290) / 260) : Math.max(.15, (y - 240) / 150 * Math.min(1, (x - 110) / 110));
   [x, y] = [x - 256, y - 256];
-  return { flies, x, y, light, far: 90 + Math.random() ** .6 * 420, at: Math.random() * Math.PI * 2, speed: (.02 + Math.random() * .06) * (Math.random() < .5 ? -1 : 1), size: .5 + Math.random() * 1.1, late: Math.random(), up: Math.random() - .5, gold: Math.random() < .55 };
+  return { flies, x, y, light, far: 90 + Math.random() ** .6 * 420, at: Math.random() * Math.PI * 2, speed: (.02 + Math.random() * .06) * (Math.random() < .5 ? -1 : 1), size: .5 + Math.random() * 1.1, late: Math.random(), up: Math.random() - .5, dim: Math.random() < .55 };
 });
 const ease = v => v < .5 ? 4 * v ** 3 : 1 - (-2 * v + 2) ** 3 / 2;
 function draw(now) {
@@ -190,7 +202,7 @@ function draw(now) {
     alpha *= Math.max(.12, Math.min(1, (side - ($("where").hidden ? 300 : 480)) / 180)) * (1 - solid);
     if (alpha < .01) continue;
     pen.globalAlpha = alpha;
-    pen.fillStyle = m.gold && near < .7 ? "#d9a860" : "#e9e4dc";
+    pen.fillStyle = m.dim && near < .7 ? "#8d9299" : "#eceef0";
     pen.beginPath();
     pen.arc(px, py, m.size * (1 + .5 * (1 - near)), 0, 7);
     pen.fill();
@@ -240,7 +252,27 @@ const older = others => {
   what.dir = "ltr"; what.textContent = others.length === 1 ? others[0] : others.length;
   $("older").replaceChildren(before, what, after);
 };
+/** What stands there about the Dust in this installer, or about a newer one that the website has. */
+function describe() {
+  const { remove, had, version, ahead } = about, newer = had !== null && had !== version && !ahead;
+  $("title").textContent = remove ? tr("Remove Dust?") : had === null ? "Dust" : newer ? tr("A newer Dust") : tr("Dust is already here");
+  $("about").textContent = remove ? tr("The program and its shortcuts go. You decide about everything you kept in it.") : had === null ? tr("A calm browser for Windows. It installs in a moment, only for you.") : ahead ? tr("This computer has version {0}, which is newer than the {1} in this installer. It stays as it is.", had, version) : newer ? tr("Everything you have in it stays as it is.") : tr("You can install it again. Everything you have in it stays as it is.");
+  $("start").textContent = remove ? tr("Remove") : ahead ? tr("Open Dust") : had === null ? tr("Install") : newer ? tr("Update") : tr("Install again");
+  $("start").className = remove ? "danger" : "primary";
+  $("for-desktop").hidden = $("place").hidden = remove || ahead;
+  $("version").textContent = `Dust ${version}`;
+}
 let about = null, shown = 0, target = 0, result = null;
+// Offered with the first Dust on this computer. Later, Dust itself has a page for it.
+let offered = [];
+const chosen = () => offered.filter(([, box]) => box.checked).map(([name]) => name);
+const settleOpen = () => { const some = chosen().length > 0; $("open").textContent = some ? tr("Bring in and open") : tr("Open Dust"); $("only").hidden = !some; };
+function offerBrowsers(list) {
+  offered = list.map(([name, shown]) => [name, make("input", { type: "checkbox", checked: true, onchange: settleOpen }), shown]);
+  $("browser-list").replaceChildren(...offered.map(([, box, shown]) => make("label", {}, box, shown)));
+  $("browsers").hidden = !offered.length;
+  settleOpen();
+}
 const start = close => tell("start", { desktop: $("desktop").checked, data: $("data").checked, close });
 // The number runs at its own pace, so a quick computer still shows something to look at.
 function count(now, before = now) {
@@ -262,35 +294,39 @@ function work() {
 }
 function finish() {
   const good = result.done;
+  $("skip").hidden = true;
+  if (result.now) $("version").textContent = `Dust ${result.now}`;
   $("open").hidden = !good || about.remove;
   $("again").hidden = good;
   $("end-title").textContent = !good ? tr("That didn't work") : about.remove ? tr("Dust is gone") : tr("Dust is ready");
   $("end-about").textContent = !good ? result.trouble : !about.remove ? tr("It is in the Start menu. Have a calm time on the web.") : $("data").checked ? tr("Everything you had in it is deleted too. Thank you for trying it.") : tr("Your bookmarks, passwords and history are still here, in case you come back.");
   if (good && !about.remove) document.body.classList.add("whole");
   if (!good && about.remove) { blowing = false; wind = 0; }
+
+  offerBrowsers(good && !about.remove && about.had === null ? result.browsers : []);
+  // The window has its own way to close, and three wide buttons don't fit in every language.
+  $("end").hidden = offered.length > 0;
+  if (offered.length) $("end-about").textContent = tr("It is in the Start menu.");
   show("finished");
   redraw();
 }
 chrome.webview.addEventListener("message", ({ data }) => {
   if (data.version) {
     about = data;
-    const newer = data.had !== null && data.had !== data.version;
-    $("title").textContent = data.remove ? tr("Remove Dust?") : data.had === null ? "Dust" : newer ? tr("A newer Dust") : tr("Dust is already here");
-    $("about").textContent = data.remove ? tr("The program and its shortcuts go. You decide about everything you kept in it.") : data.had === null ? tr("A calm browser for Windows. It installs in a moment, only for you.") : newer ? tr("Everything you have in it stays as it is.") : tr("You can install it again. Everything you have in it stays as it is.");
-    $("for-desktop").hidden = data.remove;
+    describe();
     $("for-data").hidden = $("keep").hidden = !data.remove;
-    $("place").hidden = data.remove;
     $("place-path").textContent = data.place;
     older(data.others);
     $("desktop").checked = data.desktop;
-    $("start").textContent = data.remove ? tr("Remove") : data.had === null ? tr("Install") : newer ? tr("Update") : tr("Install again");
-    $("start").className = data.remove ? "danger" : "primary";
-    $("version").textContent = `Dust ${data.version}`;
     wanted = data.remove ? 1 : .12;
     formed = solid = data.remove ? 1 : 0;
     document.body.classList.toggle("whole", data.remove);
     show("welcome");
     redraw();
+  } else if (data.newest) { about.version = data.newest; about.ahead = data.ahead; describe(); }
+  else if (data.doing) {
+    $("doing").textContent = about.remove ? tr("Taking Dust off this computer…") : data.doing === "look" ? tr("Looking for the newest version…") : data.doing === "load" ? tr("Getting Dust {0}…", data.newer) : tr("Gathering the dust…");
+    $("skip").hidden = data.doing !== "load";
   } else if (data.drives) showFolder(data);
   else if (data.refused) explain(data.refused);
   else if (data.place) { $("place-path").textContent = data.place; older(data.others); show("welcome"); }
@@ -298,11 +334,13 @@ chrome.webview.addEventListener("message", ({ data }) => {
   else if (data.far) { target = Math.max(target, Math.min(data.far, .97)); }
   else if ("done" in data) { result = data; if (data.done) target = 1; if ($("working").hidden) work(), result = data, target = 1; }
 });
-$("start").onclick = () => { start(false); };
+$("start").onclick = () => about.ahead ? tell("open") : start(false);
+$("skip").onclick = () => { $("skip").hidden = true; tell("skip"); };
 $("close-dust").onclick = () => start(true);
 $("again").onclick = () => start(false);
 $("back").onclick = () => show("welcome");
-$("open").onclick = () => tell("open");
+$("open").onclick = () => tell("open", { bring: chosen() });
+$("only").onclick = () => tell("open");
 for (const id of ["keep", "end", "close"]) $(id).onclick = () => tell("close");
 $("minimize").onclick = () => tell("minimize");
 addEventListener("keydown", e => { if (e.key === "Escape" && !$("where").hidden) show("welcome"); else if (e.key === "Escape" && $("working").hidden) tell("close"); });

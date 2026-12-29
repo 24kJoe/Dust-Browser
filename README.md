@@ -4,6 +4,7 @@ A simple web browser for Windows 11, written in Rust on top of WebView2.
 
 - `crates/browser-core`: address parsing, HTTPS-first, permission and download rules, storage
 - `crates/browser`: the window, tabs and engine setup; `ui/` is the interface page
+- `crates/fetch`: loading files from the web and checking the maker's signature, for both programs
 - `crates/setup`: the installer and the uninstaller, one program with its own window
 - `shipping`: makes and signs releases
 - `installer`: the earlier Inno Setup script
@@ -37,6 +38,8 @@ The first build takes a few minutes. After that, `target\debug\dust.exe` can be 
     target\release\dust-setup.exe --pack target\release\dust.exe dist\DustSetup.exe
 
 The last line puts Dust into the installer and writes it to `dist\DustSetup.exe`. No other tool is needed. An installer finds earlier copies by itself, also those Windows does not know: it brings the first one up to date, and removes the program files of the others. The data stays. `DustSetup.exe --quiet` installs without a window. With `--to D:\Programs` it goes into a folder of its own in there.
+
+The window asks the website, and then GitHub, for a newer release and installs that one if it carries the maker's signature. Without a network, or when it takes too long, the Dust inside the installer goes in. `--quiet` always installs its own. An installer never puts an older Dust over a newer one from its window.
 
 ## Test the real browser
 
@@ -91,7 +94,7 @@ What a page gets in place of a stopped file, and what the lists' rules for singl
 
 Off until someone switches it on under **Settings, AI**; until then there is no button, and nothing is sent or loaded. The assistant reads the open page and answers beside it. It has no way to press, buy or send anything, and a page's text goes along as material, apart from the question.
 
-Two can answer. **Claude**, with a key of the person's own, sealed with their Windows account; it never answers in private windows. Or a model on this computer through [Ollama](https://ollama.com), which Dust finds but never downloads. Conversations are not saved. Skills are requests with a name, called with `/name`. The requests and the reading of answers are in `crates/browser-core/src/assistant.rs`; they use Windows' own HTTP, like the rest of Dust, so no other library comes along.
+The free answers come through the website, once without an account and then with a free one. Gemini, Copilot, ChatGPT and Claude open as their own pages in a tab beside the current one (`Site` in `assistant.rs`, `show_beside` in `app/assist.rs`), and Dust sends them nothing. A model on this computer through [Ollama](https://ollama.com), which Dust finds but never downloads, works as well. A key for Claude that was saved before 0.15 goes on working until it is forgotten. Conversations are not saved. Skills are requests with a name, called with `/name`. The requests and the reading of answers are in `crates/browser-core/src/assistant.rs`; they use Windows' own HTTP, like the rest of Dust, so no other library comes along.
 
 "AI in Google's results" only changes the address of a search: `udm=14` for links only, `udm=50` for AI Mode.
 
@@ -120,6 +123,9 @@ The icons are a font of our own. They are drawn as text in `design/icons/icons.t
 Dust speaks English, Arabic (from right to left) and Spanish. It follows Windows until you choose one in Settings > Appearance. All texts are in `crates/browser-core/words.txt`.
 
 ## Your data
+
+To move bookmarks, history, tabs and exported passwords from another browser,
+see [Bring data from another browser](docs/importing.md).
 
 History, favorites, settings, open tabs and website data are kept in `%LOCALAPPDATA%\Dust`. Dust was first called "Browser"; data saved under that name moves over the first time Dust starts. Passwords are locked with the Windows account. Every profile has its own folder, with its own look and shortcuts. It also has an engine of its own, so two open profiles are two programs in the Task Manager. One that waits behind another rests after about a minute, and is closed after ten (two when Windows is short of memory) if nothing in its tabs would be lost. Uninstalling leaves that folder in place, unless you ask the uninstaller to delete your data too.
 
