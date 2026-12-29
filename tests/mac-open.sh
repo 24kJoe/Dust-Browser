@@ -49,6 +49,24 @@ ended "quit-ends-it" 15; finish
 opened "second-start" 30; finish
 opened "start-after-it-was-killed" 30; finish
 
-log show --last 4m --style compact --predicate 'eventMessage CONTAINS[c] "Dust" AND (process == "syspolicyd" OR process == "launchservicesd" OR process == "amfid" OR process == "CoreServicesUIAgent" OR process == "ReportCrash")' 2>/dev/null | grep -iE "den|fail|error|timeout|hang|crash|reject|translocat" | cut -c1-260 | tail -25 > "$out/system.txt"
+# The first start wants a key in the Mac's keychain. Here that is locked, and the Mac asks for its password.
+rm -rf "$HOME/Library/Application Support/Dust"
+security delete-generic-password -s "Chromium Safe Storage" >/dev/null 2>&1; say "keychain: $(security default-keychain 2>&1), locking: $(security lock-keychain 2>&1)"
+opened "locked-keychain" 30; finish
+pkill -9 SecurityAgent 2>/dev/null
+
+# Straight from the disk image, without dragging it anywhere. The Mac then runs a hidden copy, which it can't write to.
+rm -rf "$HOME/Library/Application Support/Dust"
+xattr -w com.apple.quarantine "01c1;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$image"
+hdiutil attach "$image" -nobrowse -quiet -mountpoint "$out/disk"; installed=$app app="$out/disk/Dust.app"
+opened "from-the-disk-image" 60; say "it runs from: $(ps -o command= -p "$(main)" 2>/dev/null)"; finish
+hdiutil detach "$out/disk" -force -quiet; app=$installed
+
+# Downloaded and not allowed yet: the Mac shows its warning. What does a second try say while that waits? This one has to fail, so it only tells.
+xattr -r -w com.apple.quarantine "0181;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
+for try in 1 2 3; do answer=$(perl -e 'alarm 25; exec @ARGV' open "$app" 2>&1); say "not allowed yet, try $try: open said $? '$answer', process '$(main)' $(ps -o stat= -p "$(main)" 2>/dev/null), windows $(windows)"; sleep 5; done
+pkill -9 CoreServicesUIAgent; finish
+
+log show --last 6m --style compact --predicate 'eventMessage CONTAINS[c] "Dust" AND (process == "syspolicyd" OR process == "launchservicesd" OR process == "amfid" OR process == "CoreServicesUIAgent" OR process == "ReportCrash")' 2>/dev/null | grep -iE "den|fail|error|timeout|hang|crash|reject|translocat" | cut -c1-260 | tail -25 > "$out/system.txt"
 ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i dust >> "$out/system.txt"
 exit $failed
