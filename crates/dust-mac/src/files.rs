@@ -33,7 +33,12 @@ pub fn find(path: &str) -> Option<File> {
     const JS: &str = "text/javascript";
     const FONT: &str = "font/ttf";
     let (body, kind) = match path {
-        "" => (ui!("index.html"), HTML),
+        "" => {
+            // The buttons name their keys, and a Mac has other ones.
+            let page = str::from_utf8(ui!("index.html")).expect("Dust's own page is text");
+            let page = page.replace("(Alt+Left)", "(\u{2318}[)").replace("(Alt+Right)", "(\u{2318}])").replace(" (Alt+Home)", "").replace("Ctrl+", "\u{2318}");
+            return Some(File { body: Cow::Owned(page.into_bytes()), kind: HTML });
+        }
         "menu" => (ui!("menu.html"), HTML),
         "kit.css" => (ui!("kit.css"), CSS),
         "menu.css" => (ui!("menu.css"), CSS),
@@ -99,6 +104,13 @@ mod tests {
         for path in ["nothing.js", "../src/main.rs", "ui.js?x", "/ui.js", "UI.JS", "notices"] {
             assert!(find(path).is_none(), "{path}");
         }
+    }
+
+    #[test]
+    fn the_buttons_name_the_keys_of_a_mac() {
+        let page = text("");
+        assert!(page.contains("New tab (\u{2318}T)") && page.contains("Back (\u{2318}[)"));
+        assert!(!page.contains("Ctrl") && !page.contains("Alt+"));
     }
 
     #[test]

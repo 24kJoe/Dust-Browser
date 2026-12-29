@@ -1,0 +1,58 @@
+# Builds Dust for the Mac and tries it on one. It publishes nothing and knows no secrets.
+name: Mac
+on:
+  push:
+    branches: [macos]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  mac:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      CEF_PATH: ${{ github.workspace }}/target/engine
+      MACOSX_DEPLOYMENT_TARGET: "13.0"
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: target/engine
+          key: engine-${{ hashFiles('shipping/mac.mjs') }}
+      - name: What it is built with
+        run: |
+          sw_vers
+          rustc --version
+          node --version
+          cmake --version
+          command -v ninja || brew install ninja
+      - name: Dust.app
+        run: node shipping/mac.mjs
+      - name: Tests of the logic
+        run: cargo test --locked -p browser-core -p dust-mac --lib
+      - name: Dust on this Mac
+        run: node tests/mac.mjs --shots=dist/shots
+      - name: The trial of Chrome's own style of page
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: |
+          node shipping/mac.mjs --experiment
+          "dist/mac/Dust Experiment.app/Contents/MacOS/Dust Experiment"
+      - name: Dust.app as people would get it
+        run: |
+          node shipping/mac.mjs --release --out=dist/release
+          ditto -c -k --keepParent dist/release/Dust.app dist/Dust-mac.zip
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ !cancelled() }}
+        with:
+          name: mac
+          path: |
+            dist/shots
+            dist/Dust-mac.zip
+          if-no-files-found: ignore
+          retention-days: 14

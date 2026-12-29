@@ -6,6 +6,8 @@ edition = "2024"
 [features]
 # Checks the Mac side without the engine's files, on any system. What is built with it can't run.
 dox = ["cef/dox"]
+# A trial apart from Dust itself: Chrome's own style of page in a small window of its own, which extensions would need.
+experiment = []
 
 [target.'cfg(windows)'.dependencies]
 loader = { path = "../loader" }

@@ -9,10 +9,11 @@ use browser_core::{
     stores::DEFAULT_SEARCH,
     words::tr,
 };
+use dust_view::{PageEvent, PageId, Place};
 use serde_json::{Value, json};
 use url::Url;
 
-pub type TabId = u32;
+pub type TabId = PageId;
 
 /// How much of the window's frame is around a page, see `#middle` in ui.css.
 const GAP: f64 = 8.0;
@@ -44,29 +45,9 @@ pub enum Action {
     /// The keyboard goes to the page, or to the interface.
     FocusPage(TabId),
     FocusInterface,
+    /// The whole window takes the screen, or no longer.
+    Fullscreen(bool),
     CloseWindow,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-pub enum PageEvent {
-    Address(String),
-    Title(String),
-    Loading { on: bool, back: bool, forward: bool },
-    /// The page is there. `secure` is what the engine itself says about the connection.
-    Loaded { secure: bool },
-    /// The engine's name for what went wrong, like `ERR_NAME_NOT_RESOLVED`.
-    Failed { name: String, url: String },
-    Crashed,
-    /// The page wants a new window for this address, after a click.
-    Open(String),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Place {
-    pub x: i32,
-    pub y: i32,
-    pub width: i32,
-    pub height: i32,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -104,6 +85,8 @@ struct Tab {
     policy: HttpsPolicy,
     /// The http address of what is tried over https now, when https was only our idea.
     fallback: Option<Url>,
+    /// A person typed this name without saying how to reach it.
+    guessed: bool,
 }
 
 impl Tab {
@@ -137,7 +120,8 @@ pub struct Model {
     ready: bool,
     /// How high the toolbar is, in pixels.
     chrome: f64,
-    fullscreen: bool,
+    /// The tab whose page has the whole screen.
+    fullscreen: Option<TabId>,
     sent: String,
     shown: Option<TabId>,
     /// The sites that a person chose to open without a secure connection. All tabs share them.
@@ -157,7 +141,7 @@ impl Model {
         let look = Look { buttons: Vec::new(), bookmarks_bar: false, people_row: false, screen_time: false, ..Look::default() };
         let colors = palette(&look.style, dark);
         let mut model = Self {
-            tabs: Vec::new(), active: 0, last: 0, dark, look, colors, ready: false, chrome: 0.0, fullscreen: false, sent: String::new(), shown: None,
+            tabs: Vec::new(), active: 0, last: 0, dark, look, colors, ready: false, chrome: 0.0, fullscreen: None, sent: String::new(), shown: None,
             allowed: HttpsPolicy::default(), menu_ready: false, turn: 0, menu: None,
         };
         model.add_tab();
@@ -324,12 +308,17 @@ impl Model {
                     return todo;
                 }
                 tab.loading = false;
-                if let Some(plain) = tab.fallback.take() {
+                let why = why(&name);
+                // Without a connection at all, or for a name that doesn't exist, a plain one would be no better.
+                // And a bad certificate on a name typed without a scheme keeps its stronger warning.
+                let plain = tab.fallback.take().filter(|_| !matches!(why, "name" | "offline") && !(tab.guessed && why == "certificate"));
+                if let Some(plain) = plain {
                     tab.policy.upgrade_failed(plain.host_str().unwrap_or_default());
                     tab.view = View::Insecure(plain);
                 } else {
                     tab.url = web_address(&url).or(tab.url.take());
-                    tab.view = View::Failed { why: why(&name), name };
+                    tab.policy.settle();
+                    tab.view = View::Failed { why, name };
                 }
             }
             PageEvent::Crashed => {
@@ -342,6 +331,13 @@ impl Model {
                     self.navigate(url, None, &mut todo);
                 }
             }
+            PageEvent::Fullscreen(on) => {
+                if on != (self.fullscreen == Some(id)) && (!on || self.shown == Some(id)) {
+                    self.fullscreen = on.then_some(id);
+                    todo.extend([Action::Fullscreen(on), Action::Place]);
+                }
+            }
+            PageEvent::Closed => self.close(id, &mut todo),
         }
         self.finish(todo)
     }
@@ -361,7 +357,7 @@ impl Model {
             HttpsAction::Allow => (true, Vec::new()),
             HttpsAction::Upgrade => {
                 let secure = secured(&url);
-                tab.fallback = Some(url);
+                (tab.fallback, tab.guessed) = (Some(url), false);
                 (false, vec![Action::Load { tab: id, url: secure.into() }])
             }
             HttpsAction::Warn => {
@@ -377,16 +373,11 @@ impl Model {
         self.finish(Vec::new())
     }
 
-    pub fn set_fullscreen(&mut self, on: bool) -> Vec<Action> {
-        self.fullscreen = on;
-        self.finish(vec![Action::Place])
-    }
-
     /// Where the page goes in a window of this size, all in points. The interface measures in pixels, of which a point has `scale`.
     pub fn place(&self, width: i32, height: i32, scale: f64) -> Place {
         let scale = if scale > 0.0 { scale } else { 1.0 };
         let (width, height) = (f64::from(width.max(1)), f64::from(height.max(1)));
-        if self.fullscreen {
+        if self.fullscreen.is_some() {
             return Place { x: 0, y: 0, width: width as i32, height: height as i32 };
         }
         let gap = if self.look.style.frame == "float" { GAP } else { 0.0 };
@@ -427,7 +418,7 @@ impl Model {
     fn insert_tab(&mut self, at: usize) {
         self.last += 1;
         let policy = self.allowed.for_another_tab();
-        self.tabs.insert(at, Tab { id: self.last, view: View::Start, made: false, url: None, title: String::new(), loading: false, back: false, forward: false, secure: None, policy, fallback: None });
+        self.tabs.insert(at, Tab { id: self.last, view: View::Start, made: false, url: None, title: String::new(), loading: false, back: false, forward: false, secure: None, policy, fallback: None, guessed: false });
         self.active = self.last;
     }
 
@@ -479,6 +470,7 @@ impl Model {
         let tab = self.tab_mut();
         tab.title.clear();
         tab.secure = None;
+        tab.guessed = guessed.is_some();
         let (url, fallback) = match if allowed { HttpsAction::Allow } else { tab.policy.decide(&url, true) } {
             HttpsAction::Allow => (url, guessed),
             HttpsAction::Upgrade => (secured(&url), Some(url)),
@@ -553,7 +545,12 @@ impl Model {
 
     /// Tells the interface what has changed, and brings the right page to the front.
     fn finish(&mut self, mut todo: Vec<Action>) -> Vec<Action> {
-        let front = (self.ready && self.chrome > 0.0 && self.tab().view == View::Web && self.tab().made).then_some(self.active);
+        let front = (self.ready && (self.chrome > 0.0 || self.fullscreen.is_some()) && self.tab().view == View::Web && self.tab().made).then_some(self.active);
+        if self.fullscreen.is_some() && self.fullscreen != front {
+            // Something else came to the front, which needs the toolbar.
+            self.fullscreen = None;
+            todo.extend([Action::Fullscreen(false), Action::Place]);
+        }
         if front != self.shown {
             self.shown = front;
             // Before the keyboard goes to it.
@@ -582,7 +579,7 @@ impl Model {
         let search = url.filter(|_| t.view == View::Web && security == "secure").and_then(|u| address::search_words(u, DEFAULT_SEARCH)).map(|words| json!({ "engine": "Google", "words": words }));
         let profile = json!({ "id": "default", "name": "Dust", "color": "blue" });
         json!({
-            "type": "state", "welcome": false, "private": false, "dark": self.dark, "maximized": false, "fullscreen": self.fullscreen, "active": self.active, "view": t.view.name(),
+            "type": "state", "welcome": false, "private": false, "dark": self.dark, "maximized": false, "fullscreen": self.fullscreen.is_some(), "active": self.active, "view": t.view.name(),
             "focus": null, "enough": null, "panel": null, "colors": self.colors, "look": self.look, "groups": [], "saved": [], "profile": profile, "profiles": [profile], "row": ["default"], "alone": false,
             "light": false, "bare": false, "paced": false, "start": "default",
             "failed": match &t.view { View::Failed { why, name } => Some(json!({ "why": why, "http": 0, "name": name })), _ => None },
@@ -796,6 +793,22 @@ mod tests {
     }
 
     #[test]
+    fn a_plain_connection_is_not_offered_where_it_would_not_help() {
+        for (typed, name, view) in [
+            ("example.com", "ERR_CONNECTION_REFUSED", "insecure"),
+            ("example.com", "ERR_NAME_NOT_RESOLVED", "failed"),
+            ("http://example.com/", "ERR_INTERNET_DISCONNECTED", "failed"),
+            ("example.com", "ERR_CERT_DATE_INVALID", "failed"),
+            ("http://example.com/", "ERR_CERT_DATE_INVALID", "insecure"),
+        ] {
+            let mut m = window();
+            go(&mut m, typed);
+            m.page(1, PageEvent::Failed { name: name.into(), url: "https://example.com/".into() });
+            assert_eq!(state(&m)["view"], view, "{typed} {name}");
+        }
+    }
+
+    #[test]
     fn a_warning_can_be_left() {
         let mut m = window();
         go(&mut m, "http://example.com/x");
@@ -896,14 +909,37 @@ mod tests {
 
     #[test]
     fn the_page_goes_below_the_toolbar() {
-        let mut m = window();
+        let m = window();
         // 184 pixels are 92 points on a MacBook's screen.
         assert_eq!(m.place(1200, 800, 2.0), Place { x: 8, y: 92, width: 1184, height: 700 });
         // However small the window is, the page keeps a size.
         let tiny = m.place(1, 1, 2.0);
         assert!(tiny.width >= 1 && tiny.height >= 1);
-        m.set_fullscreen(true);
+    }
+
+    #[test]
+    fn a_video_takes_the_whole_screen_and_gives_it_back() {
+        let mut m = window();
+        let id = visit(&mut m, "https://example.com/");
+        let todo = m.page(id, PageEvent::Fullscreen(true));
+        assert_eq!(todo[..2], [Action::Fullscreen(true), Action::Place]);
         assert_eq!(m.place(1200, 800, 2.0), Place { x: 0, y: 0, width: 1200, height: 800 });
+        // The interface hides its toolbar then, which must not take the page away.
+        assert!(!m.heard(r#"{"cmd":"chrome_height","height":0}"#).contains(&Action::Show(None)));
+        assert_eq!(m.page(id, PageEvent::Fullscreen(false))[..2], [Action::Fullscreen(false), Action::Place]);
+        m.heard(r#"{"cmd":"chrome_height","height":184}"#);
+        m.page(id, PageEvent::Fullscreen(true));
+        assert!(m.shortcut("new_tab").contains(&Action::Fullscreen(false)));
+        // Behind, it can't have it.
+        assert_eq!(m.page(id, PageEvent::Fullscreen(true)), []);
+    }
+
+    #[test]
+    fn a_page_can_close_its_tab() {
+        let mut m = window();
+        let id = visit(&mut m, "https://example.com/");
+        m.shortcut("new_tab");
+        assert!(m.page(id, PageEvent::Closed).contains(&Action::Remove(id)));
     }
 
     #[test]

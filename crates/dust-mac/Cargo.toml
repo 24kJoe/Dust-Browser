@@ -4,12 +4,25 @@ version = "0.15.1"
 edition = "2024"
 
 [features]
+# Checks the code without the engine, on any system.
 dox = ["dust-view/dox"]
+experiment = ["dust-view/experiment"]
+
+[[bin]]
+name = "dust-mac"
+path = "src/main.rs"
+
+[[bin]]
+name = "dust-mac-helper"
+path = "src/helper.rs"
+
+[[bin]]
+name = "dust-mac-experiment"
+path = "src/experiment.rs"
+required-features = ["experiment"]
 
 [dependencies]
 browser-core = { path = "../browser-core" }
+dust-view = { path = "../dust-view" }
 serde_json = "1"
 url = "2"
-
-[target.'cfg(target_os = "macos")'.dependencies]
-dust-view = { path = "../dust-view" }
