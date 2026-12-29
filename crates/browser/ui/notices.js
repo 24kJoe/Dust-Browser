@@ -1,11 +1,11 @@
 "use strict";
 const root = document.getElementById("root"), send = (cmd, more = {}) => chrome.webview.postMessage({ cmd, ...more });
 const cards = new Map();
-function leave(id, cmd) {
+function leave(id, cmd, more = {}) {
   const node = cards.get(id);
   if (!node || node.classList.contains("leaves")) return;
   node.classList.add("leaves");
-  setTimeout(() => send(cmd, { id }), 140);
+  setTimeout(() => send(cmd, { id, ...more }), 140);
 }
 function make({ id, host, own, icon, title, body, stay }) {
   const small = (glyph, label, cmd) => { const b = el("button", { className: "icon", textContent: glyph, title: label, onclick: e => { e.stopPropagation(); leave(id, cmd); } }); b.ariaLabel = label; return b; };
@@ -14,7 +14,7 @@ function make({ id, host, own, icon, title, body, stay }) {
     el("button", { className: "said" }, el("span", { className: "host", dir: "ltr", textContent: host }), el("b", { dir: "auto", textContent: title }), ...(body ? [el("p", { dir: "auto", textContent: body })] : [])),
     el("div", { className: "does" }, ...(own ? [] : [small("\uE7ED", tr("Turn off notifications from {0}", host), "off")]), small("\uE711", tr("Close"), "close")));
   // One that asks for it stays until something is done with it. The line stands still while the mouse is here.
-  if (!stay) { const line = el("i", { className: "left" }); line.onanimationend = e => { e.stopPropagation(); leave(id, "close"); }; node.append(line); }
+  if (!stay) { const line = el("i", { className: "left" }); line.onanimationend = e => { e.stopPropagation(); leave(id, "close", { late: true }); }; node.append(line); }
   return node;
 }
 const measure = () => { const r = root.getBoundingClientRect(); send("size", { width: Math.ceil(r.width * devicePixelRatio), height: Math.ceil(r.height * devicePixelRatio) }); };

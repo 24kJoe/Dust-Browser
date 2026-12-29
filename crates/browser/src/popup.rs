@@ -38,6 +38,8 @@ pub enum Kind {
     Group(usize),
     /// The name and colour of a group in the bookmarks bar, open or not.
     Kept(usize),
+    /// The profiles that a group can go to, and whether it also stays here.
+    Carry(crate::app::Which, bool),
     /// The tabs of a group the mouse rests on, and all groups. Each line is a group, or one tab of it.
     Peek(Vec<(usize, Option<usize>)>),
     Groups(Vec<(usize, Option<usize>)>),

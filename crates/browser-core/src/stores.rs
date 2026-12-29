@@ -285,6 +285,8 @@ struct Settings {
     notice_top: bool,
     /// Whether what they say is shown, or only from whom they are.
     notice_text: bool,
+    /// Whether Windows shows them and keeps them in its notification centre.
+    notice_windows: bool,
     /// How large pages are at first, in percent.
     zoom: u32,
     focus_minutes: u32,
@@ -428,6 +430,7 @@ pub enum Choice {
     NoticeTune(String),
     NoticeTop(bool),
     NoticeText(bool),
+    NoticeWindows(bool),
     Zoom(u32),
     FocusMinutes(u32),
     FocusStay(bool),
@@ -452,7 +455,7 @@ pub enum Choice {
 impl Default for Settings {
     fn default() -> Self {
         Self { search_prefix: DEFAULT_SEARCH.into(), theme: Theme::System, restore_tabs: true, show_frequent: false, sleep_tabs: true, save_passwords: true, fill_asks: false, live_search: true, private_prefix: String::new(),
-            tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_tune: String::new(), notice_top: false, notice_text: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
+            tracking: Tracking::Balanced, download_folder: String::new(), ask_download: false, sleep_after: 5, notice_sound: true, notice_tune: String::new(), notice_top: false, notice_text: true, notice_windows: true, zoom: 100, focus_minutes: 25, focus_stay: false, focus_hush: false,
             default_after: 0, focus_plain: true, focus_tell: true, focus_rounds: 1, focus_rest: 5, focus_sound: 0, count_time: true,
             block_ads: true, ads_level: 1, skip_between: true, light_films: false, films: Films::Fitting, smooth_scroll: true, site_font: String::new(), search_ai: SearchAi::Usual, ask_privacy: true, foreign_cookies: true, graphics: true, dark_sites: false, on_close: Sweep::default(), hard_films: Vec::new(), stay_ready: true, power: Power::Fitting, pace: Pace::default(), ads_on: Vec::new(), form_fill: false, language: None }
     }
@@ -538,6 +541,7 @@ impl SettingsStore {
             Choice::NoticeTune(v) => d.notice_tune = crate::tunes::known(&v).unwrap_or_default().to_owned(),
             Choice::NoticeTop(v) => d.notice_top = v,
             Choice::NoticeText(v) => d.notice_text = v,
+            Choice::NoticeWindows(v) => d.notice_windows = v,
             Choice::Zoom(v) => d.zoom = v,
             Choice::FocusMinutes(v) => d.focus_minutes = v,
             Choice::FocusStay(v) => d.focus_stay = v,
@@ -592,6 +596,10 @@ impl SettingsStore {
 
     pub fn notice_top(&self) -> bool {
         self.data.notice_top
+    }
+
+    pub fn notice_windows(&self) -> bool {
+        self.data.notice_windows
     }
 
     pub fn notice_text(&self) -> bool {
@@ -778,12 +786,12 @@ impl SettingsStore {
     pub fn take_from(&mut self, other: &Self, works: bool, prefers: bool) -> io::Result<()> {
         let (o, d) = (other.data.clone(), &mut self.data);
         if works {
-            *d = Settings { theme: d.theme, language: d.language, show_frequent: d.show_frequent, notice_sound: d.notice_sound, notice_tune: d.notice_tune.clone(), notice_top: d.notice_top, notice_text: d.notice_text, zoom: d.zoom,
+            *d = Settings { theme: d.theme, language: d.language, show_frequent: d.show_frequent, notice_sound: d.notice_sound, notice_tune: d.notice_tune.clone(), notice_top: d.notice_top, notice_text: d.notice_text, notice_windows: d.notice_windows, zoom: d.zoom,
                 focus_minutes: d.focus_minutes, focus_stay: d.focus_stay, focus_hush: d.focus_hush, focus_plain: d.focus_plain, focus_tell: d.focus_tell, focus_rounds: d.focus_rounds,
                 focus_rest: d.focus_rest, focus_sound: d.focus_sound, count_time: d.count_time, ..o.clone() };
         }
         if prefers {
-            *d = Settings { theme: o.theme, language: o.language, show_frequent: o.show_frequent, notice_sound: o.notice_sound, notice_tune: o.notice_tune.clone(), notice_top: o.notice_top, notice_text: o.notice_text, zoom: o.zoom,
+            *d = Settings { theme: o.theme, language: o.language, show_frequent: o.show_frequent, notice_sound: o.notice_sound, notice_tune: o.notice_tune.clone(), notice_top: o.notice_top, notice_text: o.notice_text, notice_windows: o.notice_windows, zoom: o.zoom,
                 focus_minutes: o.focus_minutes, focus_stay: o.focus_stay, focus_hush: o.focus_hush, focus_plain: o.focus_plain, focus_tell: o.focus_tell, focus_rounds: o.focus_rounds,
                 focus_rest: o.focus_rest, focus_sound: o.focus_sound, ..d.clone() };
         }

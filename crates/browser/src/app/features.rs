@@ -238,15 +238,19 @@ impl App {
     }
 
     pub(super) fn group_menu(&mut self, window: WindowId, group: usize, anchor: Anchor) {
-        let Some(w) = self.window(window) else { return };
+        self.reload_profiles();
+        let Some(w) = self.windows.iter().find(|w| w.id == window) else { return };
         let Some((_, g)) = w.groups.iter().find(|(id, _)| *id == group) else { return };
         let fold = if g.folded { line(5, "unfold", "Show its tabs") } else { line(5, "fold", "Fold into its name") };
+        let mut groups = vec![vec![line(1, "add", "New tab in this group"), fold]];
+        groups.extend(self.carry_lines(w.private || w.only.is_some()));
+        groups.push(vec![line(2, "ungroup", "Ungroup"), line(3, "close", "Close group")]);
         let content = json!({ "type": "form", "label": tr("Name of the group"), "name": g.name, "color": g.color, "palette": GROUP_COLORS,
-            "groups": [[line(1, "add", "New tab in this group"), fold], [line(2, "ungroup", "Ungroup"), line(3, "close", "Close group")]] });
+            "groups": groups });
         self.open_popup(window, anchor, Kind::Group(group), content);
     }
 
-    pub(super) fn group_menu_chosen(&mut self, window: WindowId, group: usize, id: usize) {
+    pub(super) fn group_menu_chosen(&mut self, window: WindowId, group: usize, id: usize, anchor: Anchor) {
         match id {
             1 => {
                 let new = self.id();
@@ -268,6 +272,7 @@ impl App {
             }
             3 => self.close_group(window, group),
             5 => self.fold_group(window, group),
+            20_000.. => self.carry_chosen(window, Which::Open(group), id, anchor),
             _ => {}
         }
     }

@@ -2,7 +2,7 @@
 //! The first profile lives where Dust always kept its data; every other one has a folder in "Profiles".
 
 use crate::words;
-use crate::{groups::GROUP_COLORS, json_file, look::short};
+use crate::{groups::known_color, json_file, look::short};
 use serde::{Deserialize, Serialize};
 use std::{collections::hash_map::RandomState, fs, hash::BuildHasher, io, path::{Path, PathBuf}};
 
@@ -56,7 +56,7 @@ fn is_id(id: &str) -> bool {
 }
 
 fn color(name: &str) -> String {
-    GROUP_COLORS.iter().find(|c| **c == name).unwrap_or(&"blue").to_string()
+    known_color(name).unwrap_or_else(|| "blue".into())
 }
 
 impl Profiles {

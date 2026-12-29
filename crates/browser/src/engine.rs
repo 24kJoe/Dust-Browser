@@ -389,7 +389,7 @@ pub fn setup_interface(
 }
 
 /// What a site wants to tell, and the way to tell the site what became of it.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub struct NoticeText {
     pub origin: String,
     pub title: String,
@@ -470,6 +470,8 @@ thread_local! {
     static EXTENSION_TABS: RefCell<HashMap<TabId, String>> = RefCell::new(HashMap::new());
     /// The sites a tab in focus mode stays on.
     static STAYING: RefCell<HashMap<TabId, (Vec<String>, Vec<String>)>> = RefCell::new(HashMap::new());
+    /// The parts of each tab's page that have a document of their own.
+    static FRAMES: RefCell<HashMap<TabId, Vec<ICoreWebView2Frame2>>> = RefCell::new(HashMap::new());
     static ASK_WHERE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -569,6 +571,7 @@ pub fn setup_site(
             guard::dress_early(&core, tab);
         }
         watch_notices(&core, tab)?;
+        follow_frames(&core, tab)?;
         core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(include_str!("../ui/notice.js")), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(|_, _| Ok(()))))?;
         core.add_NavigationStarting(
             &NavigationStartingEventHandler::create(Box::new(move |core, args| {
@@ -926,13 +929,107 @@ pub fn read_article(core: &ICoreWebView2, tab: TabId, show: bool) -> Result<()> 
     unsafe { core.ExecuteScript(&HSTRING::from(include_str!("../ui/reader.js")), &done) }
 }
 
-/// The words that can be seen on the page. What is typed into its boxes is not among them, nor what it hides.
-pub fn read_text(core: &ICoreWebView2, then: impl Fn(String) + 'static) -> Result<()> {
-    let done = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
-        then(serde_json::from_str(&answer).unwrap_or_default());
+/// What a page has to be read, or shown.
+#[derive(Default)]
+pub struct PageWords {
+    pub text: String,
+    pub pdf: Option<Vec<u8>>,
+    /// How it looks, as a JPEG in base64. Only taken when it has hardly any words.
+    pub picture: Option<String>,
+}
+
+/// With fewer letters than this, a page is likely to be something to look at.
+const HARDLY_ANY: usize = 300;
+/// How long the parts of a page that come from other sites have to answer, in milliseconds.
+const PARTS_MS: &str = "350";
+
+/// The parts of its pages that come from elsewhere are only reachable one by one.
+fn follow_frames(core: &ICoreWebView2, tab: TabId) -> Result<()> {
+    fn keep(tab: TabId, frame: ICoreWebView2Frame) {
+        let Ok(frame) = frame.cast::<ICoreWebView2Frame2>() else { return };
+        if let Ok(deeper) = frame.cast::<ICoreWebView2Frame7>() {
+            unsafe {
+                let _ = deeper.add_FrameCreated(&FrameChildFrameCreatedEventHandler::create(Box::new(move |_, args| {
+                    if let Some(frame) = args.and_then(|a| a.Frame().ok()) {
+                        keep(tab, frame);
+                    }
+                    Ok(())
+                })), &mut 0);
+            }
+        }
+        FRAMES.with_borrow_mut(|f| {
+            let list = f.entry(tab).or_default();
+            list.retain(is_there);
+            list.push(frame);
+        });
+    }
+    let core = core.cast::<ICoreWebView2_4>()?;
+    unsafe {
+        core.add_FrameCreated(&FrameCreatedEventHandler::create(Box::new(move |_, args| {
+            if let Some(frame) = args.and_then(|a| a.Frame().ok()) {
+                keep(tab, frame);
+            }
+            Ok(())
+        })), &mut 0)
+    }
+}
+
+fn is_there(frame: &ICoreWebView2Frame2) -> bool {
+    !flag(|v| unsafe { frame.IsDestroyed(v) })
+}
+
+pub fn forget_frames(tab: TabId) {
+    FRAMES.with_borrow_mut(|f| f.remove(&tab));
+}
+
+/// The words of a page and of the parts in it. What is typed into its boxes is not among them, nor what it hides.
+pub fn read_page(core: &ICoreWebView2, tab: TabId, look: bool, then: impl Fn(PageWords) + 'static) -> Result<()> {
+    use base64::{Engine, engine::general_purpose::STANDARD};
+    let frames: Vec<_> = FRAMES.with_borrow(|f| f.get(&tab).map(|l| l.iter().filter(|f| is_there(f)).take(40).cloned().collect()).unwrap_or_default());
+    let parts: Rc<RefCell<Vec<String>>> = Rc::default();
+    for frame in &frames {
+        let parts = parts.clone();
+        let heard = ExecuteScriptCompletedHandler::create(Box::new(move |_, answer| {
+            parts.borrow_mut().extend(serde_json::from_str::<String>(&answer).ok().filter(|t| t.chars().count() > 40));
+            Ok(())
+        }));
+        // Those too small to read anything in are there for something else.
+        unsafe {
+            let _ = frame.ExecuteScript(w!("innerWidth > 200 && innerHeight > 100 ? (document.body?.innerText ?? '').replace(/[ \\t\\u00a0]+/g, ' ').replace(/\\n\\s*\\n\\s*/g, '\\n\\n').trim().slice(0, 200000) : ''"), &heard);
+        }
+    }
+    let then = Rc::new(then);
+    let page = core.clone();
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, answer| {
+        let mut answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
+        let value = &mut answer["result"]["value"];
+        if let Some(pdf) = value["pdf"].as_str().and_then(|p| STANDARD.decode(p).ok()).filter(|p| !p.is_empty()) {
+            then(PageWords { pdf: Some(pdf), ..Default::default() });
+            return Ok(());
+        }
+        let mut text = value["text"].as_str().unwrap_or_default().to_owned();
+        for part in parts.borrow().iter() {
+            text.push_str("\n\n");
+            text.push_str(part);
+        }
+        if !look || text.chars().count() >= HARDLY_ANY {
+            then(PageWords { text, ..Default::default() });
+            return Ok(());
+        }
+        let (next, words) = (then.clone(), text.clone());
+        let seen = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(move |_, answer| {
+            let answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
+            next(PageWords { text: words.clone(), pdf: None, picture: answer["data"].as_str().filter(|d| !d.is_empty() && d.len() < 5_000_000).map(str::to_owned) });
+            Ok(())
+        }));
+        if unsafe { page.CallDevToolsProtocolMethod(w!("Page.captureScreenshot"), w!("{\"format\":\"jpeg\",\"quality\":70}"), &seen) }.is_err() {
+            then(PageWords { text, ..Default::default() });
+        }
         Ok(())
     }));
-    unsafe { core.ExecuteScript(w!("(document.body?.innerText ?? '').replace(/[ \\t\\u00a0]+/g, ' ').replace(/\\n\\s*\\n\\s*/g, '\\n\\n').slice(0, 500000)"), &done) }
+    let script = include_str!("../ui/read.js").replace("WAIT", if frames.is_empty() { "0" } else { PARTS_MS });
+    let question = serde_json::json!({ "expression": script, "awaitPromise": true, "returnByValue": true });
+    unsafe { core.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &HSTRING::from(question.to_string()), &done) }
 }
 
 /// The original document from the engine's resource cache. Never refetch it:

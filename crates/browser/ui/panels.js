@@ -425,6 +425,7 @@ function showPanel() {
   if (name !== shownPanel) {
     shownPanel = name;
     syncPanel = () => {};
+    $("panel-tools").replaceChildren();
     $("panel-body").replaceChildren(...(name ? panels[name]() : []));
     $("panel-body").scrollTop = 0;
     $("panel-title").textContent = PANEL_NAMES[name] ?? "";
@@ -907,10 +908,7 @@ views.extensions = () => {
 
 // Profiles
 
-const dots = (now, choose) => {
-  const all = COLORS.map(c => { const b = button("", () => { all.forEach(x => { x.ariaPressed = String(x === b); }); choose(c); }); b.dataset.color = c; b.title = b.ariaLabel = tr("Color {0~}", c); b.ariaPressed = String(c === now); return b; });
-  return el("div", { className: "dots" }, ...all);
-};
+const dots = (now, choose) => colorDots(COLORS, now, choose);
 // Which card is being changed. "new" is the last one.
 let editingPerson = "";
 const editPerson = id => { editingPerson = id; $("view").replaceChildren(views.profiles()); (document.querySelector(".people .editing input") ?? document.querySelector(`.people [data-person="${CSS.escape(lastPerson)}"] .pencil`))?.focus(); lastPerson = id; };

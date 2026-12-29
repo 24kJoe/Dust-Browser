@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::{guard, lists};
+use browser_core::mended::Broken;
 use browser_core::shield::{Press, Totals, Verdict, same_page};
 
 /// A program that waits until the person says whether they want it. The engine has not started to load it.
@@ -36,8 +37,39 @@ impl App {
 
     pub(super) fn set_guard(&self) {
         guard::ask_privacy(self.settings.ask_privacy());
+        guard::set_eased(self.mended.all(site::now()));
         guard::set_unheard(self.settings.films_left_out());
         guard::set(self.settings.block_ads(), self.settings.ads_level(), self.settings.tracking(), self.settings.skip_between(), self.settings.ads_on().iter().cloned());
+    }
+
+    /// A page stays empty or its film has an error. If something was stopped there, it is loaded again with less of that.
+    pub(super) fn mend(&mut self, tab: TabId, page: &str, why: Broken) {
+        let Some(w) = self.window_of(tab) else { return };
+        let (window, private) = (w.id, w.private);
+        let Some(url) = self.find_tab(tab).filter(|t| t.is_web() && !t.error_page && !t.loading).and_then(|t| t.committed.clone()) else { return };
+        let same = Url::parse(page).is_ok_and(|p| same_page(&p, &url));
+        let Some(site) = guard::name(&url).map(str::to_owned).filter(|_| same && guard::works_on(&url) && guard::stopped(tab) > 0) else { return };
+        let next = self.mended.broke(&site, why, site::now());
+        if !private && !self.is_guest() {
+            let saved = self.mended.save();
+            self.check(saved);
+        }
+        guard::set_eased(self.mended.all(site::now()));
+        if next.is_none() {
+            return;
+        }
+        if let Some(t) = self.find_tab(tab) {
+            t.loading = true;
+            t.load(&url);
+        }
+        self.notice(window, "This page didn't work with blocking, so Dust loaded it again and blocks less here.");
+    }
+
+    /// The list names sites that were visited.
+    pub(super) fn forget_mended(&mut self) {
+        let saved = self.mended.clear();
+        self.check(saved);
+        guard::set_eased(Default::default());
     }
 
     fn own_rules(&self) -> PathBuf {

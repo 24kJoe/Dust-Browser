@@ -126,6 +126,10 @@ const ENDS = {
   private: tr("In private windows only a model on this computer can answer."), setup: tr("Choose who answers first."), account: tr("The free question from this network was used today."),
 };
 let talk = [], answering = false, withPage = true, draft = "";
+/** The conversations from before, and whether they are shown in place of the present one. */
+let before = [], showsBefore = false, drawBefore = () => {};
+/** Without a page: beginnings to finish, so that no question is spent on them. */
+const BEGINNINGS = [[tr("Help me write"), tr("Write for me:")], [tr("Think a problem through"), tr("Help me think through this problem:")], [tr("Explain something"), tr("Explain in simple words:")]];
 
 /** Assistants with a website of their own. They open beside the page, and nobody needs a key for them. */
 const SITES = ["Gemini", "Copilot", "ChatGPT", "Claude"];
@@ -140,6 +144,29 @@ function helpers(chosen) {
   node.mark = () => { for (const b of node.children) b.ariaPressed = String(b.dataset.helper === chosenHelper()); return node; };
   return node.mark();
 }
+/** The same at the top of the panel, and above an assistant that is open beside the page: one press changes who answers. */
+function whoRow() {
+  const node = el("div", { className: "who-row", role: "group", ariaLabel: tr("Who answers") });
+  const now = () => { const a = state.settings.assistant; return a.beside ?? (a.who === "Claude" ? "Key" : a.who); };
+  const pick = name => {
+    if (SITES.includes(name)) { assist("site", { site: name }); return assist("beside", { stay: true }); }
+    showsBefore = false;
+    assist("panel", { who: name === "Key" ? "Claude" : name });
+    if (name === "Here" && !state.settings.assistant.here) openAi();
+  };
+  const signs = { Key: ["\uE8D7", tr("Claude, with your key")], Here: ["\uE7F8", tr("This computer")] };
+  let shown = "";
+  node.mark = () => {
+    const names = ["Dust", ...SITES, ...(state.settings.assistant.claude_key ? ["Key"] : []), "Here"], key = names.join();
+    if (key !== shown) {
+      shown = key;
+      node.replaceChildren(...names.map(name => { const b = signs[name] ? icon(...signs[name], () => pick(name)) : button(name, () => pick(name)); b.dataset.who = name; return b; }));
+    }
+    for (const b of node.children) b.ariaPressed = String(b.dataset.who === now());
+    return node;
+  };
+  return node.mark();
+}
 const skillsNow = () => [...state.settings.assistant.skills, ...SKILLS.filter(s => !state.settings.assistant.skills.some(own => own.name.toLowerCase() === s.name.toLowerCase()))];
 const assist = (what, more = {}) => send("assist", { ask: { do: what, ...more } });
 const isSetUp = () => { const a = state.settings.assistant; return !a.beside && !!(a.who === "Here" ? !!a.here : a.key || a.who === "Dust" && a.trial); };
@@ -148,7 +175,7 @@ function sayTurn(turn) {
   const node = el("div", { className: `turn ${turn.who}` });
   if (turn.who === "me") {
     node.append(el("p", { dir: "auto", textContent: turn.text }));
-    if (turn.page) node.append(el("small", { dir: "auto", textContent: turn.page.known ? tr("About the page from before") : turn.page.cut ? tr("With \"{0}\": the first {1} words", turn.page.title, turn.page.words.toLocaleString(LOCALE)) : tr("With \"{0}\": {1} words", turn.page.title, turn.page.words.toLocaleString(LOCALE)) }));
+    if (turn.page) node.append(el("small", { dir: "auto", textContent: turn.page.known ? tr("About the page from before") : turn.page.seen ? tr("With a picture of \"{0}\"", turn.page.title) : !turn.page.words ? tr("\"{0}\" has no text that can be read", turn.page.title) : turn.page.cut ? tr("With \"{0}\": the first {1} words", turn.page.title, turn.page.words.toLocaleString(LOCALE)) : tr("With \"{0}\": {1} words", turn.page.title, turn.page.words.toLocaleString(LOCALE)) }));
   } else {
     node.append(el("p", { dir: "auto", textContent: turn.text }));
     if (!turn.text && !turn.end) node.append(el("span", { className: "waiting", role: "status", textContent: tr("Reading\u2026") }));
@@ -157,13 +184,18 @@ function sayTurn(turn) {
   }
   return node;
 }
+function beginning() {
+  const a = state.settings.assistant, name = state.settings.account.name?.trim().split(/\s+/)[0];
+  if (a.beside) return el("div", { className: "begin" }, logo(), el("p", { textContent: tr("{0} opens beside the page", a.beside) }), el("small", { textContent: tr("Its conversations are in your own account there.") }));
+  return el("div", { className: "begin" }, logo(), el("p", { dir: "auto", textContent: name && !state.private ? tr("Hi {0}, what would you like to know?", name) : tr("What would you like to know?") }));
+}
 function drawTalk(all = true) {
   const log = $("talk");
   if (!log) return;
   // Follows the answer, unless the person scrolled up to read.
   const body = $("panel-body"), atEnd = body.scrollHeight - body.scrollTop - body.clientHeight < 60;
   if (all) {
-    log.replaceChildren(...(talk.length ? talk.map(sayTurn) : [el("div", { className: "begin" }, el("span", { className: "icon", ariaHidden: "true", textContent: "\uF4A5" }), el("p", { textContent: tr("What would you like to know?") }))]));
+    log.replaceChildren(...(talk.length ? talk.map(sayTurn) : [beginning()]));
   } else log.lastElementChild?.replaceWith(sayTurn(talk.at(-1)));
   if (atEnd || all) body.scrollTop = body.scrollHeight;
 }
@@ -187,6 +219,13 @@ function heardAssist(data) {
   const last = talk.at(-1);
   if (data.type === "assist_forgotten") { talk = []; answering = false; drawTalk(); return syncPanel(); }
   if (data.type === "assist_models") return showModels(data.found);
+  if (data.type === "assist_talks") { before = data.list; return drawBefore(); }
+  if (data.type === "assist_opened") {
+    talk = data.lines.map(l => l.mine ? { who: "me", text: l.text, page: l.page } : { who: "it", text: l.text, end: "done" });
+    answering = showsBefore = false;
+    drawTalk();
+    return syncPanel();
+  }
   if (last?.who !== "it" || last.end) return;
   if (data.type === "assist_page") { talk.at(-2).page = data.page; return drawTalk(); }
   if (data.type === "assist") { last.text += data.part; return drawTalk(false); }
@@ -202,67 +241,93 @@ function forgetTalk() {
   syncPanel();
 }
 
+/** The conversations from before, by day. They are only on this computer. */
+function talksList() {
+  const search = el("input", { className: "box", placeholder: tr("Search conversations"), ariaLabel: tr("Search conversations"), spellcheck: false }), list = el("div");
+  const all = button(tr("Delete all"), () => assist("drop_talks"), "soft wide"), note = el("small", { className: "why", textContent: tr("Kept on this computer only.") });
+  const node = el("div", { id: "talks" }, search, list, all, note);
+  drawBefore = () => {
+    if (!node.isConnected) return;
+    const wanted = search.value.trim().toLowerCase(), found = before.filter(t => !wanted || `${t.title} ${t.page ?? ""}`.toLowerCase().includes(wanted));
+    list.replaceChildren(...byDay(found, t => {
+      const open = button("", () => assist("open_talk", { talk: t.id }), "open"), time = new Date(t.at * 1000).toLocaleTimeString(LOCALE, { timeStyle: "short" });
+      open.append(el("span", { className: "words" }, el("span", { dir: "auto", textContent: t.title }), el("small", { dir: RTL ? "rtl" : "auto", textContent: t.page ? `${time} \u00B7 ${t.page}` : time })));
+      open.title = t.title;
+      return el("div", { className: "row" }, open, icon("\uE74D", tr("Delete {0}", t.title), () => assist("drop_talk", { talk: t.id }), "quiet"));
+    }));
+    if (!found.length) list.append(state.private ? nothing("\uE727", tr("Private windows keep no conversations.")) : wanted ? nothing("\uE721", tr("Nothing matches.")) : nothing("\uE81C", state.settings.assistant.keeps ? tr("Your conversations appear here.") : tr("Conversations aren't kept. You can switch that on in the settings.")));
+    search.hidden = before.length < 6 && !wanted;
+    all.hidden = note.hidden = !before.length;
+  };
+  search.oninput = drawBefore;
+  return node;
+}
+
 function assistantPanel() {
   const box = el("textarea", { id: "ask", rows: 1, dir: "auto", placeholder: tr("Ask anything"), ariaLabel: tr("Question"), value: draft, maxLength: 20000 });
   const go = icon("\uE74A", tr("Send"), () => { if (answering) return assist("stop"); ask(box.value); if (answering) { box.value = draft = ""; } offer(); box.focus(); }, "primary go");
-  const anew = icon("\uE710", tr("New conversation"), () => { forgetTalk(); box.focus(); });
-  const page = button("", () => { withPage = !withPage; syncPanel(); box.focus(); }, "with-page");
-  page.append(el("span", { className: "icon", ariaHidden: "true", textContent: "\uE8A5" }), tr("This page"));
+  const who = whoRow(), past = talksList(), log = el("div", { id: "talk", role: "log", ariaLive: "polite" });
+  const show = on => { showsBefore = on; if (on) assist("talks"); syncPanel(); if (on) drawBefore(); else { drawTalk(); box.focus(); } };
+  const anew = icon("\uE710", tr("New conversation"), () => { forgetTalk(); show(false); });
+  const history = icon("\uE81C", tr("Conversations"), () => show(!showsBefore));
+  $("panel-tools").replaceChildren(anew, history, icon("\uE713", tr("Settings of the assistant"), openAi));
+  // The page that goes along stands by its name beside the question, and one press leaves it out.
+  const page = button("", () => { withPage = !withPage; syncPanel(); box.focus(); }, "with-page"), pageSign = el("span", { className: "icon", ariaHidden: "true" }), pageName = el("span", { className: "name", dir: "auto" }), pageEnd = el("span", { className: "icon end", ariaHidden: "true" });
+  page.append(pageSign, pageName, pageEnd);
   const where = el("small", { className: "why" }), skills = el("div", { className: "skills", role: "group", ariaLabel: tr("Skills") });
-  // Who answers is chosen where the question is written. The ones with a website of their own open beside the page.
-  const model = el("select", { id: "ask-who", className: "box", ariaLabel: tr("Who answers"), title: tr("Who answers"), onchange: () => {
-    const v = model.value;
-    if (SITES.includes(v)) { assist("site", { site: v }); return assist("beside", { stay: true }); }
-    assist("on", { on: true }); assist("who", { who: v === "Key" ? "Claude" : v });
-    if (v === "Here" && !state.settings.assistant.here) openAi();
-  } });
   const words = el("p"), start = button("", () => { if (state.settings.assistant.beside) assist("beside", { stay: true }); else accountAsk("connect"); }, "primary"), setup = el("div", { className: "setup" }, words, start);
   const offer = () => {
-    const typed = box.value.startsWith("/") ? box.value.slice(1).toLowerCase() : null;
-    skills.replaceChildren(...skillsNow().filter(s => !typed || s.name.toLowerCase().startsWith(typed)).map(s => {
-      const b = button(s.name, () => { ask(s.text); box.value = draft = ""; offer(); });
-      b.title = s.text; b.disabled = answering;
-      return b;
-    }));
+    const typed = box.value.startsWith("/") ? box.value.slice(1).toLowerCase() : null, own = state.settings.assistant.skills;
+    const chip = (name, title, does) => { const b = button(name, does); b.title = title; b.disabled = answering; return b; };
+    const skill = s => chip(s.name, s.text, () => { ask(s.text); box.value = draft = ""; offer(); });
+    const begin = ([name, text]) => chip(name, text, () => { box.value = draft = `${text} `; box.oninput(); box.focus(); box.setSelectionRange(draft.length, draft.length); });
+    skills.replaceChildren(...(typed !== null ? skillsNow().filter(s => s.name.toLowerCase().startsWith(typed)).map(skill) : withPage && state.view === "web" ? skillsNow().slice(0, Math.max(4, own.length)).map(skill) : [...own.map(skill), ...BEGINNINGS.map(begin)]));
     // Something to begin with, and later only for who asks with a stroke.
-    skills.hidden = !isSetUp() || typed === null && (!!box.value || talk.length > 0);
+    skills.hidden = showsBefore || !isSetUp() || typed === null && (!!box.value || talk.length > 0);
   };
   box.oninput = () => { draft = box.value; offer(); go.disabled = !answering && !box.value.trim(); };
   box.onkeydown = e => {
     if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); if (!answering) go.click(); }
     if (e.key === "Escape" && answering) { e.stopPropagation(); assist("stop"); }
   };
-  const composer = el("div", { className: "composer" }, box, el("div", { className: "tools" }, model, page, anew, go));
+  const composer = el("div", { className: "composer" }, box, el("div", { className: "tools" }, page, go)), asking = el("div", { id: "asking" }, setup, skills, composer, where);
   let shown = "";
   syncPanel = () => {
     const a = state.settings.assistant, here = a.who === "Here", set = isSetUp(), ready = set && !(state.private && !here), web = state.view === "web", along = withPage && web;
+    who.mark();
+    past.hidden = !showsBefore;
+    log.hidden = asking.hidden = showsBefore;
+    history.ariaPressed = String(showsBefore);
     setup.hidden = set;
     const dust = a.who === "Dust";
     words.hidden = !!a.beside || !dust;
     words.textContent = tr("That was your free question. A free account gives you up to 40 a day, and keeps your settings.");
     start.textContent = a.beside ? tr("Open {0}", a.beside) : tr("Make an account");
     start.hidden = !a.beside && !dust;
-    const choices = [["Dust", "Dust"], ...SITES.map(n => [n, n]), ...(a.claude_key ? [["Key", tr("Your key")]] : []), ["Here", tr("This computer")]];
-    if (model.options.length !== choices.length) model.replaceChildren(...choices.map(([value, textContent]) => el("option", { value, textContent })));
-    model.value = a.beside ?? (a.who === "Claude" ? "Key" : a.who);
-    model.disabled = answering;
+    composer.hidden = !!a.beside;
     box.disabled = !ready;
     go.disabled = !ready || !answering && !box.value.trim();
     go.textContent = answering ? "\uE71A" : "\uE74A";
     go.title = go.ariaLabel = answering ? tr("Stop") : tr("Send");
-    anew.hidden = !talk.length;
+    anew.hidden = !talk.length && !showsBefore;
+    const tab = state.tabs.find(t => t.id === state.active), sign = tabIcons.get(state.active) ?? "\uE774";
     page.hidden = !web;
     page.ariaPressed = String(along);
-    page.title = tr("Send this page along: {0}", state.tabs.find(t => t.id === state.active)?.title ?? "");
+    page.title = tr("Send this page along: {0}", tab?.title ?? "");
+    pageName.textContent = along ? tab?.title ?? "" : tr("Add this page");
+    pageEnd.textContent = along ? "\uE711" : "\uE710";
+    pageSign.hidden = !along;
+    if (pageSign.dataset.shown !== sign) { pageSign.dataset.shown = sign; pageSign.replaceChildren(sign.startsWith("data:") ? el("img", { src: sign, alt: "" }) : sign); }
     // One short line says where it goes. All of it is there for who rests on it.
     where.hidden = !set;
     where.textContent = state.private && !here ? ENDS.private : here ? tr("Stays on this computer") : a.who === "Dust" && !a.key ? tr("One free question without an account") : a.who === "Dust" ? along ? tr("Your question and this page's text go to free services") : tr("Your question goes to free services") : along ? tr("Your question and this page's text go to Anthropic") : tr("Your question goes to Anthropic");
     where.title = a.who === "Dust" ? tr("Dust's website passes it on to a free AI service and keeps nothing. Free services may read what they get. A page's text only goes to those that aren't known to learn from it.") : here ? tr("{0} answers on this computer. Nothing leaves it.", a.here) : along ? tr("Goes to Anthropic: your question and the words that can be seen on the page, also a draft in an editor. What stands in the boxes of forms isn't among them.") : "";
-    const key = JSON.stringify([a.on, a.beside, set, a.skills, answering, a.who, a.key, talk.length > 0]);
+    const key = JSON.stringify([a.on, a.beside, set, a.skills, answering, a.who, a.key, talk.length > 0, along, showsBefore, state.settings.account.name]);
     if (key !== shown) { shown = key; offer(); if (!talk.length) drawTalk(); }
   };
+  showsBefore = false;
   queueMicrotask(() => { drawTalk(); syncPanel(); if (!box.disabled) box.focus(); });
-  return [el("div", { id: "talk", role: "log", ariaLive: "polite" }), el("div", { id: "asking" }, setup, skills, composer, where)];
+  return [who, past, log, asking];
 }
 Object.assign(panels, { tasks: tasksPanel, assistant: assistantPanel });
 Object.assign(PANEL_NAMES, { tasks: tr("Task manager"), assistant: tr("Assistant") });
@@ -321,6 +386,7 @@ function aiSettings() {
     only(keyLine, claude),
     only(option(tr("Model"), "", list(Object.entries(MODELS).map(([id, [name, says]]) => [id, `${name}: ${says}`]), s => s.assistant.model, v => assist("model", { model: v }), "ai-model"), "opus sonnet haiku"), claude),
     only(local, here),
+    only(option(tr("Keep conversations"), tr("On this computer only, never in private windows. Clearing the history clears them too."), [button(tr("Delete all"), () => assist("drop_talks")), onOff(tr("Keep conversations"), s => s.assistant.keeps, v => assist("keep", { on: v }))], "ai chat history conversations delete"), a => a.on && !a.beside),
     only(option(tr("The assistant"), tr("Its button is in the toolbar."), button(tr("Open"), () => openPanel("assistant"), "primary")), a => a.on && !a.beside),
     googleLine,
     option(tr("Apps connected to Google's AI"), tr("Google keeps these in your account, not in the browser. Its help shows how to disconnect them."), button(tr("Open Google's help"), () => openSite("https://support.google.com/websearch/answer/16859283")), "gmail drive calendar google connected apps"),

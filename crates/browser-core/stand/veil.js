@@ -5,6 +5,7 @@ const veil = (() => {
   const { apply } = Reflect, wait = setTimeout, now = performance.now.bind(performance), find = document.elementFromPoint.bind(document), all = document.elementsFromPoint.bind(document);
   const site = h => h.split(".").slice(-2).join("."), away = url => { try { const u = new URL(url, location.href); return !/^https?:$/.test(u.protocol) || site(u.hostname) !== site(location.hostname); } catch { return true; } };
   const inside = window !== top;
+  const press_on = HTMLElement.prototype.click;
   let press = null, played = 0;
   // Large, see-through and with nothing in it.
   const empty = n => {
@@ -75,6 +76,14 @@ const veil = (() => {
     for (const [Kind, name, down] of [[PointerEvent, "pointerdown", 1], [MouseEvent, "mousedown", 1], [PointerEvent, "pointerup", 0], [MouseEvent, "mouseup", 0], [MouseEvent, "click", 0]]) to.dispatchEvent(new Kind(name, { ...about, buttons: down, ...(Kind === PointerEvent ? { pointerId: 1, pointerType: "mouse", isPrimary: true } : {}) }));
     if (p.popped) wait(() => again(p), 40);
   };
+  // A press that was held back and then did nothing at all was meant for the link after everything.
+  const mend = (p, link) => {
+    const parts = () => document.querySelectorAll("video, iframe").length, before = parts();
+    let stirred = false;
+    const eye = new MutationObserver(list => { if (list.some(m => [...m.addedNodes].some(n => n instanceof HTMLElement && n.offsetWidth * n.offsetHeight > 20000))) stirred = true; });
+    wait(() => eye.observe(document.documentElement, { childList: true, subtree: true }), 0);
+    wait(() => { eye.disconnect(); if (press !== p || stirred || parts() !== before || played >= p.at || film() || !link.isConnected) return; link.style.removeProperty("pointer-events"); p.done = true; apply(press_on, link, []); }, 1100);
+  };
   addEventListener("pointerdown", e => {
     if (!e.isTrusted || e.button) return;
     press = { at: now(), x: e.clientX, y: e.clientY, target: e.composedPath()[0], popped: 0, turns: 0, held: true, own: false };
@@ -86,7 +95,13 @@ const veil = (() => {
     p.at = now(); p.held = true;
     // Something see-through that is a link itself.
     const link = p.target?.closest?.("a[href]");
-    if (link && empty(link) && away(link.href) && near(p.x, p.y)) { e.preventDefault(); p.popped++; p.target = link; }
+    if (link && !p.done && empty(link) && away(link.href) && near(p.x, p.y)) {
+      // Some sites only draw a player, and this link is the way to the real one. An advertisement opens beside the page, so that the page is not lost.
+      const real = all(p.x, p.y).some(n => /^(VIDEO|IFRAME)$/.test(n.tagName)), beside = link.target && !/^_(self|top|parent)$/i.test(link.target);
+      if (!real && !beside) return;
+      e.preventDefault(); p.popped++; p.target = link;
+      if (!real) mend(p, link);
+    }
     wait(() => { if (p.popped) again(p); }, 60);
   }, true);
   // Heard only when nothing on the way held the press back.

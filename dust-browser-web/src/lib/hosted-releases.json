@@ -1,18 +1,25 @@
 [
  {
-  "version": "0.15.1",
+  "version": "0.15.2",
   "channel": "stable",
-  "publishedAt": "2026-12-29T10:56:27.011Z",
-  "notes": "Video players and other websites that refused Dust, or said that the session had ended, work now.\nWebsites whose work in the background never began while ads were blocked load again.\nFewer websites notice that ads are blocked, also on the first page of a new tab.\nConnected to your account in Dust, you are signed in on Dust's website by itself.",
+  "publishedAt": "2026-12-29T14:41:10.159Z",
+  "notes": "Messages from Instagram, WhatsApp and other sites arrive as notifications of Windows while their tab is open, and wait in its notification centre.\nA right click on a group moves or copies it to another profile. Groups and profiles can have any color.\nThe assistant reads papers in PDF, frames and more kinds of pages, and keeps your conversations on this computer.\nPlayers that stayed dead behind a hidden link start, and a page that blocking broke repairs itself.\nThe address shows the whole path before you click it.",
   "files": [
    {
     "name": "DustSetup-x64.exe",
     "platform": "windows",
     "arch": "x64",
-    "size": 8168856,
-    "sha256": "90b581ce9a086815880b1a5c86a6bccab3d608e0ff7e73a5eb9adcb8dbdd1922"
+    "size": 8943016,
+    "sha256": "08fcf749d623e78117c30ab28805d89ef87a975aabf6d7674f5bc1f32255a446"
    }
   ]
+ },
+ {
+  "version": "0.15.1",
+  "channel": "stable",
+  "publishedAt": "2026-12-29T10:56:27.011Z",
+  "notes": "Video players and other websites that refused Dust, or said that the session had ended, work now.\nWebsites whose work in the background never began while ads were blocked load again.\nFewer websites notice that ads are blocked, also on the first page of a new tab.\nConnected to your account in Dust, you are signed in on Dust's website by itself.",
+  "files": []
  },
  {
   "version": "0.15.0",

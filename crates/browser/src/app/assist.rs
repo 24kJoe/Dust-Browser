@@ -2,16 +2,20 @@
 
 use super::*;
 use crate::{events::{AssistCommand, tell_from_afar}, seal, web::{Place, Web}};
-use browser_core::assistant::{self, End, Page, Reading, Turn, Who};
+use browser_core::{assistant::{self, End, Page, Reading, Turn, Who}, talks::{Line, Note, Talks}};
 use serde_json::Value;
 use std::sync::{Arc, LazyLock, atomic::{AtomicBool, Ordering}};
 
-/// What was said in one window. It lives as long as the window, and is never written down.
+/// What was said in one window. It lives as long as the window. What is kept of it is in `Talks`.
 #[derive(Default)]
 pub(super) struct Talk {
     turns: Vec<Turn>,
     /// The answer that is coming: its number, how to stop it, and what came so far.
     coming: Option<Coming>,
+    /// The page that went along with the last question.
+    along: Option<Note>,
+    /// Its number among those that are kept.
+    kept: Option<u64>,
 }
 
 struct Coming {
@@ -40,6 +44,15 @@ pub(super) struct Busy {
 const HERE: Place = Place { host: "127.0.0.1", port: 11434, secure: false };
 const CLAUDE: Place = Place { host: "api.anthropic.com", port: 443, secure: true };
 const VERSION: &str = "2026-10-21";
+
+const TALKS: &str = "talks.dat";
+
+fn address_of(site: assistant::Site) -> Option<Url> {
+    Url::parse(&match window::test_setting("BROWSER_TEST_BESIDE") {
+        Some(port) => format!("http://127.0.0.1:{port}/second?{site:?}"),
+        None => site.address().to_owned(),
+    }).ok()
+}
 
 /// The website of this Dust, which asks the free services.
 static DUST: LazyLock<(String, u16, bool)> = LazyLock::new(|| {
@@ -78,10 +91,18 @@ fn answer(to: isize, window: WindowId, number: u64, who: Who, headers: &str, bod
     tell_from_afar(to, Distant::Assist { window, number, part: String::new(), end: Some(end) });
 }
 
+fn read_pdf(file: Vec<u8>, window: WindowId, number: u64, text: String, title: String, url: String, who: Who) {
+    let to = dispatcher().0 as isize;
+    crate::pdf::read(file, move |words| {
+        let page = Page::new(&title, &url, &words, who).unwrap_or_else(|| Page::without_words(&title, &url, None, who));
+        tell_from_afar(to, Distant::PdfRead { window, number, text, page });
+    });
+}
+
 impl App {
     pub(super) fn assistant_state(&self) -> Value {
         let a = &self.assistant;
-        json!({ "site": crate::update::SITE, "on": a.on(), "who": a.who(), "model": a.model(), "models": assistant::MODELS, "here": a.here(), "key": a.key().is_some(), "beside": a.site(), "claude_key": a.has_claude_key(), "trial": self.has_trial(), "skills": a.skills() })
+        json!({ "site": crate::update::SITE, "on": a.on(), "who": a.who(), "model": a.model(), "models": assistant::MODELS, "here": a.here(), "key": a.key().is_some(), "beside": a.site(), "claude_key": a.has_claude_key(), "trial": self.has_trial(), "skills": a.skills(), "keeps": a.keeps() })
     }
 
     pub(super) fn assist(&mut self, id: WindowId, command: AssistCommand) {
@@ -147,22 +168,130 @@ impl App {
                 return;
             }
             AssistCommand::Forget => { self.talks.remove(&id); return }
+            AssistCommand::Talks => return self.send_talks(id),
+            AssistCommand::OpenTalk { talk } => return self.open_talk(id, talk),
+            AssistCommand::DropTalk { talk } => {
+                self.kept_talks().remove(talk);
+                self.save_talks();
+                self.leave_talks(|kept| kept == talk);
+                return self.send_talks(id);
+            }
+            AssistCommand::DropTalks => {
+                let Some(hwnd) = self.window(id).map(|w| w.hwnd) else { return };
+                if self.ask(hwnd, "Delete all conversations? This can't be undone.", "Delete all") {
+                    self.clear_talks(0);
+                    self.send_talks(id);
+                }
+                return;
+            }
+            AssistCommand::Keep { on } => self.assistant.set_keeps(on),
+            AssistCommand::Panel { who } => {
+                let beside = self.windows.iter().find(|w| w.id == id).and_then(|w| self.helper_tab(w));
+                self.assist(id, AssistCommand::On { on: true });
+                self.assist(id, AssistCommand::Who { who });
+                if let Some(tab) = beside {
+                    self.close_tab(tab);
+                }
+                return self.set_panel(id, Some(Panel::Assistant));
+            }
         };
         self.check(saved);
+    }
+
+    /// The tab of the assistant that opened beside the page.
+    /// It is known by its number, and after a restart by its address. Signing in may lead elsewhere for a while.
+    pub(super) fn helper_tab(&self, w: &Window) -> Option<TabId> {
+        let url = address_of(self.assistant.site().filter(|_| self.assistant.on())?)?;
+        let is_it = |t: &Tab| t.page().is_some_and(|u| u.host_str() == url.host_str() && u.port() == url.port() && (u.query() == url.query() || url.query().is_none()));
+        w.tabs.iter().find(|t| w.helper.is_some_and(|(h, _)| h == t.id)).or_else(|| w.split().and_then(|s| w.tabs.iter().find(|t| s.has(t.id) && is_it(t)))).map(|t| t.id)
+    }
+
+    // The conversations from before
+
+    /// Windows seals them for this account, like the passwords.
+    fn kept_talks(&mut self) -> &mut Talks {
+        let path = self.data_dir.join(TALKS);
+        self.kept_talks.get_or_insert_with(|| {
+            let Ok(sealed) = std::fs::read_to_string(&path) else { return Talks::default() };
+            seal::open(sealed.trim()).and_then(|text| Talks::from_text(&text)).unwrap_or_else(|| {
+                // Not readable here, for example from another computer. It is set aside instead of written over.
+                let _ = std::fs::rename(&path, path.with_extension("bad"));
+                Talks::default()
+            })
+        })
+    }
+
+    fn save_talks(&mut self) {
+        let path = self.data_dir.join(TALKS);
+        let talks = self.kept_talks();
+        let saved = if talks.all().is_empty() {
+            std::fs::remove_file(&path).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+        } else {
+            match seal::seal(&talks.to_text()) {
+                Some(sealed) => {
+                    let temp = path.with_extension("tmp");
+                    std::fs::write(&temp, sealed).and_then(|()| std::fs::rename(&temp, &path))
+                }
+                None => Err(std::io::Error::other("Windows couldn't seal the conversations.")),
+            }
+        };
+        self.check(saved);
+    }
+
+    /// Those from this time on go, also from the windows where they are open.
+    pub(super) fn clear_talks(&mut self, since: u64) {
+        self.kept_talks().clear_since(since);
+        self.save_talks();
+        let left: Vec<u64> = self.kept_talks().all().iter().map(|t| t.id).collect();
+        self.leave_talks(|kept| !left.contains(&kept));
+    }
+
+    fn leave_talks(&mut self, gone: impl Fn(u64) -> bool) {
+        let windows: Vec<WindowId> = self.talks.iter().filter(|(_, t)| t.kept.is_some_and(&gone)).map(|(id, _)| *id).collect();
+        for id in windows {
+            self.talks.remove(&id);
+            if let Some(w) = self.window(id) {
+                w.send(&json!({ "type": "assist_forgotten" }));
+            }
+        }
+    }
+
+    /// A private window neither keeps conversations nor shows the others, and a guest has none.
+    fn may_keep(&self, id: WindowId) -> bool {
+        !self.is_guest() && self.windows.iter().any(|w| w.id == id && !w.private)
+    }
+
+    fn send_talks(&mut self, id: WindowId) {
+        let list: Vec<Value> = if self.may_keep(id) { self.kept_talks().all().iter().map(|t| json!({ "id": t.id, "at": t.at, "who": t.who, "title": t.title(), "page": t.page() })).collect() } else { Vec::new() };
+        if let Some(w) = self.window(id) {
+            w.send(&json!({ "type": "assist_talks", "list": list }));
+        }
+    }
+
+    /// Goes on with one from before, with whoever answered then: what one was told is not sent to another.
+    fn open_talk(&mut self, id: WindowId, talk: u64) {
+        if !self.may_keep(id) || !self.assistant.on() {
+            return;
+        }
+        let Some(old) = self.kept_talks().get(talk).cloned() else { return };
+        // Without the key from before nobody is there to go on with. It can still be read.
+        let who = if old.who == Who::Claude && !self.assistant.has_claude_key() { self.assistant.who() } else { old.who };
+        if who != self.assistant.who() || self.assistant.site().is_some() {
+            self.assist(id, AssistCommand::Who { who });
+        }
+        let goes_on = who == old.who;
+        self.talks.insert(id, Talk { turns: if goes_on { old.turns() } else { Vec::new() }, coming: None, along: None, kept: goes_on.then_some(talk) });
+        if let Some(w) = self.window(id) {
+            w.send(&json!({ "type": "assist_opened", "lines": old.lines }));
+        }
     }
 
     /// Shows the chosen assistant beside the page, as a tab like any other, or closes it again.
     fn show_beside(&mut self, id: WindowId, stay: bool) {
         let Some(site) = self.assistant.site().filter(|_| self.assistant.on()) else { return };
-        let address = match window::test_setting("BROWSER_TEST_BESIDE") {
-            Some(port) => format!("http://127.0.0.1:{port}/second?{site:?}"),
-            None => site.address().to_owned(),
-        };
-        let Ok(url) = Url::parse(&address) else { return };
+        let Some(url) = address_of(site) else { return };
+        let there = self.windows.iter().find(|w| w.id == id).and_then(|w| self.helper_tab(w));
         let Some(w) = self.window(id) else { return };
-        let is_it = |t: &Tab| t.page().is_some_and(|u| u.host_str() == url.host_str() && u.port() == url.port() && (u.query() == url.query() || url.query().is_none()));
-        // It is known by its number, and after a restart by its address. Signing in may lead elsewhere for a while.
-        let there = w.tabs.iter().find(|t| w.helper.is_some_and(|(h, _)| h == t.id)).or_else(|| w.split().and_then(|s| w.tabs.iter().find(|t| s.has(t.id) && is_it(t)))).map(|t| t.id);
         let (active, shown) = (w.active, there.is_some_and(|t| w.active == t || w.split().is_some_and(|s| s.has(t))));
         let same = w.helper.is_none_or(|(_, s)| s == site);
         self.set_panel(id, None);
@@ -229,9 +358,19 @@ impl App {
         }
         let number = self.id() as u64;
         self.talks.entry(id).or_default().coming = Some(Coming { number, stop: Arc::default(), got: String::new(), trial });
-        let Some((_, title, url, core)) = tab else { return self.send_question(id, number, text, None) };
+        let Some((tab, title, url, core)) = tab else { return self.send_question(id, number, text, None) };
         let asked = text.clone();
-        let read = engine::read_text(&core, move |words| post(Event::PageText { window: id, number, text: asked.clone(), page: Page::new(&title, &url, &words, who) }));
+        // A PDF of this computer can't be fetched by its page.
+        if let Some(file) = Url::parse(&url).ok().filter(|u| u.scheme() == "file" && u.path().to_ascii_lowercase().ends_with(".pdf")).and_then(|u| u.to_file_path().ok()) {
+            return read_pdf(std::fs::read(file).unwrap_or_default(), id, number, text, title, url, who);
+        }
+        let read = engine::read_page(&core, tab, who == Who::Claude, move |words| match words.pdf {
+            Some(pdf) => read_pdf(pdf, id, number, asked.clone(), title.clone(), url.clone(), who),
+            None => {
+                let page = Page::new(&title, &url, &words.text, who).map(|p| Page { picture: words.picture.clone(), ..p }).unwrap_or_else(|| Page::without_words(&title, &url, words.picture.clone(), who));
+                post(Event::PageText { window: id, number, text: asked.clone(), page: Some(page) });
+            }
+        });
         if read.is_err() {
             self.send_question(id, number, text, None);
         }
@@ -251,7 +390,8 @@ impl App {
         }
         // A page that went along before is still known, so it isn't sent a second time.
         let known = page.is_some() && talk.turns.iter().rev().find_map(|t| match t { Turn::Asked { page: Some(p), .. } => Some(p), _ => None }) == page.as_ref();
-        let said = page.as_ref().map(|p| json!({ "title": p.title, "words": p.text.split_whitespace().count(), "cut": p.cut, "known": known }));
+        let said = page.as_ref().map(|p| Note { title: p.title.clone(), words: p.text.split_whitespace().count(), cut: p.cut, known, seen: p.picture.is_some() });
+        talk.along = said.clone();
         talk.turns.push(Turn::Asked { text, page: page.filter(|_| !known) });
         let (headers, body) = match who {
             Who::Claude | Who::Dust => {
@@ -276,6 +416,8 @@ impl App {
     }
 
     pub(super) fn assist_said(&mut self, window: WindowId, number: u64, part: &str, end: Option<End>) {
+        let keeps = self.assistant.keeps() && self.may_keep(window);
+        let mut keep = None;
         let Some(talk) = self.talks.get_mut(&window) else { return };
         let Some(coming) = talk.coming.as_mut().filter(|c| c.number == number) else { return };
         coming.got += part;
@@ -290,7 +432,20 @@ impl App {
             let got = std::mem::take(&mut coming.got);
             talk.coming = None;
             // A question without a real answer leaves no trace, so that it can be asked again.
-            if got.trim().is_empty() || *end == json!(End::Declined) { talk.turns.pop(); } else { talk.turns.push(Turn::Answered(got)); }
+            if got.trim().is_empty() || *end == json!(End::Declined) { talk.turns.pop(); } else {
+                if keeps && let Some(Turn::Asked { text, .. }) = talk.turns.last() {
+                    keep = Some((talk.kept, Line { mine: true, text: text.clone(), page: talk.along.take() }, Line { mine: false, text: got.clone(), page: None }));
+                }
+                talk.turns.push(Turn::Answered(got));
+            }
+        }
+        if let Some((kept, question, answer)) = keep {
+            let who = self.assistant.who();
+            let kept = self.kept_talks().say(kept, who, question, answer);
+            if let Some(talk) = self.talks.get_mut(&window) {
+                talk.kept = Some(kept);
+            }
+            self.save_talks();
         }
         if tried {
             self.trial_used();

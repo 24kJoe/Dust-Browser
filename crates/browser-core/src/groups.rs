@@ -20,9 +20,15 @@ pub struct Group {
     pub saved: Option<usize>,
 }
 
+/// One of the names above, or any other color as `#rrggbb`.
+pub fn known_color(color: &str) -> Option<String> {
+    let own = color.strip_prefix('#').is_some_and(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()));
+    (own || GROUP_COLORS.contains(&color)).then(|| color.to_ascii_lowercase())
+}
+
 impl Group {
     pub fn new(name: &str, color: &str) -> Self {
-        Self { name: short(name, 40), color: GROUP_COLORS.iter().find(|c| **c == color).unwrap_or(&GROUP_COLORS[0]).to_string(), folded: false, away: false, saved: None }
+        Self { name: short(name, 40), color: known_color(color).unwrap_or_else(|| GROUP_COLORS[0].into()), folded: false, away: false, saved: None }
     }
 
     /// Whether its tabs are out of sight.

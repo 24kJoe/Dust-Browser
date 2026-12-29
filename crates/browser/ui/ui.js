@@ -159,10 +159,24 @@ const ownPages = { settings: () => ["settings", settingsAt], history: () => ["hi
 const ownAddress = () => ownPages[state.view] ? `dust://${ownPages[state.view]().join("/")}` : "";
 const logo = () => el("img", { className: "logo", src: LOGO, alt: "", draggable: false });
 
+/** Until it is clicked, the address stands there without what every one begins with, and the name of the site is the clearest part. */
+function coverAddress(address) {
+  const cover = $("address-shown"), [, host, rest] = /^https?:\/\/(?:[^/?#@]*@)?(?:www\.(?=[^/?#]*\.))?([^/?#]+)(.*)$/s.exec(address || "") ?? [];
+  cover.hidden = !host;
+  if (!host || cover.dataset.of === address) return;
+  cover.dataset.of = address;
+  // Letters of other languages are readable, and what cannot be seen or turns the direction stays written out.
+  let plain = rest === "/" ? "" : rest;
+  try { plain = decodeURI(plain).replace(/[\s\p{C}\u115f\u1160\u3164\uffa0\u2800]/gu, encodeURIComponent); } catch { /* Written in another way than usual. */ }
+  cover.replaceChildren(el("bdi", { className: "host", textContent: host }), el("bdi", { dir: "ltr", textContent: plain.slice(0, 600) }));
+}
+
 function showAddress() {
   const own = ownAddress();
   if (!(document.hasFocus() && document.activeElement === $("address"))) {
-    $("address").value = state.search ? `${state.search.words} \u2013 ${state.search.engine}` : own || (state.look.full_address ? state.address : state.host);
+    const full = state.look.full_address && !own && state.address;
+    $("address").value = full || (state.search ? `${state.search.words} \u2013 ${state.search.engine}` : own || state.host);
+    coverAddress(full);
     $("address").scrollLeft = 0; // the site first, whatever was read of it before
   }
   $("address").title = own || state.address;
@@ -702,7 +716,7 @@ function welcome() {
         const b = button("", () => { setLook(l => { l.style.color = color || null; }); for (const n of colors.children) n.ariaPressed = String(n === b); }, "swatch");
         b.title = b.ariaLabel = tr(name); b.style.setProperty("--one", color || "#1d6478"); b.style.setProperty("--two", color ? `color-mix(in srgb, ${color} 25%, white)` : "#e7e4e0"); b.ariaPressed = String((state.look.style.color ?? "") === color);
         return b;
-      }));
+      }), el("input", { type: "color", title: tr("Any color"), ariaLabel: tr("Any color"), value: state.look.style.color ?? state.colors.accent, oninput: e => { setLook(l => { l.style.color = e.target.value; }); for (const n of colors.children) n.ariaPressed = "false"; } }));
       parts = [title(tr("Welcome to Dust")), says(tr("Choose how it looks. You can change everything later.")), theme, colors, next];
     } else if (welcomeAt === 1) {
       const none = button(tr("No, thanks"), () => { assist("on", { on: false }); mark("None"); }), who = helpers(mark), mine = who.querySelectorAll("button");
@@ -1073,7 +1087,7 @@ chrome.webview.addEventListener("message", ({ data }) => {
   if (data.type === "tasks") return showTasks(data);
   if (data.type === "fonts") return showFonts(data);
   if (data.type === "sharpen") return sharpen(data);
-  if (["assist", "assist_page", "assist_end", "assist_models", "assist_forgotten"].includes(data.type)) return heardAssist(data);
+  if (["assist", "assist_page", "assist_end", "assist_models", "assist_forgotten", "assist_talks", "assist_opened"].includes(data.type)) return heardAssist(data);
   if (data.type === "bring") return showBringing(data);
   if (data.type === "rated") return rated(data.ok);
   if (data.type === "settings_at") return openSection(data.section, true);

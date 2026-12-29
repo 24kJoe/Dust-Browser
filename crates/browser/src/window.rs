@@ -1288,6 +1288,7 @@ pub fn mark_waiting(hwnd: HWND) {
 }
 
 pub fn quit() {
+    crate::toast::end();
     unsafe { PostQuitMessage(0) };
 }
 

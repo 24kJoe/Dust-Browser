@@ -77,7 +77,7 @@ pub fn watch(root: &Path) {
     std::panic::set_hook(Box::new(move |info| {
         let place = info.location().map(|l| format!("{}:{}", short(l.file()), l.line())).unwrap_or_default();
         // Inside a call from Windows a second one follows, which only says that the first couldn't go on.
-        if !place.starts_with("src/panicking.rs") {
+        if !place.starts_with("src/panicking.rs") && std::thread::current().name() != Some(crate::pdf::THREAD) {
             note(What::Stopped, &place, 0);
         }
         usual(info);

@@ -215,13 +215,7 @@ const shows = {
     const edit = () => send("edit", { turn, name: box.value, color: color ?? "" });
     box.oninput = edit;
     box.onkeydown = e => { if (e.key === "Enter") send("close"); };
-    const dots = palette.map(c => {
-      const dot = el("button", { title: tr(c), ariaLabel: tr("Color {0~}", c), onclick: () => { color = c; dots.forEach(d => { d.ariaPressed = String(d === dot); }); edit(); } });
-      dot.dataset.color = c;
-      dot.ariaPressed = String(c === color);
-      return dot;
-    });
-    return [el("div", { className: "form" }, box, ...(dots.length ? [el("div", { className: "dots" }, ...dots)] : [])), ...groups.map(items => el("div", { className: "group" }, ...items.map(line)))];
+    return [el("div", { className: "form" }, box, ...(palette.length ? [colorDots(palette, color, c => { color = c; edit(); }, measure)] : [])), ...groups.map(items => el("div", { className: "group" }, ...items.map(line)))];
   },
   suggestions({ rows, width }) {
     root.role = "listbox";

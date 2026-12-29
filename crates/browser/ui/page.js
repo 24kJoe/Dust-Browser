@@ -32,7 +32,7 @@
 
   // Demands to switch the blocker off, see `walls` in wall.js. Dust says whether it really stopped an advertisement here.
   let hurt = false, guarding = null;
-  const guardWalls = () => { if (window === top) guarding ??= walls(() => hurt, () => { if (!hurt) tell("hurt", { page }); }); };
+  const guardWalls = () => { if (window === top && !guarding) broken(why => tell("broken", { page, why })); if (window === top) guarding ??= walls(() => hurt, () => { if (!hurt) tell("hurt", { page }); }); };
   globalThis.dustHurt = () => { hurt = true; guarding?.(); };
   // What the lists' longer rules do here, see `steps` in steps.js.
   globalThis.dustSteps = text => { try { steps(JSON.parse(text), more => { const own = new CSSStyleSheet(); own.replaceSync(more); document.adoptedStyleSheets = [...document.adoptedStyleSheets, own]; }); } catch {} };

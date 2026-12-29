@@ -8,6 +8,8 @@ pub(super) struct Leaving {
     window: WindowId,
     /// The tab that went with it. It is closed here once it has arrived there.
     tab: Option<TabId>,
+    /// The group that moved there.
+    group: Option<Which>,
     since: Instant,
 }
 
@@ -53,6 +55,11 @@ impl App {
     /// Shows another profile where this window is, and takes a tab there if one is given.
     /// With a place on the screen it gets a window of its own there, and this one stays.
     pub(super) fn switch_profile(&mut self, window: WindowId, person: &str, tab: Option<TabId>, beside: Option<(i32, i32)>) {
+        self.switch_with(window, person, tab, None, beside);
+    }
+
+    /// The same, with a whole group. It stays here too if it is only copied.
+    pub(super) fn switch_with(&mut self, window: WindowId, person: &str, tab: Option<TabId>, group: Option<(Which, bool)>, beside: Option<(i32, i32)>) {
         self.reload_profiles();
         if self.refuses(window) || person == self.person && self.window(window).is_some_and(|w| !w.private) {
             return;
@@ -80,10 +87,16 @@ impl App {
             return;
         }
         self.popup.close();
+        if let Some((which, _)) = group {
+            let Some(carried) = self.carried(which) else { return self.notice(window, "This group has no pages that can go along.") };
+            if carried.send(&folder).is_err() {
+                return self.notice(window, "The group couldn't be taken there.");
+            }
+        }
         let mine = self.person.clone();
         self.stand_in_row(&mine);
         self.stand_in_row(person);
-        let arrival = Arrival { from, url, beside };
+        let arrival = Arrival { from, url, beside, group: group.is_some() };
         let started = crate::call(&folder, &arrival) || {
             let start = || {
                 let mut program = std::process::Command::new(std::env::current_exe()?);
@@ -94,6 +107,9 @@ impl App {
                 if let Some(url) = &arrival.url {
                     program.arg("--open").arg(url);
                 }
+                if arrival.group {
+                    program.arg("--with-group");
+                }
                 another_port(&mut program);
                 window::let_others_forward();
                 program.spawn()
@@ -103,7 +119,7 @@ impl App {
         if !started {
             return self.notice(window, "The profile couldn't be opened.");
         }
-        self.leaving = Some(Leaving { window, tab, since: Instant::now() });
+        self.leaving = Some(Leaving { window, tab, group: group.filter(|(_, copy)| !copy).map(|(which, _)| which), since: Instant::now() });
     }
 
     /// Another profile wants this one in the place of its window.
@@ -137,6 +153,9 @@ impl App {
                 }
                 self.wake_front(id);
                 self.open_arrived(id, arrival.url);
+                if arrival.group {
+                    self.group_arrived(id);
+                }
                 self.refresh();
                 window::say_taken(arrival.from, arrival.beside.is_some());
             }
@@ -146,6 +165,9 @@ impl App {
                 }
                 window::bring_forward(hwnd);
                 self.open_arrived(id, arrival.url);
+                if arrival.group {
+                    self.group_arrived(id);
+                }
                 window::say_taken(arrival.from, true);
             }
             // Only private windows, or one that is just starting.
@@ -176,8 +198,11 @@ impl App {
             w.aside = true;
             window::step_aside(hwnd);
         }
+        let only_one = w.in_row() == 1;
+        if let Some(which) = leaving.group {
+            self.group_left(which);
+        }
         if let Some(tab) = leaving.tab {
-            let only_one = w.in_row() == 1;
             // The window of this profile stays, also when that was its only tab.
             if only_one {
                 self.new_tab(window, None);
@@ -506,6 +531,8 @@ impl App {
                 self.closed = ClosedTabs::default();
                 self.forget_guesses();
                 self.forget_icons();
+                self.clear_talks(0);
+                self.forget_mended();
                 self.downloads.retain(Download::active);
                 let saved = self.log.clear_since(0);
                 self.check(saved);

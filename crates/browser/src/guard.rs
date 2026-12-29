@@ -1,7 +1,7 @@
 //! Stands between a page and what it loads, opens and leads to. Also hears what Dust's own small script inside pages has to say.
 
 use crate::{engine::text, events::*};
-use browser_core::{Url, film::Film, stores::Tracking, stand::{ACT, Instead, STEPS, VEIL, WALL, WALL_INSIDE}, trick, shield::{self, Own, Press, Shield, Totals, Verdict, What, same_page}};
+use browser_core::{Url, film::Film, mended::{Broken, Ease}, stores::Tracking, stand::{ACT, Instead, STEPS, VEIL, WALL, WALL_INSIDE}, trick, shield::{self, Own, Press, Shield, Totals, Verdict, What, same_page}};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::json;
@@ -67,6 +67,8 @@ struct Guard {
     level: u32,
     tracking: Tracking,
     skips: bool,
+    /// Sites that did not work in the usual way.
+    eased: HashMap<String, Ease>,
     /// Formats that YouTube does not hear of.
     unheard: Vec<String>,
     totals: Totals,
@@ -77,7 +79,7 @@ thread_local! {
     static GUARD: RefCell<Guard> = RefCell::default();
 }
 
-fn name(url: &Url) -> Option<&str> {
+pub fn name(url: &Url) -> Option<&str> {
     url.host_str().map(|h| h.strip_prefix("www.").unwrap_or(h))
 }
 
@@ -92,6 +94,10 @@ impl Guard {
         self.on && self.keeps_from(page)
     }
 
+    fn ease(&self, page: &Url) -> Ease {
+        name(page).and_then(|n| self.eased.get(n)).copied().filter(|e| *e != Ease::Hopeless).unwrap_or_default()
+    }
+
     fn keeps_from(&self, page: &Url) -> bool {
         name(page).is_some_and(|n| !self.free.contains(n))
     }
@@ -103,6 +109,10 @@ impl Guard {
 
 pub fn set(on: bool, level: u32, tracking: Tracking, skips: bool, free: impl IntoIterator<Item = String>) {
     GUARD.with_borrow_mut(|g| (g.on, g.level, g.tracking, g.skips, g.free) = (on, level, tracking, skips, free.into_iter().collect()));
+}
+
+pub fn set_eased(sites: HashMap<String, Ease>) {
+    GUARD.with_borrow_mut(|g| g.eased = sites);
 }
 
 /// Keeps formats from YouTube that the graphics card would leave to the processor.
@@ -360,7 +370,7 @@ pub fn dress(core: &ICoreWebView2, tab: TabId, url: &Url, part: bool) {
         let page = if part { g.tabs.get(&tab).and_then(|w| w.dressed.clone()) } else { Some(url.clone()) };
         let on = page.as_ref().is_some_and(|p| g.works_on(p));
         let follow = page.as_ref().is_some_and(|p| g.holds_trackers(p));
-        let own = g.shield.as_ref().map(|s| s.page_rules(url, on, follow)).unwrap_or_default();
+        let own = g.shield.as_ref().filter(|_| page.as_ref().is_some_and(|p| g.ease(p) == Ease::Usual)).map(|s| s.page_rules(url, on, follow)).unwrap_or_default();
         let w = g.tabs.entry(tab).or_default();
         if !part {
             w.sites.clear();
@@ -535,7 +545,10 @@ pub fn stops(tab: TabId, core: &ICoreWebView2, url: &str, kind: COREWEBVIEW2_WEB
 fn stops_part(tab: TabId, url: &str, from: &str, page: &str, word: &str) -> Option<Option<Instead>> {
     GUARD.with_borrow_mut(|g| {
         let page = Url::parse(page).ok()?;
-        let ads = g.works_on(&page);
+        let (ads, ease) = (g.works_on(&page), g.ease(&page));
+        if ease == Ease::Loose {
+            return None;
+        }
         if !ads && !g.holds_trackers(&page) {
             return None;
         }
@@ -544,7 +557,7 @@ fn stops_part(tab: TabId, url: &str, from: &str, page: &str, word: &str) -> Opti
             Some(false) if ads => Some((What::Ad, Instead::usual(url, word))),
             _ => g.shield.as_ref().and_then(|s| s.stops(url, from, word, ads, g.tracking)),
         };
-        let (what, instead) = what?;
+        let (what, instead) = what.filter(|(what, _)| ease == Ease::Usual || *what == What::Ad)?;
         match what {
             What::Ad => g.totals.ads += 1,
             What::Tracker => g.totals.trackers += 1,
@@ -568,6 +581,7 @@ enum Heard {
     /// Asks whether advertisements were stopped here.
     Hurt { page: String },
     Calm,
+    Broken { page: String, why: Broken },
     Field { site: String, x: f64, y: f64, w: f64, h: f64, #[serde(default)] fresh: bool, #[serde(default)] key: String, #[serde(default)] query: String },
     FormField { site: String, key: String, query: String, x: f64, y: f64, w: f64, h: f64 },
     FormValues { site: String, fields: Vec<browser_core::form_fill::Value> },
@@ -671,7 +685,11 @@ fn with_own(page: &str, css: String, more: impl Fn(&Own, &shield::Hiding) -> Str
 }
 
 fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<()> {
-    let shield_for = |page: &str| GUARD.with_borrow(|g| g.shield.clone().filter(|_| Url::parse(page).is_ok_and(|p| g.works_on(&p))));
+    let shield_for = |page: &str| GUARD.with_borrow(|g| g.shield.clone().filter(|_| Url::parse(page).is_ok_and(|p| g.works_on(&p) && g.ease(&p) == Ease::Usual)));
+    // The page still tells when it is broken, although nothing is hidden there.
+    if let Heard::Hello { page } = &heard && GUARD.with_borrow(|g| Url::parse(page).is_ok_and(|p| g.works_on(&p) && g.ease(&p) != Ease::Usual)) {
+        answer(core, context, "dustHide", &["", ""])?;
+    }
     match heard {
         Heard::Hello { page } => {
             if let Some(font) = FONT.with_borrow(Clone::clone) {
@@ -713,6 +731,7 @@ fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<
             return answer(core, context, "dustHurt", &[]);
         },
         Heard::Calm => post(Event::Calm(tab)),
+        Heard::Broken { page, why } => post(Event::Broken { tab, page, why }),
         Heard::Field { site, x, y, w, h, fresh, key, query } => post(Event::Field { tab, context, site, fresh, key, query, place: [x, y, w, h].map(|v| v.clamp(-1e5, 1e5) as i32) }),
         Heard::Into => post(Event::FieldKeys),
         Heard::Left => post(Event::FieldLeft),
