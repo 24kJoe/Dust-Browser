@@ -1,0 +1,4 @@
+
+/* Dust on the Mac. The Mac has its own three buttons at the left, and this first stage leaves out what it can't do yet. */
+#captions, #tab-list, #people, #star, #reader, #more, #bookmarks, #customize, #today, .customize, .today { display: none !important; }
+#strip { padding-inline-start: 80px; }
