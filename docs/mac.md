@@ -43,7 +43,9 @@ mistakes in types, and says nothing about whether the app works.
 
 ## What has been tried on which Mac
 
-Nothing so far. The code has only been checked and its logic tested on Windows.
+On GitHub's Macs (macOS 15, Apple chip), on 29 December 2026: Dust builds, installs from `Dust-mac.dmg` and starts. Of the 11 checks in `tests/mac.mjs`, 10 passed. A page that asked for the whole screen didn't get it; whether that is the test's artificial click or Dust itself is still to be seen.
+
+Nobody has used it by hand on a MacBook yet, and the first opening with "Open Anyway" has not been tried.
 
 ## Giving it to people
 
