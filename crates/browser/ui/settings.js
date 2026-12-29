@@ -143,6 +143,7 @@ const sections = {
     return [
       option(tr("Block ads"), tr("Pages load faster and use less memory. The lock in the address bar shows what was stopped, and lets one site show everything."), onOff(tr("Block ads"), s => s.block_ads, on => choose("block_ads", on)), "adblock advertisement banner tracker"),
       option(tr("Stop pages from sending you elsewhere"), tr("Part of the same switch. A click on a player opens nothing but the video. Betting sites and advertisers never open by themselves, and Dust asks before it opens a window you may not have wanted."), null, "popup popunder redirect betting gambling casino video"),
+      option(tr("Undo messages against blockers"), tr("Part of the same switch. Some sites cover the page, empty it or say that your session ended when they notice that ads are stopped. Dust brings the page back. Messages that ask you to pay or sign in stay."), null, "anti adblock detected wall session ended expired disable blocker"),
       el("div", { id: "stopped", className: "facts" }),
       option(tr("Close windows in doubt at once"), tr("Dust asks about a window that you may not have wanted. With this it closes it without asking."), onOff(tr("Close windows in doubt at once"), s => s.ads_level > 1, on => choose("ads_level", on ? 2 : 1)), "protection level strict popup"),
       option(tr("Tracking prevention"), tr("How much is held back from those who follow you from site to site."), button(tr("Privacy"), () => openSection("privacy")), "trackers level basic balanced strict"),

@@ -1,7 +1,7 @@
 //! Stands between a page and what it loads, opens and leads to. Also hears what Dust's own small script inside pages has to say.
 
 use crate::{engine::text, events::*};
-use browser_core::{Url, film::Film, stores::Tracking, stand::{ACT, Instead, VEIL}, trick, shield::{self, Own, Press, Shield, Totals, Verdict, What, same_page}};
+use browser_core::{Url, film::Film, stores::Tracking, stand::{ACT, Instead, STEPS, VEIL, WALL, WALL_INSIDE}, trick, shield::{self, Own, Press, Shield, Totals, Verdict, What, same_page}};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Deserialize;
 use serde_json::json;
@@ -24,6 +24,8 @@ struct Watched {
     /// The page that opened this tab, while the tab is still empty.
     born: Option<Born>,
     stopped: usize,
+    /// How many of those were advertisements.
+    ads: usize,
     /// The page asks people to open the Run box of Windows.
     lures: bool,
     /// A command that the page wanted in the clipboard.
@@ -43,6 +45,10 @@ struct Added {
     text: String,
     number: Option<String>,
     turn: u32,
+    /// Whether the engine has ever had one of this tab. The first one comes too late for a visit that has begun already.
+    known: bool,
+    /// Where the tab goes as soon as it has.
+    next: Option<Url>,
 }
 
 pub struct Born {
@@ -166,7 +172,7 @@ pub fn works_on(page: &Url) -> bool {
 pub fn arrived(tab: TabId, page: &str) {
     GUARD.with_borrow_mut(|g| {
         let w = g.tabs.entry(tab).or_default();
-        w.moving = false;
+        (w.moving, w.stopped, w.ads) = (false, 0, 0);
         // An empty page is only the start of a window that is still on its way.
         if !page.is_empty() && !page.starts_with("about:") {
             (w.born, w.asked, w.trap, w.lures) = (None, None, None, false);
@@ -246,23 +252,27 @@ pub fn watch_requests(core: &ICoreWebView2, on: bool) {
             }
         }
     }
-    let _ = watch_frames(core, "", on);
+    let _ = watch_frames(core, "");
 }
 
 /// Frames of other sites run by themselves, and the engine says nothing about what they load. So each gets a line of its own.
-fn watch_frames(core: &ICoreWebView2, line: &str, on: bool) -> Result<()> {
-    call_on(core, line, w!("Target.setAutoAttach"), json!({ "autoAttach": on, "waitForDebuggerOnStart": on, "flatten": true, "filter": [{ "type": "iframe" }] }))
+/// Workers too: the engine holds them as well, whether they are asked for or not, and only who has their line can let them go.
+fn watch_frames(core: &ICoreWebView2, line: &str) -> Result<()> {
+    call_on(core, line, w!("Target.setAutoAttach"), json!({ "autoAttach": true, "waitForDebuggerOnStart": true, "flatten": true, "filter": [{ "type": "iframe" }, { "type": "worker" }] }))
 }
 
 /// The same words as in `KINDS`, by the names that such a line has for them. It does not know web sockets.
 const FRAME_KINDS: [(&str, &str); 6] = [("Script", "script"), ("Image", "image"), ("Media", "media"), ("XHR", "xmlhttprequest"), ("Fetch", "xmlhttprequest"), ("Ping", "ping")];
 
-/// A frame of another site has begun. It waits until its requests are watched.
-fn frame_began(core: &ICoreWebView2, about: &serde_json::Value) -> Result<()> {
+/// A frame of another site, or a worker, has begun. It waits until its requests are watched.
+fn frame_began(core: &ICoreWebView2, tab: TabId, about: &serde_json::Value) -> Result<()> {
     let Some(line) = about["sessionId"].as_str() else { return Ok(()) };
-    let patterns: Vec<_> = FRAME_KINDS.iter().map(|(kind, _)| json!({ "urlPattern": "*", "resourceType": kind })).collect();
-    let _ = call_on(core, line, w!("Fetch.enable"), json!({ "patterns": patterns }));
-    let _ = watch_frames(core, line, true);
+    let _ = introduce(core, line);
+    if about["targetInfo"]["type"] == "iframe" && GUARD.with_borrow(|g| g.tabs.get(&tab).and_then(|w| w.dressed.as_ref()).is_none_or(|page| g.works_on(page) || g.holds_trackers(page))) {
+        let patterns: Vec<_> = FRAME_KINDS.iter().map(|(kind, _)| json!({ "urlPattern": "*", "resourceType": kind })).collect();
+        let _ = call_on(core, line, w!("Fetch.enable"), json!({ "patterns": patterns }));
+    }
+    let _ = watch_frames(core, line);
     call_on(core, line, w!("Runtime.runIfWaitingForDebugger"), json!({}))
 }
 
@@ -360,14 +370,99 @@ pub fn dress(core: &ICoreWebView2, tab: TabId, url: &Url, part: bool) {
             w.sites.insert(host.to_owned(), own);
         }
         let each: String = w.sites.iter().map(|(host, own)| format!("{}: () => {{\n{own}}},\n", json!(host))).collect();
-        let veil = if on { VEIL } else { "" };
+        let veil = if on { [VEIL, WALL, WALL_INSIDE].concat() } else { String::new() };
         match (on, each.is_empty()) {
             (false, true) => String::new(),
-            (true, true) => format!("(() => {{\n{veil}}})();"),
+            (true, true) => everywhere(),
             (_, false) => format!("(() => {{\n{veil}const go = {{\n{each}}}[location.hostname];\nif (!go) return;\n{ACT}\ngo();\n}})();"),
         }
     });
     add(core, tab, text);
+}
+
+/// How Dust names itself to websites, once that is known, or else the visits that wait for it.
+enum Name {
+    Asked(Vec<(ICoreWebView2, TabId, Url)>),
+    /// Nothing, if the engine did not say.
+    Known(Option<String>),
+}
+
+thread_local! {
+    static NAME: RefCell<Name> = const { RefCell::new(Name::Asked(Vec::new())) };
+}
+
+/// The engine calls itself a part inside another program, and some sites refuse those. Dust is a whole browser,
+/// so that word is left out, and all the rest stays as the engine has it.
+const ASK_NAME: &str = r#"navigator.userAgentData.getHighEntropyValues(["architecture","bitness","formFactors","fullVersionList","model","platformVersion","uaFullVersion","wow64"]).then(h => {
+    const own = list => list.filter(b => !/webview/i.test(b.brand));
+    const { uaFullVersion, ...rest } = h;
+    return JSON.stringify({ userAgent: navigator.userAgent, userAgentMetadata: { ...rest, fullVersion: uaFullVersion, brands: own(h.brands), fullVersionList: own(h.fullVersionList) } });
+})"#;
+
+/// Asks one of Dust's own pages for the name, the first time that there is one.
+pub fn learn_name(own_page: &ICoreWebView2) {
+    if NAME.with_borrow(|n| matches!(n, Name::Known(_))) {
+        return;
+    }
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, answer| {
+        let answer: serde_json::Value = serde_json::from_str(&answer).unwrap_or_default();
+        named(answer["result"]["value"].as_str().map(str::to_owned));
+        Ok(())
+    }));
+    let with = json!({ "expression": ASK_NAME, "awaitPromise": true, "returnByValue": true }).to_string();
+    if unsafe { own_page.CallDevToolsProtocolMethod(w!("Runtime.evaluate"), &HSTRING::from(with), &done) }.is_err() {
+        named(None);
+    }
+}
+
+fn named(name: Option<String>) {
+    let Name::Asked(waiting) = NAME.replace(Name::Known(name)) else { return };
+    for (core, tab, url) in waiting {
+        let _ = introduce(&core, "");
+        // Only the newest address of a tab that is still there.
+        if GUARD.with_borrow(|g| g.tabs.get(&tab).is_some_and(|w| w.asked.as_ref() == Some(&url))) {
+            open(&core, tab, &url);
+        }
+    }
+}
+
+/// Gives a tab, or a frame with a line of its own, the name that it has for websites.
+pub fn introduce(core: &ICoreWebView2, line: &str) -> Result<()> {
+    let Some(name) = NAME.with_borrow(|n| if let Name::Known(name) = n { name.clone() } else { None }) else { return Ok(()) };
+    let done = CallDevToolsProtocolMethodCompletedHandler::create(Box::new(|_, _| Ok(())));
+    unsafe { core.cast::<ICoreWebView2_11>()?.CallDevToolsProtocolMethodForSession(&HSTRING::from(line), w!("Emulation.setUserAgentOverride"), &HSTRING::from(name), &done) }
+}
+
+/// Opens a page. The first one of a tab waits until its scripts are there, and the first of all until Dust knows its name.
+pub fn open(core: &ICoreWebView2, tab: TabId, url: &Url) {
+    let early = NAME.with_borrow_mut(|n| match n {
+        Name::Asked(waiting) => { waiting.push((core.clone(), tab, url.clone())); true }
+        Name::Known(_) => false,
+    });
+    if early {
+        return;
+    }
+    dress(core, tab, url, false);
+    let waits = GUARD.with_borrow_mut(|g| {
+        let a = &mut g.tabs.entry(tab).or_default().dress;
+        let waits = !a.known && !a.text.is_empty() && matches!(url.scheme(), "http" | "https");
+        a.next = waits.then(|| url.clone());
+        waits
+    });
+    if !waits {
+        let _ = unsafe { core.Navigate(&HSTRING::from(url.as_str())) };
+    }
+}
+
+/// What every site gets, for a window that a page opens: nobody knows yet where it goes, and then it is too late.
+pub fn dress_early(core: &ICoreWebView2, tab: TabId) {
+    if GUARD.with_borrow(|g| g.on) {
+        add(core, tab, everywhere());
+    }
+}
+
+fn everywhere() -> String {
+    format!("(() => {{\n{VEIL}{WALL}{WALL_INSIDE}}})();")
 }
 
 /// Gives a tab a script in place of the one that it had there.
@@ -388,16 +483,22 @@ fn add(core: &ICoreWebView2, tab: TabId, text: String) {
             return;
         }
         let own = core.clone();
-        let _ = core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(text), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, number| {
-            let late = GUARD.with_borrow_mut(|g| match g.tabs.get_mut(&tab).map(|w| &mut w.dress) {
-                Some(a) if a.turn == turn => { a.number = Some(number.clone()); false }
-                _ => true,
+        let asked = core.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(text), &AddScriptToExecuteOnDocumentCreatedCompletedHandler::create(Box::new(move |_, number| {
+            let (late, next) = GUARD.with_borrow_mut(|g| match g.tabs.get_mut(&tab).map(|w| &mut w.dress) {
+                Some(a) if a.turn == turn => { a.number = Some(number.clone()); a.known = true; (false, a.next.take()) }
+                _ => (true, None),
             });
             if late {
                 let _ = own.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(number));
             }
+            if let Some(next) = next {
+                let _ = own.Navigate(&HSTRING::from(next.as_str()));
+            }
             Ok(())
         })));
+        if asked.is_err() && let Some(next) = GUARD.with_borrow_mut(|g| g.tabs.get_mut(&tab)?.dress.next.take()) {
+            let _ = core.Navigate(&HSTRING::from(next.as_str()));
+        }
     }
 }
 
@@ -448,7 +549,9 @@ fn stops_part(tab: TabId, url: &str, from: &str, page: &str, word: &str) -> Opti
             What::Ad => g.totals.ads += 1,
             What::Tracker => g.totals.trackers += 1,
         }
-        g.tabs.entry(tab).or_default().stopped += 1;
+        let w = g.tabs.entry(tab).or_default();
+        w.stopped += 1;
+        w.ads += usize::from(what == What::Ad);
         Some(instead)
     })
 }
@@ -462,6 +565,8 @@ enum Heard {
     Press { link: Option<String>, on: String, #[serde(default)] lures: bool },
     Login { site: String, user: String, secret: String },
     LoginName { site: String, user: String },
+    /// Asks whether advertisements were stopped here.
+    Hurt { page: String },
     Calm,
     Field { site: String, x: f64, y: f64, w: f64, h: f64, #[serde(default)] fresh: bool, #[serde(default)] key: String, #[serde(default)] query: String },
     FormField { site: String, key: String, query: String, x: f64, y: f64, w: f64, h: f64 },
@@ -502,9 +607,9 @@ pub fn listen(core: &ICoreWebView2, tab: TabId) -> Result<()> {
             &mut 0,
         )?;
         core.GetDevToolsProtocolEventReceiver(w!("Target.attachedToTarget"))?.add_DevToolsProtocolEventReceived(
-            &DevToolsProtocolEventReceivedEventHandler::create(Box::new(|core, args| {
+            &DevToolsProtocolEventReceivedEventHandler::create(Box::new(move |core, args| {
                 let (Some(core), Some(args)) = (core, args) else { return Ok(()) };
-                frame_began(&core, &serde_json::from_str(&text(|v| args.ParameterObjectAsJson(v))).unwrap_or_default())
+                frame_began(&core, tab, &serde_json::from_str(&text(|v| args.ParameterObjectAsJson(v))).unwrap_or_default())
             })),
             &mut 0,
         )?;
@@ -518,7 +623,8 @@ pub fn listen(core: &ICoreWebView2, tab: TabId) -> Result<()> {
         )?;
     }
     call(core, w!("Page.enable"), json!({}))?;
-    call(core, w!("Page.addScriptToEvaluateOnNewDocument"), json!({ "source": include_str!("../ui/page.js"), "worldName": WORLD }))
+    let source = ["{\n", WALL, STEPS, include_str!("../ui/page.js"), "}"].concat();
+    call(core, w!("Page.addScriptToEvaluateOnNewDocument"), json!({ "source": source, "worldName": WORLD }))
 }
 
 thread_local! {
@@ -574,6 +680,11 @@ fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<
             if let Some(shield) = shield_for(&page) {
             let hiding = shield.hiding(&page);
             let css = with_own(&page, hiding.css.clone(), |_, mine| mine.css.clone());
+            let mut steps = hiding.steps;
+            GUARD.with_borrow(|g| if let Some(own) = &g.own { steps.extend(own.hiding(&page).steps) });
+            if !steps.is_empty() {
+                answer(core, context, "dustSteps", &[&json!(steps).to_string()])?;
+            }
             return answer(core, context, "dustHide", &[&css, if hiding.more { "more" } else { "" }]);
             }
         }
@@ -598,6 +709,9 @@ fn hear(core: &ICoreWebView2, tab: TabId, context: i64, heard: Heard) -> Result<
         Heard::LoginName {site,user} => post(Event::LoginName {tab,site,user}),
         Heard::FormValues {site,fields} => post(Event::FormValues {tab,site,fields}),
         Heard::FormField {site,key,query,x,y,w,h} => post(Event::FormField {tab,context,site,key,query,place:[x,y,w,h].map(|v| v.clamp(-1e5,1e5) as i32)}),
+        Heard::Hurt { page } => if GUARD.with_borrow(|g| Url::parse(&page).is_ok_and(|p| g.works_on(&p)) && g.tabs.get(&tab).is_some_and(|w| w.ads > 0)) {
+            return answer(core, context, "dustHurt", &[]);
+        },
         Heard::Calm => post(Event::Calm(tab)),
         Heard::Field { site, x, y, w, h, fresh, key, query } => post(Event::Field { tab, context, site, fresh, key, query, place: [x, y, w, h].map(|v| v.clamp(-1e5, 1e5) as i32) }),
         Heard::Into => post(Event::FieldKeys),

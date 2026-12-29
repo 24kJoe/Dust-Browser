@@ -67,15 +67,32 @@ const pages = {
     const script = (name, src, more) => later.push(new Promise(done => { const s = document.createElement("script"); s.src = src; s.onload = () => { said[name] = more ? more() : "came"; done(); }; s.onerror = () => { said[name] = "caught"; done(); }; document.head.append(s); }));
     script("script", "http://ads.test/ads.js"); script("adsense", "http://ads.test/pagead/js/adsbygoogle.js", () => window.adsbygoogle?.loaded === true ? "came" : "caught"); script("films", "http://ads.test/sdkloader/ima3.js", () => typeof google.ima.AdsLoader === "function" ? "came" : "caught");
     later.push(fetch("http://ads.test/a.json", { mode: "no-cors" }).then(() => { said.fetch = "came"; }, () => { said.fetch = "caught"; }));
+    later.push(fetch("http://ads.test/pagead/js/adsbygoogle.js").then(r => r.text()).then(t => { said.size = t.length > 20000 ? "came" : "caught"; }, () => { said.size = "caught"; }));
     later.push(fetch("http://ads.test/b.json").then(r => { said.cors = r.ok ? "came" : "caught"; }, () => { said.cors = "caught"; }));
     later.push(new Promise(done => { const x = new XMLHttpRequest; x.open("GET", "http://ads.test/c"); x.withCredentials = true; x.onload = () => { said.xhr = x.status === 200 ? "came" : "caught"; done(); }; x.onerror = () => { said.xhr = "caught"; done(); }; x.send(); }));
-    later.push(new Promise(done => { const i = new Image; i.onload = () => { said.image = i.naturalWidth ? "came" : "caught"; done(); }; i.onerror = () => { said.image = "caught"; done(); }; i.src = "http://ads.test/banner.png"; }));
+    later.push(new Promise(done => { const i = new Image; i.onload = () => { said.image = i.naturalWidth > 1 && i.naturalHeight > 1 ? "came" : "caught"; done(); }; i.onerror = () => { said.image = "caught"; done(); }; i.src = "http://ads.test/banner.png"; }));
     for (const [name, html] of Object.entries({ bait: '<div class="adsbox" style="position:absolute;left:-9999px;width:50px;height:50px">&nbsp;</div>', point: '<div class="advert2 banner_ad" style="position:absolute;height:1px;width:1px"></div>', box: '<div class="adsbox">&nbsp;</div>' })) { const d = document.createElement("div"); d.innerHTML = html; document.body.append(d); later.push(new Promise(done => setTimeout(() => { const n = d.firstChild; said[name] = n.offsetHeight === 0 || n.offsetParent === null || getComputedStyle(n).display === "none" ? "caught" : "came"; done(); }, 500))); }
     said.open = window.open.toString() === "function open() { [native code]" + " }" && window.open.name === "open" ? "came" : "caught";
     Promise.all(later).then(() => { finished = true; });</script>`,
   "/cards": `<title>Cards</title><body style="margin:0"><div class="display playful" style="position:relative;width:400px;height:220px">A card<a id="card" href="http://other.test/card" target="_blank" style="position:absolute;inset:0"></a></div><div id="tool" style="width:400px;height:200px">A tool</div><script>tool.onclick = e => { e.preventDefault(); took = (window.took ?? 0) + 1; };</script>`,
   "/wall": `<title>Wall</title><body style="overflow:hidden;height:3000px"><p>the story</p><div id="dark" style="position:fixed;inset:0;background:#000a;z-index:99"></div><div id="wall" style="position:fixed;left:20%;top:20%;width:60%;height:50%;background:#fff;z-index:100"><h2>Ad Blocker Detected</h2>Please disable your ad blocker to continue using this site.</div>`,
   "/paywall": `<title>Paywall</title><body style="overflow:hidden;height:3000px"><p>the story</p><div id="wall" style="position:fixed;left:20%;top:20%;width:60%;height:50%;background:#fff;z-index:100"><h2>Subscribe to read on</h2>Sign in, or subscribe. Ad blocker detected? Turn it off.</div>`,
+  "/ended": `<meta charset="utf-8"><title>Ended</title><body><video id="film" src="/tone.wav" loop muted style="display:block;width:400px;height:220px;background:#123"></video><img src="http://ads.test/pic.png"><script>setTimeout(() => { const d = document.createElement("div"); d.id = "wall"; d.style = "position:fixed;inset:0;background:#fff;z-index:999;text-align:center"; d.innerHTML = "<h2>انتهت هذه الجلسة</h2>أعد تحميل الصفحة للمتابعة"; document.body.append(d);  }, 900);</script>`,
+  "/ended-calm": `<title>Ended calm</title><body><video id="film" src="/tone.wav" loop muted style="display:block;width:400px;height:220px;background:#123"></video><script>setTimeout(() => { const d = document.createElement("div"); d.id = "wall"; d.style = "position:fixed;inset:0;background:#fff;z-index:999;text-align:center"; d.innerHTML = "<h2>This session has ended</h2>Thank you for watching"; document.body.append(d);  }, 900);</script>`,
+  "/ended-bank": `<title>Ended bank</title><body><video id="film" src="/tone.wav" loop muted style="display:block;width:400px;height:220px;background:#123"></video><img src="http://ads.test/pic.png"><script>setTimeout(() => { const d = document.createElement("div"); d.id = "wall"; d.style = "position:fixed;inset:0;background:#fff;z-index:999;text-align:center"; d.innerHTML = "<h2>Your session has expired</h2>Sign in again to go on"; document.body.append(d);  }, 900);</script>`,
+  "/ended-text": `<title>Ended text</title><body><p>your account</p><img src="http://ads.test/pic.png"><script>setTimeout(() => { const d = document.createElement("div"); d.id = "wall"; d.style = "position:fixed;inset:0;background:#fff;z-index:999;text-align:center"; d.innerHTML = "<h2>Your session has expired</h2>"; document.body.append(d);  }, 900);</script>`,
+  "/wiped": `<title>Wiped</title><body><p id="story">the story</p><video id="film" src="/tone.wav" loop muted style="display:block;width:400px;height:220px;background:#123"></video><img src="http://ads.test/pic.png"><script>setTimeout(() => { document.body.innerHTML = "<h1>This session has ended</h1>"; wiped = true; }, 900);</script>`,
+  "/emptied": `<title>Emptied</title><body><p id="story">the story</p><video id="film" src="/tone.wav" loop muted style="display:block;width:400px;height:220px;background:#123"></video><script>setTimeout(() => { document.body.innerHTML = "<h1>Done</h1>"; }, 900);</script>`,
+  "/sent": `<title>Sent</title><body><video id="film" src="/tone.wav" loop muted style="display:block;width:400px;height:220px;background:#123"></video><img src="http://ads.test/pic.png"><script>setTimeout(() => { tried = true; location.href = "/session-expired?x=1"; }, 900);</script>`,
+  "/sent-off": `<title>Sent off</title><body><p>the story</p><script>setTimeout(() => { tried = true; location.replace("/adblock-detected"); }, 900);</script>`,
+  "/sent-on": `<title>Sent on</title><body><video id="film" src="/tone.wav" loop muted style="display:block;width:400px;height:220px;background:#123"></video><img src="http://ads.test/pic.png"><script>setTimeout(() => { location.href = "/second"; }, 900);</script>`,
+  ...Object.fromEntries(["/named", "/named-inside"].map(name => [name, `<title>Named</title><script>said = new Promise(r => { const w = new Worker(URL.createObjectURL(new Blob(["onmessage = () => postMessage(navigator.userAgentData.brands.map(b => b.brand).join())"]))); w.onmessage = e => r(e.data); w.postMessage(1); setTimeout(() => r("silent"), 8000); }); if (top === window) document.write('<iframe src="http://localhost:' + location.port + '/named-inside"></iframe>')</script>`])),
+  "/shielded": `<title>Shielded</title><body><p id="story">the story</p><script>setTimeout(() => { const f = document.createElement("img"); f.setAttribute("onerror", "/* error-report.com */ document.documentElement.replaceChildren(); wiped = true;" + " ".repeat(400)); f.setAttribute("src", "data:,"); f.setAttribute("alt", "short"); document.body.append(f); kept = f.getAttribute("alt"); looks = Element.prototype.setAttribute.toString() + Function.prototype.toString.toString(); }, 300);</script>`,
+  "/shielded-too": `<title>Shielded too</title><body><p id="story">the story</p><script src="http://ads.test/loader.js" onload="/* error-report.com */ document.documentElement.replaceChildren(); wiped = true; ${" ".repeat(400)}" onerror="wiped = true; /* error-report.com ${" ".repeat(400)} */"></script><script src="/fine.js" onload="kept = 'short'"></script><script>looks = "";</script>`,
+  "/dialog-wall": `<title>Dialog wall</title><body><main id="main" style="filter:blur(8px)">the story</main><dialog id="wall">Ad blocker detected. Please disable it.</dialog><script>setTimeout(() => { wall.showModal(); shown = true; }, 900);</script>`,
+  "/inside-wall": `<title>Inside wall</title><body><video id="film" src="/tone.wav" loop muted style="display:block;width:400px;height:220px;background:#123"></video><script>setTimeout(() => { const d = document.createElement("div"); d.id = "wall"; d.style = "position:fixed;inset:0;background:#fff;z-index:999;text-align:center"; d.innerHTML = "<h2>AdBlock detected</h2>Disable it to watch"; document.body.append(d);  }, 900);</script>`,
+  "/watch-inside": `<title>Watch inside</title><body style="margin:0"><script>document.write('<iframe allowfullscreen style="border:0;width:600px;height:320px" src="http://localhost:' + location.port + '/inside-wall"></iframe>')</script>`,
+  "/longer": `<title>Longer</title><body style="overflow:hidden"><div id="outer"><div class="promo"><b>Sponsored</b></div></div><div class="promo" id="kept"><b>News</b></div><div class="gate">gate</div><div class="locked" id="locked">text</div><script>setTimeout(() => { const d = document.createElement("div"); d.id = "late"; d.innerHTML = '<div class="promo">sponsored too</div>'; document.body.append(d); }, 400); try { document.body.insertAdjacentHTML("beforeend", '<p id="put"></p>'); put.innerHTML = "adblock wall"; } catch {}</script>`,
   "/ruled": `<title>Ruled</title><body><script>adsAllowed = false; setTimeout(() => { caught = "adblock found"; }, 50); said = [adsAllowed, typeof caught];</script>`,
   "/film": `<title>Film</title><body style="margin:0"><video id="play" style="display:block;width:400px;height:200px;background:#222"></video><button id="button">Open</button> <a id="link" href="http://other.test/linked" target="_blank">other</a><script>w = null, next = "", then = ""; const pop = () => { w = window.open(next); if (then) setTimeout(() => { w.location = then; then = ""; }, 200); }; play.onclick = pop; button.onclick = pop;</script>`,
   "/shell": `<title>Shell</title><script>document.write('<iframe src="http://localhost:' + location.port + '/inner"></iframe>')</script>`,
@@ -115,7 +132,7 @@ function publish(version, notes, { key = maker.privateKey, says = version, spoil
   for (const [name, file] of Object.entries(files)) releaseFiles[`${version}/${name}`] = file;
   releases.unshift({ tag_name: `v${version}`, draft: false, assets: Object.keys(files).map(name => ({ name, browser_download_url: `https://github.example/release/${version}/${name}` })) });
 }
-const lists = { "/list/easylist/easyprivacy.txt": "||follow.test^", "/list/easylist/easylist.txt": "||ads.test^\n||pop.test^$popup\n##.advert\n##.adsbox\n##.advert2\n##.banner_ad\nfilms.localhost##+js(nowoif)\nlocalhost##+js(set, adsAllowed, true)\nlocalhost##+js(nostif, adblock found)\n###ad_box\nwww.youtube.com##+js(json-prune, newAds)\nwww.youtube.com##+js(set, ytInitialPlayerResponse.newAds, undefined)", "/list/StevenBlack/hosts/master/alternates/gambling-only/hosts": "0.0.0.0 lucky.test" };
+const lists = { "/list/easylist/easyprivacy.txt": "||follow.test^", "/list/easylist/easylist.txt": "||ads.test^\n||pop.test^$popup\n##.advert\n##.adsbox\n##.advert2\n##.banner_ad\nfilms.localhost##+js(nowoif)\nlocalhost##+js(set, adsAllowed, true)\nlocalhost##+js(nostif, adblock found)\nlocalhost##.promo:has-text(/^sponsored/i):upward(1)\nlocalhost##.gate:remove()\nlocalhost##body:style(overflow: auto !important)\nlocalhost##.locked:remove-class(locked)\nlocalhost##+js(prevent-innerHTML, #put, adblock)\n###ad_box\nwww.youtube.com##+js(json-prune, newAds)\nwww.youtube.com##+js(set, ytInitialPlayerResponse.newAds, undefined)", "/list/StevenBlack/hosts/master/alternates/gambling-only/hosts": "0.0.0.0 lucky.test" };
 const adRequests = [], leakRequests = [];
 // The search engine's ideas for what is being typed. Some words are answered late.
 const guessed = [];
@@ -138,7 +155,7 @@ function answerAsked(req, res, body) {
   setTimeout(() => { part("second half."); end(text === "too long" ? "max_tokens" : "end_turn"); }, 120);
 }
 // The account at Dust's website: one copy of the settings, as the real one keeps it.
-const there = { revision: 0, data: null, savedAt: 0, key: "dust_" + "k".repeat(43), sent: 0, looked: 0 }, ratings = [];
+const there = { revision: 0, data: null, savedAt: 0, key: "dust_" + "k".repeat(43), sent: 0, looked: 0, entered: [], shown: [] }, ratings = [];
 function accountAsked(req, res, body) {
   const say = (status, words) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(words)); };
   if (req.url === "/api/v1/feedback") { ratings.push(body); return say(200, { ok: true }); }
@@ -148,13 +165,17 @@ function accountAsked(req, res, body) {
   Object.assign(there, { data: body.data, revision: there.revision + 1, savedAt: Math.floor(Date.now() / 1000), sent: there.sent + 1 }); say(200, { revision: there.revision });
 }
 const sharpPicture = fs.readFileSync("dust-browser-web/public/icon-192.png");
+const namedAs = [];
 const server = createServer((req, res) => {
+  if (req.url.startsWith("/named")) namedAs.push([req.url, req.headers["sec-ch-ua"] ?? ""]);
   if (req.url.startsWith("/wishes")) wished.push([req.url, req.headers["sec-gpc"], req.method]);
   if (req.url === "/apple-touch-icon.png") { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(sharpPicture); }
   if (req.url === "/holder") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(pages["/holder"].replace("PORT", port)); }
   if (req.url === "/leaves-cookie") { cookiesSeen.push(req.headers.cookie ?? ""); res.writeHead(200, { "Content-Type": "text/html", "Set-Cookie": "foreign=1; SameSite=None; Secure; Path=/; Max-Age=9999" }); return res.end("inside"); }
   if (req.url === "/api/tags") { res.writeHead(200, { "Content-Type": "application/json" }); return res.end(`{"models":[{"name":"tiny:latest"}]}`); }
   if (req.method === "POST" && ["/v1/messages", "/api/chat", "/api/v1/ai/chat"].includes(req.url)) { let all = ""; req.on("data", d => { all += d; }); return void req.on("end", () => answerAsked(req, res, JSON.parse(all))); }
+  if (req.url === "/api/v1/account/session") { there.entered.push([req.method, req.headers.authorization, req.headers.origin ?? null]); res.writeHead(req.headers.authorization === "Bearer " + there.key ? 200 : 401, { "Content-Type": "application/json" }); return res.end(JSON.stringify({ name: "better-auth.session_token", value: "made-for-dust", expires: Math.floor(Date.now() / 1000) + 9999 })); }
+  if (/^\/(ar\/)?(sign-in|account)(\?|$)/.test(req.url)) { there.shown.push([req.url, req.headers.cookie ?? ""]); res.writeHead(200, { "Content-Type": "text/html" }); return res.end(`<title>${req.url.includes("sign-in") ? "Sign in" : "My account"}</title>`); }
   if (req.url.startsWith("/api/v1/account/settings") || req.url === "/api/v1/feedback") { let all = ""; req.on("data", d => { all += d; }); return void req.on("end", () => accountAsked(req, res, all && JSON.parse(all))); }
   if (/^\/(ar\/|es\/)?connect(\?|$)/.test(req.url)) { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<title>Connect</title>Connect Dust"); }
   if (req.url.startsWith("/complete?q=")) {
@@ -1968,11 +1989,30 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
   });
   await test("a page that looks for a blocker finds none, and nothing of the advertisements is asked for", async () => {
     adRequests.length = 0; await go(base + "/detect", "Detect"); const t = await site("/detect"); await until("tried", async () => run(t, "typeof finished === 'boolean'")); const said = await run(t, "said");
-    same(Object.entries(said).filter(([, v]) => v !== "came").map(([k]) => k), [], "noticed by"); same(Object.keys(said).length, 11, "tried"); same(adRequests, [], "asked for");
+    same(Object.entries(said).filter(([, v]) => v !== "came").map(([k]) => k), [], "noticed by"); same(Object.keys(said).length, 12, "tried"); same(adRequests, [], "asked for");
   });
   await test("a demand to switch the blocker off goes away, and one to pay stays", async () => {
     await go(base + "/wall", "Wall"); let t = await site("/wall"); await until("gone", async () => run(t, `getComputedStyle(wall).display + getComputedStyle(dark).display + getComputedStyle(document.body).overflowY === "nonenoneauto"`));
     await go(base + "/paywall", "Paywall"); t = await site("/paywall"); await sleep(1200); same(await run(t, "getComputedStyle(wall).display"), "block", "to pay");
+  });
+  await test("a pretended end of the session goes away on a page with a film, and a real one stays", async () => {
+    const seen = async (at, title) => { await go(base + at, title); return site(at); }, shown = t => run(t, "getComputedStyle(wall).display");
+    let t = await seen("/ended", "Ended"); await until("gone", async () => run(t, `!!document.getElementById("wall") && getComputedStyle(wall).display === "none"`));
+    for (const [at, title, why] of [["/ended-calm", "Ended calm", "nothing was stopped there"], ["/ended-bank", "Ended bank", "asks to sign in"], ["/ended-text", "Ended text", "no film"]]) { t = await seen(at, title); await sleep(2600); same(await shown(t), "block", why); }
+    t = await seen("/dialog-wall", "Dialog wall"); await until("closed", async () => run(t, `typeof shown === "boolean" && !wall.open && getComputedStyle(main).filter === "none"`));
+    await seen("/watch-inside", "Watch inside"); await until("gone in the player", async () => { const f = (await everything()).find(t => t.url.includes("/inside-wall")); return f && run(f, `!!document.getElementById("wall") && getComputedStyle(wall).display === "none"`); });
+  });
+  await test("a page that throws itself away for such words comes back, and one that sends away stays", async () => {
+    await go(base + "/wiped", "Wiped"); let t = await site("/wiped"); await run(t, "film.play()"); await until("back", async () => run(t, `typeof wiped === "boolean" && !!document.getElementById("story") && !!document.getElementById("film") && !document.querySelector("h1")`)); await until("plays on", async () => run(t, "!film.paused"));
+    await go(base + "/emptied", "Emptied"); t = await site("/emptied"); await sleep(1800); same(await run(t, "document.body.innerText"), "Done", "its own business");
+    for (const [at, title] of [["/sent", "Sent"], ["/sent-off", "Sent off"]]) { await go(base + at, title); t = await site(at); await until("tried", async () => run(t, "typeof tried === 'boolean'")); await sleep(500); same(await run(t, "location.pathname"), at, title); }
+    await go(base + "/sent-on", "Sent on"); await until("an honest way", async () => (await state()).tabs.some(t => t.title === "Second"));
+  });
+  await test("the lists' longer rules find parts by their words, take them away and style them anew", async () => {
+    await go(`http://localhost:${port}/longer`, "Longer"); const t = await site("localhost:" + port + "/longer");
+    await until("done", async () => run(t, `getComputedStyle(outer).display === "none" && !document.querySelector(".gate") && getComputedStyle(document.body).overflowY === "auto" && locked.className === "" && !!document.getElementById("late") && getComputedStyle(late).display === "none"`));
+    same(await run(t, "[getComputedStyle(kept).display, put.innerHTML]"), ["block", ""], "the rest");
+    await go(base + "/longer", "Longer"); await sleep(700); same(await run(await site("127.0.0.1:" + port + "/longer"), "[getComputedStyle(outer).display, !!document.querySelector('.gate'), put.innerHTML]"), ["block", true, "adblock wall"], "another site");
   });
   await test("the lists' rules for one site work there, only there, and not where the person let everything load", async () => {
     const said = async at => { await go(at, "Ruled"); await sleep(200); return run(await site("/ruled"), "[said[0], typeof caught]"); }, own = `http://localhost:${port}/ruled`;
@@ -1982,13 +2022,28 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
     adRequests.length = 0; await go(base + "/shell", "Shell"); await until("the frame", async () => (await everything()).some(t => t.url.includes("/inner"))); await sleep(700);
     same(adRequests, [], "asked for"); same(await run((await everything()).find(t => t.url.includes("/inner")), "[document.body.innerText, window.fine]"), ["inner", 1], "the frame itself");
   });
+  await test("a detector that writes its script into an attribute, to throw the page away, finds it empty", async () => {
+    await go(base + "/shielded", "Shielded"); const t = await site("/shielded"); await until("tried", async () => run(t, "typeof kept === 'string'")); await sleep(500);
+    same(await run(t, "[typeof wiped, document.getElementById('story')?.textContent, kept, looks]"), ["undefined", "the story", "short", "function setAttribute() { [native code] }function toString() { [native code] }"], "the page stays");
+    await go(base + "/shielded-too", "Shielded too"); const u = await site("/shielded-too"); await until("tried", async () => run(u, "typeof kept === 'string'")); await sleep(500); same(await run(u, "[typeof wiped, document.getElementById('story')?.textContent, kept]"), ["undefined", "the story", "short"], "nor what the page brings along");
+  });
+  await test("the first page of a tab, and a window that a page opens, are protected from the start", async () => {
+    const guarded = '(d => { d.setAttribute("title", "error-report.com" + " ".repeat(400)); return d.getAttribute("title") === ""; })(document.createElement("div"))';
+    await send("go", { text: base + "/shielded", new_tab: true }); await until("a new tab", async () => (await state()).tabs.some(t => t.title === "Shielded" && !t.loading)); same(await run(await site("/shielded"), guarded), true, "in a new tab"); await send("shortcut", { name: "close_tab" });
+    await go(base + "/letters", "Letters"); await stop(); await launch(); await until("back", async () => (await state()).tabs.some(t => t.title === "Letters" && !t.loading)); same(await run(await site("/letters"), guarded), true, "after a start");
+  });
+  await test("websites see a whole browser, not a part of another program, and workers answer", async () => {
+    await stop(); await launch(); namedAs.length = 0; await go(base + "/named", "Named"); await until("the frame", () => namedAs.length > 1);
+    for (const [at, name] of namedAs) { same(/Chromium/.test(name), true, at + " has a name"); same(/webview/i.test(name), false, at + ": " + name); }
+    for (const part of ["/named", "/named-inside"]) { const t = (await everything()).find(t => t.url.endsWith(part)), said = await run(t, "said"); same(/Chromium/.test(said) && !/webview/i.test(said), true, part + " worker: " + said); same(/webview/i.test(await run(t, "navigator.userAgentData.getHighEntropyValues(['fullVersionList']).then(h => JSON.stringify(h))")), false, part + " in full"); }
+  });
   await test("a player on YouTube never hears of advertisements, and hurries through one that comes all the same", async () => {
     await go(`http://localhost:${port}/tube`, "Tube"); const t = await site("/tube"); await until("its scripts", async () => run(t, "typeof got === 'object' && document.readyState === 'complete'"));
     same(await run(t, "[ytInitialPlayerResponse, got]"), [{ videoDetails: { title: "film" } }, { playerResponse: { keep: 1 }, entries: [{ n: 1 }] }], "what the page has");
     same(await run(t, "JSON.parse.toString()"), "function () { [native code] }", "how it looks");
     await run(t, "film.play()"); await until("at the end", async () => run(t, "film.currentTime > film.duration - 1"));
     await run(t, `player.className = ""; film.currentTime = 1; film.play()`); await sleep(700); same(await run(t, "film.currentTime < 5"), true, "a real film plays on");
-    await go(base + "/tube", "Tube"); same(await run(await site("127.0.0.1:" + port + "/tube"), "ytInitialPlayerResponse.adSlots"), [1], "other sites");
+    await go(base + "/tube"); await until("another site", async () => run(await site("127.0.0.1:" + port + "/tube"), "typeof got === 'object'").catch(() => false)); same(await run(await site("127.0.0.1:" + port + "/tube"), "ytInitialPlayerResponse.adSlots"), [1], "other sites");
   });
   await test("YouTube hears only of formats that the graphics card plays by itself, and other sites of all", async () => {
     const can = async at => { await go(base, "Home"); await go(at, "Tube"); return run(await site(new URL(at).host + "/tube"), `[MediaSource.isTypeSupported('video/webm; codecs="vp9"'), MediaSource.isTypeSupported('video/mp4; codecs="avc1.640028"'), MediaSource.isTypeSupported('audio/webm; codecs="opus"')]`); };
@@ -3291,6 +3346,13 @@ if (!withKeys && (!wantedPart || wantedPart === 24)) {
     await run(await ui(), `$("suggest-yes").click()`); await until("back", async () => (await state()).settings.theme === "Light"); await until("the question is gone", async () => !(await offered()));
     await tell("disconnect"); await until("apart", async () => !(await account()).connected); await send("set_theme", { theme: "Dark" }); await tell("key", { key: there.key }); await until("asks again", async () => (await offered()).startsWith("Your account has")); await run(await ui(), `$("suggest-later").click()`);
     await until("this one's went there", () => there.data.settings.theme === "Dark", 15000); same((await state()).settings.theme, "Dark", "kept");
+  });
+  await test("who is connected needn't sign in on the website once more, except right after leaving it", async () => {
+    const cookies = async (method, params = {}) => { const t = await site("127.0.0.1:" + port); return cdp(t, "Network." + method, params); }, clear = () => cookies("deleteCookies", { name: "better-auth.session_token", url: base });
+    there.entered.length = there.shown.length = 0; await restart(); await go(base + "/sign-in?next=/ar/account", "My account"); same(there.entered, [["POST", "Bearer " + there.key, null]], "asked with its key"); same(there.shown.at(-1), ["/ar/account", "better-auth.session_token=made-for-dust"], "where it was going");
+    same(await run(await site("/ar/account"), "document.cookie"), "", "no page can read it"); await go(base + "/sign-in", "Sign in"); await sleep(700); same(there.entered.length, 1, "has one");
+    const before = there.entered.length; await cookies("setCookie", { name: "dust_out", value: "1", url: base, expires: Math.floor(Date.now() / 1000) + 600 }); await clear(); await restart(); await go(base + "/sign-in?next=//evil.test", "Sign in"); await sleep(900); same(there.entered.length, before, "left on purpose");
+    await cookies("deleteCookies", { name: "dust_out", url: base }); await restart(); await until("signed in again", async () => (await state()).tabs.some(t => t.title === "My account")); same(new URL((await state()).address).pathname, "/account", "never to another website");
   });
   await test("a copy deleted on the website stays deleted, and a key that ended is said", async () => {
     Object.assign(there, { revision: 0, data: null }); await tell("now"); await until("off", async () => !(await account()).keeps); await send("set_theme", { theme: "System" }); await sleep(1500); same(there.revision, 0, "not made again"); await settingsAt("account"); await seen("says so", `$("options").textContent.includes("deleted on the website")`);

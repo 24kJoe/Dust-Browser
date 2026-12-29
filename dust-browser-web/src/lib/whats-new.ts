@@ -3,6 +3,17 @@ export type Words=readonly [en:string,ar:string,es:string];
 export type Scene="themes"|"frame"|"address"|"profiles"|"updates";
 export type Story={version:string;lead:Words;parts:readonly {scene:Scene;title:Words;text:Words}[];more:readonly Words[]};
 export const stories:readonly Story[]=[{
+ version:"0.15.1",
+ lead:["Websites that refused Dust or noticed its ad blocking work again.","مواقع كانت ترفض Dust أو تكتشف حظر الإعلانات تعمل من جديد.","Los sitios que rechazaban Dust o notaban el bloqueo de anuncios vuelven a funcionar."],
+ parts:[
+  {scene:"frame",title:["Players that said the session had ended","مشغّلات كانت تقول إن الجلسة انتهت","Reproductores que decían que la sesión había terminado"],text:["Some websites took Dust for a window inside another program and refused to play. Dust now names itself as the whole browser it is, and the video starts.","كانت بعض المواقع تظن أن Dust نافذة داخل برنامج آخر فترفض التشغيل. يعرّف Dust نفسه الآن كمتصفح كامل، فيبدأ الفيديو.","Algunos sitios tomaban Dust por una ventana dentro de otro programa y se negaban a reproducir. Ahora Dust se presenta como el navegador completo que es, y el vídeo empieza."]},
+  {scene:"address",title:["Fewer pages that ask you to allow ads","صفحات أقل تطلب السماح بالإعلانات","Menos páginas que piden permitir anuncios"],text:["Many websites look for signs of an ad blocker and then hide their page. Dust leaves fewer of these signs, from the first page of a tab on. Websites change their ways, so some may still notice.","تبحث مواقع كثيرة عن علامات حظر الإعلانات ثم تخفي صفحتها. يترك Dust علامات أقل، بدءًا من أول صفحة في علامة التبويب. وتغيّر المواقع أساليبها، فقد يلاحظ بعضها ذلك.","Muchos sitios buscan señales de un bloqueador y luego ocultan la página. Dust deja menos señales, desde la primera página de una pestaña. Los sitios cambian sus métodos, así que alguno aún puede notarlo."]},
+  {scene:"profiles",title:["Signed in once","تسجيل دخول واحد","Una sola vez"],text:["When your account is connected in Dust, this website signs you in by itself. After you sign out here on purpose, Dust waits ten minutes. Private and guest windows never do it.","عندما يكون حسابك متصلًا في Dust يسجّل هذا الموقع دخولك تلقائيًا. وإذا سجّلت الخروج هنا بنفسك ينتظر Dust عشر دقائق. ولا يحدث ذلك أبدًا في النوافذ الخاصة أو نوافذ الضيف.","Si tu cuenta está conectada en Dust, este sitio inicia tu sesión solo. Si cierras la sesión aquí a propósito, Dust espera diez minutos. Nunca ocurre en ventanas privadas o de invitado."]},
+ ],
+ more:[
+  ["Pages that do part of their work in the background load again while ads are blocked.","الصفحات التي تنجز جزءًا من عملها في الخلفية تُحمّل من جديد أثناء حظر الإعلانات.","Las páginas que hacen parte de su trabajo en segundo plano vuelven a cargar con los anuncios bloqueados."],
+ ],
+},{
  version:"0.15.0",
  lead:["Bring more of your browser with you: settings, contact addresses and extension packages, each in the right profile.","انقل المزيد من متصفحك: الإعدادات والعناوين وحزم الإضافات، كلٌّ في الملف الشخصي الصحيح.","Trae más de tu navegador: ajustes, direcciones y paquetes de extensiones, cada uno en su perfil."],
  parts:[

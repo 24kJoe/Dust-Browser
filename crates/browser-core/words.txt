@@ -508,6 +508,8 @@ Camera, location, notifications, sound and more. | الكاميرا والموق
 Site permissions | أذونات المواقع | Permisos de sitios
 What Dust remembers | ما يتذكره Dust | Lo que Dust recuerda
 History, cookies and files. | السجل وملفات تعريف الارتباط والملفات. | Historial, cookies y archivos.
+Undo messages against blockers | إزالة الرسائل ضد مانع الإعلانات | Quitar los avisos contra bloqueadores
+Part of the same switch. Some sites cover the page, empty it or say that your session ended when they notice that ads are stopped. Dust brings the page back. Messages that ask you to pay or sign in stay. | جزء من المفتاح نفسه. بعض المواقع تغطي الصفحة أو تفرغها أو تقول إن جلستك انتهت حين تلاحظ أن الإعلانات متوقفة. يعيد Dust الصفحة كما كانت. أما الرسائل التي تطلب الدفع أو تسجيل الدخول فتبقى. | Forma parte del mismo interruptor. Algunos sitios tapan la página, la vacían o dicen que tu sesión terminó cuando notan que se detienen los anuncios. Dust recupera la página. Los avisos que piden pagar o iniciar sesión se quedan.
 Ads and unwanted pages | الإعلانات والصفحات غير المرغوبة | Anuncios y redirecciones
 Update now | التحديث الآن | Actualizar ahora
 Lists | القوائم | Listas

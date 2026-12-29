@@ -9,6 +9,7 @@ import {readProviders,wake} from "./ai";
 import {readFeedback} from "./feedback";
 import {cloudOf,PICTURE_MOST,storePicture} from "./pictures";
 import {nextPath} from "../lib/next-path";
+import {SIGNED_OUT} from "./enter";
 import {readProblems} from "./problems";
 import {clientAddress,limitKey as hourKey} from "./client-address";
 import {posts,releases,user,tickets,supportLimits} from "./db/schema";
@@ -52,6 +53,7 @@ export async function handleAuth(req:Request,env:Environment){
   if(req.method==="POST"){let data;try{data=authBodies[path].parse(await readJson(req,4096))}catch{return fail(400,"INVALID_BODY","Invalid request.");}const headers=new Headers(req.headers);headers.delete("content-length");req=new Request(req.url,{method:req.method,headers,body:JSON.stringify(data)});}
   const response=await createAuth(env).handler(req);
   const headers=new Headers(response.headers);headers.set("Cache-Control","no-store");
+  if(path==="/api/auth/sign-out"&&response.ok)headers.append("Set-Cookie",SIGNED_OUT);
   return new Response(response.body,{status:response.status,headers});
  }catch{return fail(503,"AUTH_UNAVAILABLE","Authentication is temporarily unavailable.");}
 }

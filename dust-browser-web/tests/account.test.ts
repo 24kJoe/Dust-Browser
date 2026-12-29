@@ -32,6 +32,10 @@ test("only the ways that work are offered, and an account wants the right origin
  for(const method of ["POST","DELETE"])assert.equal((await handleAccount(new Request("https://dust.example/api/v1/account/keys",{method,headers:{origin:"https://evil.example"}}),env)).status,403);
  assert.equal((await handleAccount(new Request("https://dust.example/api/v1/account",{headers:{authorization:"Bearer dust_"+"a".repeat(43)}}),env)).status,403,"a key of Dust doesn't open the account");
 });
+test("only Dust itself gets a session for its key, never a page",async()=>{
+ const ask=(headers:Record<string,string>,method="POST")=>handleAccount(new Request("https://dust.example/api/v1/account/session",{method,headers}),env).then(r=>r.status),key="Bearer dust_"+"a".repeat(43);
+ assert.deepEqual([await ask({authorization:key,origin:"https://dust.example"}),await ask({authorization:key,"sec-fetch-site":"same-origin"}),await ask({authorization:key},"GET"),await ask({}),await ask({authorization:"Bearer other"})],[403,403,405,401,401]);
+});
 test("the guard turns away other websites and sends strangers to the sign-in page",()=>{
  const go=(path:string,init:ConstructorParameters<typeof NextRequest>[1]={})=>proxy(new NextRequest("https://dust.example"+path,init));
  assert.equal(go("/api/v1/ai/chat",{method:"POST",headers:{"sec-fetch-site":"cross-site"}}).status,403);

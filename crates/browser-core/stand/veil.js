@@ -102,5 +102,5 @@ const veil = (() => {
     const frame = pile[at].getBoundingClientRect();
     for (const n of pile.slice(0, at)) { const r = n.getBoundingClientRect(); if (empty(n) && r.width >= frame.width * .7 && r.height >= frame.height * .6) aside(n); }
   }, { capture: true, passive: true });
-  return { refuse: bad => refused.push(bad) };
+  return { refuse: bad => refused.push(bad), hide };
 })();

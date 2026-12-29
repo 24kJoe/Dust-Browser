@@ -11,12 +11,16 @@ const LOOK: Duration = Duration::from_secs(30 * 60);
 const AGAIN: Duration = Duration::from_secs(10 * 60);
 /// Nobody is asked for anything in the first minutes.
 const SETTLED: Duration = Duration::from_secs(10 * 60);
+/// A website that forgets its sessions at once is not asked again and again.
+const ENTER_AGAIN: Duration = Duration::from_secs(60);
 const SETTINGS: &str = "/api/v1/account/settings";
 
 /// What there is of it while Dust is open.
 #[derive(Default)]
 pub(super) struct Joined {
     asked: Option<Instant>,
+    /// When a session for the website was asked for last.
+    entered: Option<Instant>,
     busy: bool,
     /// Why the last try led to nothing, as a word for the interface.
     said: &'static str,
@@ -35,6 +39,11 @@ pub enum AccountNews {
     Copy(Option<(u32, Vec<u8>)>),
     Sent { mark: String, answer: Option<(u32, Vec<u8>)> },
     Rated { window: WindowId, ok: bool },
+    /// Nobody is signed in on the website in this tab.
+    Outside(TabId),
+    Session { tab: TabId, answer: Option<(u32, Vec<u8>)> },
+    /// The tab has its session.
+    Inside(TabId),
 }
 
 /// Settings and bookmarks never end up in a message about a mistake.
@@ -162,6 +171,49 @@ impl App {
         }
     }
 
+    /// Whether a tab shows Dust's own website, where the account of this Dust may be signed in by itself.
+    fn site_in(&mut self, tab: TabId) -> Option<(webview2_com::Microsoft::Web::WebView2::Win32::ICoreWebView2, Url)> {
+        if self.is_guest() || self.assistant.dust_key().is_none() || self.window_of(tab).is_none_or(|w| w.private) {
+            return None;
+        }
+        let t = self.find_tab(tab)?;
+        let url = t.committed.clone().filter(update::is_the_site)?;
+        Some((t.core.clone()?, url))
+    }
+
+    /// A page of the website is there. Who is connected with Dust needn't sign in there once more.
+    pub(super) fn look_for_session(&mut self, tab: TabId) {
+        if self.joined.entered.is_some_and(|at| at.elapsed() < ENTER_AGAIN) {
+            return;
+        }
+        let Some((core, url)) = self.site_in(tab) else { return };
+        let to = dispatcher().0 as isize;
+        let _ = engine::has_session(&core, &url, move |has| if !has {
+            tell_from_afar(to, Distant::Account(AccountNews::Outside(tab)));
+        });
+    }
+
+    fn enter(&mut self, tab: TabId, body: &serde_json::Value) {
+        let (Some(name), Some(value), Some(expires)) = (body["name"].as_str(), body["value"].as_str(), body["expires"].as_u64()) else { return };
+        let Some((core, url)) = self.site_in(tab).filter(|_| name.ends_with("better-auth.session_token")) else { return };
+        let to = dispatcher().0 as isize;
+        let _ = engine::keep_session(&core, &url, name, value, expires, move |done| if done {
+            tell_from_afar(to, Distant::Account(AccountNews::Inside(tab)));
+        });
+    }
+
+    /// Only the page that asks to sign in has nothing more to say. It gives way to the one that was wanted.
+    fn entered(&mut self, tab: TabId) {
+        let Some((_, url)) = self.site_in(tab) else { return };
+        let Some(before) = url.path().trim_end_matches('/').strip_suffix("/sign-in") else { return };
+        let wanted = url.query_pairs().find(|(name, _)| name == "next").map(|(_, to)| to.into_owned());
+        let to = wanted.filter(|to| account::is_page(to)).unwrap_or_else(|| format!("{before}/account"));
+        let Ok(to) = url.join(&to) else { return };
+        if let Some(t) = self.find_tab(tab) {
+            t.navigate(to);
+        }
+    }
+
     fn take_key(&mut self, window: WindowId, key: &str) -> bool {
         let Some(sealed) = seal::seal(key) else {
             self.notice(window, "Windows couldn't seal the key, so it wasn't kept.");
@@ -263,6 +315,20 @@ impl App {
             }
             // Disconnected while the answer was on its way.
             _ if self.assistant.dust_key().is_none() => self.joined.busy = false,
+            AccountNews::Outside(tab) => {
+                let Some(key) = self.assistant.dust_key().and_then(seal::open).filter(|_| self.joined.entered.is_none_or(|at| at.elapsed() >= ENTER_AGAIN)) else { return };
+                self.joined.entered = Some(Instant::now());
+                ask("POST", "/api/v1/account/session".into(), Some(key), Some("{}".into()), move |answer| AccountNews::Session { tab, answer });
+            }
+            AccountNews::Session { tab, answer } => match answer {
+                Some((200, body)) => self.enter(tab, &read(&body)),
+                Some((401, _)) => {
+                    self.leave_account();
+                    self.joined.said = "key";
+                }
+                _ => {}
+            },
+            AccountNews::Inside(tab) => self.entered(tab),
             AccountNews::Copy(answer) => {
                 self.joined.busy = false;
                 self.joined.said = "";

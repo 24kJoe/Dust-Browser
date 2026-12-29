@@ -1087,6 +1087,9 @@ impl App {
             Event::Finished { tab, id, ok, status, http } => {
                 self.too_many();
                 self.finished(tab, id, ok, status);
+                if ok {
+                    self.look_for_session(tab);
+                }
                 self.explain(tab, ok, status, http);
             }
             Event::Changed(tab) => {
@@ -1391,7 +1394,7 @@ impl App {
                             let _ = engine::before_next(&core, &script);
                         }
                         crate::guard::asked(id, url);
-                        let _ = core.Navigate(&HSTRING::from(url.as_str()));
+                        crate::guard::open(&core, id, url);
                     }
                     t.controller = Some(controller);
                     t.core = Some(core);
@@ -2569,6 +2572,9 @@ impl App {
                     problems::started(began);
                 }
                 let Some(w) = self.window(id) else { return };
+                if let Some((_, page)) = &w.ui {
+                    crate::guard::learn_name(page);
+                }
                 let again = std::mem::replace(&mut w.ready, true);
                 window::started(hwnd);
                 w.last_state.clear();

@@ -1,0 +1,4 @@
+Video players and other websites that refused Dust, or said that the session had ended, work now.
+Websites whose work in the background never began while ads were blocked load again.
+Fewer websites notice that ads are blocked, also on the first page of a new tab.
+Connected to your account in Dust, you are signed in on Dust's website by itself.

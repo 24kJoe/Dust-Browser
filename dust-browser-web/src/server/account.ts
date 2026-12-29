@@ -3,7 +3,8 @@ import {z} from "zod";
 import {database,authConfigured,type Environment} from "./db/client";
 import {createAuth,offered} from "./auth";
 import {canMail} from "./mail";
-import {accessKeys,account,settingsCopies,user} from "./db/schema";
+import {accessKeys,account,session as sessions,settingsCopies,user} from "./db/schema";
+import {handleEnter,madeBy} from "./enter";
 import {fail,originAllowed,readBytes,readJson,respond,sha256} from "./http";
 import {count} from "./limits";
 import {handleCopy} from "./copies";
@@ -29,7 +30,8 @@ export async function handleAccount(req:Request,env:Environment){
  const path=new URL(req.url).pathname.replace(/\/$/,""),method=req.method;
  if(path==="/api/v1/account/ways"&&method==="GET")return respond({ready:authConfigured(env),...offered(env),reset:canMail(env)});
  if(!authConfigured(env))return fail(503,"AUTH_NOT_CONFIGURED","Accounts are not set up here.");
- // The one part that Dust itself may use, with its key.
+ // The two parts that Dust itself may use, with its key.
+ if(path==="/api/v1/account/session")return handleEnter(req,env);
  if(path==="/api/v1/account/settings"&&req.headers.get("authorization"))return handleCopy(req,env);
  if(method!=="GET"&&!originAllowed(req,env))return fail(403,"ORIGIN_DENIED","Request origin is not permitted.");
  // An account is only managed from the website, never with a key that was handed to a program.
@@ -70,6 +72,7 @@ export async function handleAccount(req:Request,env:Environment){
   if(path==="/api/v1/account/keys"&&method==="DELETE"){
    let raw;try{raw=z.object({id:z.uuid()}).strict().parse(await readJson(req,1024))}catch{return fail(400,"INVALID_BODY","Invalid key.")}
    const gone=await db.delete(accessKeys).where(and(eq(accessKeys.id,raw.id),eq(accessKeys.userId,me))).returning({id:accessKeys.id});
+   if(gone.length)await db.delete(sessions).where(and(eq(sessions.userId,me),eq(sessions.userAgent,madeBy(raw.id))));
    return gone.length?respond({ok:true}):fail(404,"NOT_FOUND","Key not found.");
   }
   if(path==="/api/v1/account/picture"&&(method==="POST"||method==="DELETE")){

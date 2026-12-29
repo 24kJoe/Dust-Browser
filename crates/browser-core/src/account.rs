@@ -193,6 +193,11 @@ impl Copy {
     }
 }
 
+/// Whether this is a page of the same website, and nothing that could lead to another one.
+pub fn is_page(path: &str) -> bool {
+    path.len() <= 200 && path.starts_with('/') && !path.starts_with("//") && !path.contains("sign-in") && !path.starts_with("/api/") && path.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '/' | '_' | '-'))
+}
+
 /// The key that the website gives out.
 pub fn is_key(key: &str) -> bool {
     key.strip_prefix("dust_").is_some_and(|k| k.len() == 43 && k.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_'))

@@ -4,7 +4,7 @@ version = "0.1.0"
 edition = "2024"
 
 [dependencies]
-adblock = { version = "0.12.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
+adblock = { version = "0.12.6", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling", "css-validation"] }
 base64 = "0.22"
 percent-encoding = "2"
 serde = { version = "1", features = ["derive"] }
