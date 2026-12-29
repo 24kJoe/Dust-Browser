@@ -51,7 +51,7 @@ Nobody has used it by hand on a MacBook yet, and the first opening with "Open An
 
 The installer has about 170 MB. GitHub takes no file above 100 MB into a repository, so it can't lie in the website like the one for Windows. It goes to GitHub Releases, where nobody needs an account to download it and it stays.
 
-1. Push a tag like `mac-v0.15.2`, with the version in `crates/dust-mac/Cargo.toml`. This publishes: `.github/workflows/mac-release.yml` builds Dust, runs every test on a Mac, and makes the release if they pass.
+1. Push a tag like `mac-v0.15.2`, with the version in `crates/dust-mac/Cargo.toml`. This publishes: `.github/workflows/mac-release.yml` takes the installer that `mac.yml` made, installed and started on a Mac from the same code, and makes the release with it. It doesn't look at the browsing tests: read those first, and name what fails in `shipping/notes-mac.md`.
 2. `node shipping/mac-site.mjs --version=0.15.2 --test` fetches the published file, checks it and tells the website about it. Without `--test` the website no longer calls it a test version.
 3. Deploy the website. Its address `/api/v1/downloads/mac` always leads to the newest installer.
 

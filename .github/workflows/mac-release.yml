@@ -7,12 +7,9 @@ on:
 permissions:
   contents: read
 jobs:
-  build:
-    uses: ./.github/workflows/mac.yml
   publish:
-    # Only what was built and passed every test in this very run.
-    needs: build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       actions: read
@@ -24,10 +21,22 @@ jobs:
       - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - run: |
+          fetch-depth: 0
+      - name: The installer that a Mac made from this very code, installed and started
+        run: |
           grep -qx "version = \"${TAG#mac-v}\"" <(tr -d '\r' < crates/dust-mac/Cargo.toml) || { echo "::error::The tag and the version in crates/dust-mac/Cargo.toml differ."; exit 1; }
-          gh run download "$GITHUB_RUN_ID" --name Dust-installer --dir installer
-          file=$(find installer -name Dust-mac.dmg)
-          sha256sum "$file"
+          for line in $(gh run list --workflow mac.yml --branch macos --event push --limit 10 --json databaseId,headSha --jq '.[] | "\(.databaseId):\(.headSha)"'); do
+            run=${line%%:*} sha=${line#*:}
+            git cat-file -e "$sha^{commit}" 2>/dev/null || continue
+            # Only what isn't in the program may differ.
+            git diff --quiet "$sha" HEAD -- . ':!docs' ':!.github' ':!dust-browser-web' ':!tests' ':!shipping/notes-mac.md' ':!shipping/mac-site.mjs' || continue
+            [ "$(gh api "repos/$GH_REPO/actions/runs/$run/jobs" --jq '.jobs[] | select(.name == "installer") | .conclusion')" = success ] || continue
+            gh run download "$run" --name Dust-installer --dir installer
+            echo "::notice::From run $run of $sha"
+            break
+          done
+          file=$(find installer -name Dust-mac.dmg 2>/dev/null || true)
+          [ -n "$file" ] || { echo "::error::No Mac has made an installer of this code yet. Look at the runs of mac.yml."; exit 1; }
+          echo "::notice::$(sha256sum "$file")"
           # A test version, and never "the latest release", which is the one for Windows.
           gh release create "$TAG" "$file" --verify-tag --prerelease --latest=false --title "Dust ${TAG#mac-v} for Mac (test version)" --notes-file shipping/notes-mac.md

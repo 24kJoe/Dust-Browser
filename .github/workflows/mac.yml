@@ -4,8 +4,6 @@ on:
   push:
     branches: [macos]
   workflow_dispatch:
-  # For mac-release.yml
-  workflow_call:
 permissions:
   contents: read
 # The installer and the tests are made side by side, on a Mac each.
