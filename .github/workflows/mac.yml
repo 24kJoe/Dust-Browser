@@ -3,6 +3,8 @@ name: Mac
 on:
   push:
     branches: [macos]
+    # Nothing of these is in the program, and Macs are rare.
+    paths-ignore: [tests/mac-open.sh, .github/workflows/mac-open.yml, docs/**, dust-browser-web/**]
   workflow_dispatch:
 permissions:
   contents: read

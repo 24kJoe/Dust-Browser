@@ -36,19 +36,19 @@ finish; rm -rf "$HOME/Library/Application Support/Dust" "$app"
 hdiutil attach "$image" -nobrowse -quiet -mountpoint "$out/disk" && cp -R "$out/disk/Dust.app" /Applications/ && hdiutil detach "$out/disk" -quiet
 say "Gatekeeper on Dust: $(spctl -a -vv "$app" 2>&1 | tr '\n' ' ')"
 
+# As a browser marks what it downloaded, and the person chose Open Anyway: 0040 is the mark of that choice.
+xattr -r -w com.apple.quarantine "01c1;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
+opened "downloaded-and-allowed" 90
+say "it runs from: $(ps -o command= -p "$(main)" 2>/dev/null)"
+[ -f "$HOME/Library/Application Support/Dust/Engine/chromium.log" ] && { say "--- chromium.log"; tail -15 "$HOME/Library/Application Support/Dust/Engine/chromium.log" | cut -c1-250 | tee -a "$out/said.txt"; }
+finish; xattr -dr com.apple.quarantine "$app"; rm -rf "$HOME/Library/Application Support/Dust"
+
 opened "first-start" 60
 osascript -e "ignoring application responses" -e "tell application id \"$id\" to quit" -e "end ignoring" >/dev/null 2>&1
 ended "quit-ends-it" 15; finish
 opened "second-start" 30; finish
 opened "start-after-it-was-killed" 30; finish
 
-# As a browser marks what it downloaded, and the person chose Open Anyway: 0040 is the mark of that choice.
-xattr -r -w com.apple.quarantine "01c1;$(printf %x "$(date +%s)");Safari;$(uuidgen)" "$app"
-rm -rf "$HOME/Library/Application Support/Dust"
-opened "downloaded-and-allowed" 90
-say "it runs from: $(ps -o command= -p "$(main)" 2>/dev/null)"
-[ -f "$HOME/Library/Application Support/Dust/Engine/chromium.log" ] && { say "--- chromium.log"; tail -15 "$HOME/Library/Application Support/Dust/Engine/chromium.log" | cut -c1-250 | tee -a "$out/said.txt"; }
-finish
 log show --last 4m --style compact --predicate 'eventMessage CONTAINS[c] "Dust" AND (process == "syspolicyd" OR process == "launchservicesd" OR process == "amfid" OR process == "CoreServicesUIAgent" OR process == "ReportCrash")' 2>/dev/null | grep -iE "den|fail|error|timeout|hang|crash|reject|translocat" | cut -c1-260 | tail -25 > "$out/system.txt"
 ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i dust >> "$out/system.txt"
 exit $failed
