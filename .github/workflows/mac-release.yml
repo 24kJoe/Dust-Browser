@@ -1,0 +1,33 @@
+# Publishes the Mac's installer at GitHub Releases, for everybody. Only pushing a tag like mac-v0.15.2 starts it.
+# The tag must not read as a version by itself: Dust on Windows looks through the same releases for its updates.
+name: Mac release
+on:
+  push:
+    tags: ["mac-v[0-9]*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    uses: ./.github/workflows/mac.yml
+  publish:
+    # Only what was built and passed every test in this very run.
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: |
+          grep -qx "version = \"${TAG#mac-v}\"" <(tr -d '\r' < crates/dust-mac/Cargo.toml) || { echo "::error::The tag and the version in crates/dust-mac/Cargo.toml differ."; exit 1; }
+          gh run download "$GITHUB_RUN_ID" --name Dust-installer --dir installer
+          file=$(find installer -name Dust-mac.dmg)
+          sha256sum "$file"
+          # A test version, and never "the latest release", which is the one for Windows.
+          gh release create "$TAG" "$file" --verify-tag --prerelease --latest=false --title "Dust ${TAG#mac-v} for Mac (test version)" --notes-file shipping/notes-mac.md

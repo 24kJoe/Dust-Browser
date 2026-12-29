@@ -16,7 +16,9 @@ export function parseDevice(ua:string,hints?:BrowserHints,userPlatform=""):Devic
 }
 export async function detectDevice():Promise<DeviceInfo>{
  const nav=navigator as Navigator & {userAgentData?:BrowserHints};
- const hints=nav.userAgentData,device=parseDevice(nav.userAgent,hints,nav.platform);
+ const hints=nav.userAgentData,found=parseDevice(nav.userAgent,hints,nav.platform);
+ // An iPad says that it is a Mac. No Mac has a touch screen.
+ const device:DeviceInfo=found.platform==="macos"&&nav.maxTouchPoints>1?{...found,platform:"other"}:found;
  // Browser permission and privacy settings can limit this signal. Never infer a CPU from an undecidable UA.
  try{const high=await hints?.getHighEntropyValues?.(["architecture","bitness"]);if(high?.bitness==="64"&&high.architecture==="arm")return {...device,arch:"arm64"};if(high?.bitness==="64"&&high.architecture==="x86")return {...device,arch:"x64"};}catch{}
  return device;

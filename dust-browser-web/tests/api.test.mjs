@@ -40,3 +40,26 @@ test("a slow GitHub never holds up what this site has itself",async()=>{
  const all=await allReleases({DUST_RELEASE_REPOSITORY:"slow/one"},()=>new Promise(()=>{}),here);
  assert.deepEqual(all.map(r=>r.version),["1.0.0"]);assert.ok(Date.now()-at<3000);
 });
+const onMac={version:"1.2.0",test:true,publishedAt:"2026-12-29T00:00:00Z",name:"Dust-mac.dmg",url:"https://github.com/24kJoe/Dust-Browser/releases/download/mac-v1.2.0/Dust-mac.dmg",size:100,sha256:"c".repeat(64)};
+const askMac=(path,mac=onMac,list=here)=>handleApi(new Request("https://dust.test/api/v1/"+path),{},list,mac);
+test("one address leads straight to the Mac's installer, and nowhere else",async()=>{
+ const r=await askMac("downloads/mac");assert.equal(r.status,302);assert.equal(r.headers.get("location"),onMac.url);
+ assert.equal((await askMac("downloads/mac",null)).status,404);
+ for(const url of ["https://example.com/Dust-mac.dmg","https://github.com/someone/else/releases/download/v1/Dust-mac.dmg","javascript:alert(1)"])assert.equal((await askMac("downloads/mac",{...onMac,url})).status,404,url);
+});
+test("nothing for the Mac ever reaches the updates of Windows",async t=>{
+ // The newest release at GitHub is the Mac's. Neither its tag nor its file may count as a version of Dust for Windows.
+ const raw={tag_name:"mac-v1.2.0",published_at:"2026-12-29T00:00:00Z",html_url:"https://github.com/24kJoe/Dust-Browser/releases/tag/mac-v1.2.0",assets:[{name:onMac.name,size:100,browser_download_url:onMac.url}]};
+ assert.equal(normalizeRelease(raw),null);
+ t.mock.method(globalThis,"fetch",async()=>Response.json([raw]));
+ const feed=await(await askMac("updates/feed")).json();assert.deepEqual(feed.map(r=>r.tag_name),["v1.1.0"]);assert.doesNotMatch(JSON.stringify(feed),/mac|dmg/i);
+ assert.equal((await(await askMac("releases/latest")).json()).release.version,"1.1.0");
+ assert.equal((await(await askMac("updates/check?version=1.1.0&platform=windows&arch=x64&channel=beta")).json()).available,false);
+ // Even one that was put into the wrong list by mistake.
+ const wrong=[{...here[0],version:"1.2.0",files:[{...file,name:"Dust-mac.dmg",platform:"macos",arch:"arm64"}]},...here];
+ assert.deepEqual(updateFeed("https://dust.test",wrong).map(r=>r.tag_name),["v1.1.0"]);
+});
+test("what the site says of the Mac's installer is whole, or nothing at all",()=>{
+ const said=JSON.parse(readFileSync(new URL("../src/lib/mac-release.json",import.meta.url),"utf8"));if(said===null)return;
+ assert.match(said.version,/^\d+\.\d+\.\d+$/);assert.equal(said.url,"https://github.com/24kJoe/Dust-Browser/releases/download/mac-v"+said.version+"/"+said.name);assert.match(said.sha256,/^[a-f0-9]{64}$/);assert.ok(said.size>50_000_000);assert.equal(typeof said.test,"boolean");
+});

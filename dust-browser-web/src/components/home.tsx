@@ -4,7 +4,8 @@ import {useEffect,useState,type CSSProperties} from "react";
 import Link from "./site-context";
 import {ArrowUpRight,Check} from "lucide-react";
 import {Ring,useSite} from "./site";
-import {WindowsMark} from "./dust-preview";
+import {GetDust,useMac} from "./get-dust";
+import {macRelease} from "@/lib/mac-release";
 import {articlePath} from "@/lib/article-url";
 import {posts} from "@/lib/blog-content";
 import {faq} from "@/lib/faq";
@@ -38,7 +39,7 @@ function Hero(){
   <div className="hero-words">
    <h1 data-arrive>{t("Your browser. Your space.","متصفحك. مساحتك.","Tu navegador. Tu espacio.")}</h1>
    <div className="hero-side" data-arrive><p>{t("Dust is a free Windows 11 browser that keeps work, study and home apart in one window, clears ads out of the way, and looks the way you like.","Dust متصفح مجاني لويندوز 11 يفصل بين العمل والدراسة والبيت في نافذة واحدة، ويبعد الإعلانات عن طريقك، ويظهر بالشكل الذي تحبه.","Dust es un navegador gratis para Windows 11 que separa trabajo, estudios y casa en una sola ventana, quita los anuncios de en medio y se ve como tú quieras.")}</p>
-    <div className="hero-actions"><Link href="/download?start=1" className="product-download-button"><WindowsMark size={18}/>{t("Download for Windows","حمّل لويندوز","Descargar para Windows")}</Link><Link href="/whats-new" className="button secondary">{t("What's new","الجديد","Novedades")}</Link></div></div>
+    <div className="hero-actions"><GetDust/><Link href="/whats-new" className="button secondary">{t("What's new","الجديد","Novedades")}</Link></div></div>
   </div>
   <div className="hero-stage"><Orbit/>
    <div className="hero-window" data-arrive>{looks.map((l,i)=>known.includes(i)&&<img key={l.id} src={file(l.id)} width={1264} height={851} data-on={i===at} aria-hidden={i!==at} alt={i===at?t("Dust with the theme "+l.name[0],"Dust بثيم "+l.name[1],"Dust con el tema "+l.name[2]):""} fetchPriority={i===0?"high":"low"}/>)}</div>
@@ -65,7 +66,7 @@ function Bring(){
 }
 
 export default function Home(){
- const {t}=useSite();
+ const {t}=useSite(),mac=useMac();
  const wall=(items:readonly (typeof looks)[number][])=>items.map(l=><img key={l.id} src={"/shots/"+l.id+".webp"} width={1264} height={851} loading="lazy" alt=""/>);
  const more=[
   [t("Fewer ads, fewer traps","إعلانات أقل وفخاخ أقل","Menos anuncios y trampas"),t("Ads, trackers and fake \u201cprove you are human\u201d pages are stopped on your computer. One click lets a site show everything.","الإعلانات والمتتبعات وصفحات «أثبت أنك إنسان» المزيفة تتوقف على جهازك. ونقرة واحدة تسمح لموقع بعرض كل شيء.","Los anuncios, rastreadores y falsas pruebas de «no soy un robot» se detienen en tu equipo. Un clic permite todo en un sitio."),"/privacy-protection"],
@@ -84,6 +85,6 @@ export default function Home(){
    <Accordion items={faq.slice(0,6).map(q=>({id:q.id,title:t(...q.question),body:<p>{t(...q.answer)}</p>}))}/></section>
   <section className="home-pair" data-reveal><div className="home-news-head"><h2>{t("From the blog","من المدونة","Del blog")}</h2><Link className="go" href="/blog">{t("All articles","كل المقالات","Todos los artículos")}<ArrowUpRight size={17}/></Link></div>
    <div className="home-posts">{posts.slice(0,3).map(p=><Link key={p.id} href={articlePath(p.id)}><h3>{t(p.title[0],p.title[1],p.title[2])}</h3><p>{t(p.description[0],p.description[1],p.description[2])}</p></Link>)}</div></section>
-  <section className="home-end"><Ring/><h2 data-reveal>{t("Try it today","جرّبه اليوم","Pruébalo hoy")}</h2><p>{t("6 MB, free, and no account needed.","6 ميجابايت، مجاني، ومن دون حساب.","6 MB, gratis y sin cuenta.")}</p><Link href="/download?start=1" className="product-download-button"><WindowsMark size={18}/>{t("Download for Windows","حمّل لويندوز","Descargar para Windows")}</Link></section>
+  <section className="home-end"><Ring/><h2 data-reveal>{t("Try it today","جرّبه اليوم","Pruébalo hoy")}</h2><p>{mac&&macRelease?t("For Macs with an Apple chip. Free, and no account needed.","لأجهزة ماك بشريحة Apple. مجاني، ومن دون حساب.","Para Mac con chip de Apple. Gratis y sin cuenta."):t("6 MB, free, and no account needed.","6 ميجابايت، مجاني، ومن دون حساب.","6 MB, gratis y sin cuenta.")}</p><GetDust/></section>
  </div>;
 }

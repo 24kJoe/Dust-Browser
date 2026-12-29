@@ -3,6 +3,7 @@ import {useEffect,useRef,useState,useSyncExternalStore,type CSSProperties,type R
 import Link from "./site-context";
 import {ArrowDownToLine,BadgeCheck,Check,FileDown,Fingerprint,Globe2,Home,MousePointer2,Search,Sparkles} from "lucide-react";
 import {useSite} from "./site";
+import {GetDust} from "./get-dust";
 import {EditorialReleaseNotes} from "./cms-public";
 import {DustType} from "./dust-type";
 import {stories,storyOf,type Scene} from "@/lib/whats-new";
@@ -87,7 +88,7 @@ export function WhatsNew(){
    <h1 data-arrive>{t("What's new in Dust","الجديد في Dust","Novedades de Dust")} <bdi className="news-number">{story.version}</bdi></h1>
    <DustType text={story.version.replace(/\.0$/,"")}/>
    <p data-arrive>{t(...story.lead)}</p>
-   <div className="modern-hero-actions" data-arrive>{updated?<a href="#news-first" className="button primary">{t("See what changed","شاهد ما تغيّر","Ver los cambios")}</a>:<Link href="/download?start=1" className="product-download-button"><ArrowDownToLine size={18}/>{t("Download for Windows","حمّل لويندوز","Descargar para Windows")}</Link>}<Link href="/releases" className="button secondary modern-secondary">{t("All versions","كل الإصدارات","Todas las versiones")}</Link></div>
+   <div className="modern-hero-actions" data-arrive>{updated?<a href="#news-first" className="button primary">{t("See what changed","شاهد ما تغيّر","Ver los cambios")}</a>:<GetDust/>}<Link href="/releases" className="button secondary modern-secondary">{t("All versions","كل الإصدارات","Todas las versiones")}</Link></div>
   </section>
   <div id="news-first">{story.parts.map((part,i)=>{const View=scenes[part.scene];return <section key={part.scene} className={"news-part"+(i%2?" swap":"")} data-reveal><div className="news-words"><h2>{t(...part.title)}</h2><p>{t(...part.text)}</p></div><View/></section>})}</div>
   <section className="news-more" data-reveal><h2>{t("And also","وأيضًا","Y además")}</h2><ul>{story.more.map(w=><li key={w[0]}><Check size={18}/>{t(...w)}</li>)}</ul></section>

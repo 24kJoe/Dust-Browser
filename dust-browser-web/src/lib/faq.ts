@@ -1,4 +1,5 @@
 import type {Localized} from "./blog-content";
+import {macRelease} from "./mac-release";
 /** The questions people ask first. The homepage and /faq show them, and lib/seo.ts tells search engines and assistants the same words. */
 export const faq:{id:string;question:Localized;answer:Localized}[]=[
  {id:"what",question:["What is Dust?","ما هو Dust؟","¿Qué es Dust?"],answer:[
@@ -9,7 +10,10 @@ export const faq:{id:string;question:Localized;answer:Localized}[]=[
   "Yes. Dust is free to download and use, and you don't need an account.",
   "نعم. تحميل Dust واستخدامه مجانيان، ولا تحتاج إلى حساب.",
   "Sí. Descargar y usar Dust es gratis, y no necesitas una cuenta."]},
- {id:"windows",question:["Which computers does Dust run on?","على أي أجهزة يعمل Dust؟","¿En qué equipos funciona Dust?"],answer:[
+ {id:"windows",question:["Which computers does Dust run on?","على أي أجهزة يعمل Dust؟","¿En qué equipos funciona Dust?"],answer:macRelease?[
+  "Dust runs on Windows 11 computers with a 64-bit Intel or AMD processor (x64), and on Macs with an Apple chip (M1 or newer) and macOS 13 or later. The Mac version is new and can do less than the one for Windows. There is no version for Linux or phones.",
+  "يعمل Dust على أجهزة ويندوز 11 بمعالج Intel أو AMD من فئة 64 بت (x64)، وعلى أجهزة ماك بشريحة Apple (M1 أو أحدث) ونظام macOS 13 أو أحدث. نسخة ماك جديدة وفيها مميزات أقل من نسخة ويندوز. لا توجد نسخة لنظام Linux أو الهواتف.",
+  "Dust funciona en equipos con Windows 11 y un procesador Intel o AMD de 64 bits (x64), y en Mac con chip de Apple (M1 o posterior) y macOS 13 o posterior. La versión para Mac es nueva y hace menos que la de Windows. No hay versión para Linux ni móviles."]:[
   "Dust runs on Windows 11 computers with a 64-bit Intel or AMD processor (x64). There is no version for macOS, Linux or phones.",
   "يعمل Dust على أجهزة ويندوز 11 بمعالج Intel أو AMD من فئة 64 بت (x64). لا توجد نسخة لنظام macOS أو Linux أو الهواتف.",
   "Dust funciona en equipos con Windows 11 y un procesador Intel o AMD de 64 bits (x64). No hay versión para macOS, Linux ni móviles."]},

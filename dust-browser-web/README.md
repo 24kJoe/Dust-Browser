@@ -37,8 +37,9 @@ Dust asks the address that it was built with for updates: `SITE` in `crates/brow
 - GET /api/v1/updates/manifest
 - GET /api/v1/updates/feed (what an installed Dust reads)
 - GET /api/v1/downloads/start?version=…&channel=…&asset=… (saves the installer)
+- GET /api/v1/downloads/mac (saves the newest Dust-mac.dmg, which lies at GitHub Releases)
 
-Installers live in `public/downloads` and are listed in `src/lib/hosted-releases.json`. Don't edit these by hand: `node shipping/site.mjs` in the browser project checks the signature and writes them.
+Installers live in `public/downloads` and are listed in `src/lib/hosted-releases.json`. Don't edit these by hand: `node shipping/site.mjs` in the browser project checks the signature and writes them. The Mac's installer is too large for that. It is published at GitHub under a tag like `mac-v0.15.2`, and `node shipping/mac-site.mjs` writes `src/lib/mac-release.json` after checking the published file. Without that file's contents (`null`) the site speaks of Windows only.
 
 See docs/admin-setup.md for content, support and admin API endpoints. See docs/desktop-integration.md, docs/research.md and docs/site-audit.md. Custom website controls live in `src/components/ui`, using semantic HTML and accessible keyboard interactions. The pictures in `public/shots` are of the real program. User-facing planned features are explicitly distinguished from existing behavior. Formal privacy and terms need owner review.
 

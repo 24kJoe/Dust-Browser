@@ -44,3 +44,22 @@ mistakes in types, and says nothing about whether the app works.
 ## What has been tried on which Mac
 
 Nothing so far. The code has only been checked and its logic tested on Windows.
+
+## Giving it to people
+
+The installer has about 170 MB. GitHub takes no file above 100 MB into a repository, so it can't lie in the website like the one for Windows. It goes to GitHub Releases, where nobody needs an account to download it and it stays.
+
+1. Push a tag like `mac-v0.15.2`, with the version in `crates/dust-mac/Cargo.toml`. This publishes: `.github/workflows/mac-release.yml` builds Dust, runs every test on a Mac, and makes the release if they pass.
+2. `node shipping/mac-site.mjs --version=0.15.2 --test` fetches the published file, checks it and tells the website about it. Without `--test` the website no longer calls it a test version.
+3. Deploy the website. Its address `/api/v1/downloads/mac` always leads to the newest installer.
+
+Dust on Windows looks through the same releases for its updates. It takes only those whose tag is a version and that carry `dust-update.json` with its signature. The Mac's have neither. Tests in `crates/browser-core/src/update.rs` and `dust-browser-web/tests/api.test.mjs` hold on to that.
+
+## Without "Open Anyway"
+
+The Mac asks people to allow Dust by hand because Apple doesn't know it. To end that:
+
+- Membership in the Apple Developer Program, which costs money every year. Only the owner can join, with their own Apple account.
+- A "Developer ID Application" certificate from it, to sign the app and its helpers. `shipping/mac.mjs` signs without one today. It would also need Apple's hardened runtime, with the few exceptions that Chromium needs.
+- Notarization: each installer is sent to Apple, which looks for malware and answers, mostly within minutes. The answer is then attached to the file.
+- The certificate and the key for this belong into the secrets of the repository at GitHub, never into the code.

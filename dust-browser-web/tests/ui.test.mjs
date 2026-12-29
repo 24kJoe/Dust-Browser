@@ -30,7 +30,7 @@ test("what's new tells the version Dust is at, in three languages, and respects 
  for(const s of [page,dust,css])assert.ok(s.includes("prefers-reduced-motion"));
  assert.doesNotMatch(css,/transition:\s*all|\.turned/);
 });
-test("the download button is a plain link to the file",()=>{const s=read("src/components/pages.tsx");assert.ok(s.includes('"/api/v1/downloads/start?"'));assert.ok(s.includes("<DownloadLink main"));assert.ok(read("src/components/home.tsx").includes('/download?start=1'))});
+test("the download button is a plain link to the file",()=>{const s=read("src/components/pages.tsx");assert.ok(s.includes('"/api/v1/downloads/start?"'));assert.ok(s.includes("<DownloadLink main"));assert.ok(read("src/components/home.tsx").includes("<GetDust/>"));assert.ok(read("src/components/get-dust.tsx").includes('/download?start=1'))});
 test("the header and its menus can turn round halfway: they are moved by transitions, never by keyframes",()=>{
  const site=read("src/components/site.tsx"),css=read("src/app/fresh.css");
  assert.ok(site.includes('data-shown={open}'));assert.ok(site.includes("dataset.away"));

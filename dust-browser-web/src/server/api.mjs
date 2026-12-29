@@ -5,6 +5,8 @@ import semver from "semver";
 import desktopInfo from "../lib/project-data.json" with {type:"json"};
 // Installers that are part of this site, in public/downloads. Written by `node shipping/site.mjs` in the browser project.
 import hosted from "../lib/hosted-releases.json" with {type:"json"};
+// The Mac's installer lies at GitHub. It is never part of the list above, which Dust on Windows updates from.
+import mac from "../lib/mac-release.json" with {type:"json"};
 const REPO="24kJoe/Dust-Browser";
 const channel=z.enum(["stable","beta","nightly"]);
 const platform=z.enum(["windows","macos","linux"]);
@@ -94,7 +96,8 @@ export async function allReleases(env={},fetcher=fetch,list=hosted){
 }
 /** The same shape as GitHub's list, because that is what Dust reads. Dust trusts only the signature in dust-update.sig, never this list. */
 export function updateFeed(origin,list=hosted){
- return list.filter(r=>r.files.length).map(r=>({tag_name:"v"+r.version,draft:false,prerelease:r.channel!=="stable",published_at:r.publishedAt,
+ // Only Dust on Windows reads this, so nothing for another system may ever be in it.
+ return list.map(r=>({...r,files:r.files.filter(f=>f.platform==="windows")})).filter(r=>r.files.length).map(r=>({tag_name:"v"+r.version,draft:false,prerelease:r.channel!=="stable",published_at:r.publishedAt,
   assets:[...r.files.map(f=>f.name),"dust-update.json","dust-update.sig"].map(name=>({name,browser_download_url:origin+"/downloads/"+r.version+"/"+name}))}));
 }
 const originOf=(env,url)=>{try{const u=new URL(config(env,"DUST_SITE_URL")||url.origin);return u.origin}catch{return url.origin}};
@@ -115,14 +118,14 @@ async function getSignedManifest(env,fetcher=fetch){
  const repo=githubRepo(env);if(data.artifacts.some(a=>!approvedDownloadUrl(a.url,env,repo)||a.notesUrl&&!approvedDownloadUrl(a.notesUrl,env,repo)))throw Error("INVALID_ARTIFACT_URL");
  return {envelope:e,data};
 }
-export async function handleApi(req,env={},releasesHere=hosted){
+export async function handleApi(req,env={},releasesHere=hosted,macHere=mac){
  const url=new URL(req.url),path=url.pathname.replace(/\/$/,"");
  if(path==="/api/v1/problems")return handleProblem(req,env);
  if(path==="/api/v1/metrics/report")return handleMetricReport(req,env);
  if(!["GET","HEAD"].includes(req.method))return error(405,"METHOD_NOT_ALLOWED","Only GET and HEAD are supported.");
  if(path==="/api/v1/health")return response({status:"ok",apiVersion:1,updatesConfigured:!!(config(env,"DUST_UPDATE_MANIFEST_URL")&&config(env,"DUST_UPDATE_PUBLIC_KEY")),hostedReleases:releasesHere.length},200,{"Cache-Control":"no-store"});
  if(path==="/api/v1/product")return response({product:"Dust Browser",...desktopInfo});
- if(path==="/api/v1/compatibility")return response({platforms:[{platform:"windows",minimumOS:"Windows 11",runtime:"WebView2",architectures:"Only as declared by published artifacts"}]});
+ if(path==="/api/v1/compatibility")return response({platforms:[{platform:"windows",minimumOS:"Windows 11",runtime:"WebView2",architectures:"Only as declared by published artifacts"},...(macHere?[{platform:"macos",minimumOS:"macOS 13",runtime:"Chromium",architectures:"arm64"}]:[])]});
  if(path==="/api/v1/updates/feed")return response(updateFeed(originOf(env,url),releasesHere));
  if(path==="/api/v1/updates/check"||path==="/api/v1/updates/manifest"){
  let query=null;
@@ -136,6 +139,11 @@ export async function handleApi(req,env={},releasesHere=hosted){
  }
  try{const {envelope,data}=await getSignedManifest(env);if(query){const update=selectUpdate(data.artifacts,query.data);if(req.method==="GET"&&optedIn(req)){await recordMetric(env,"update_check",query.data.platform,query.data.channel);if(update)await recordMetric(env,"update_available",query.data.platform,query.data.channel);}return response({currentVersion:query.data.version,available:!!update,update,manifest:envelope,expiresAt:data.expiresAt,sequence:data.sequence},200,{"Cache-Control":"no-store"})}return response(envelope,200,{"Cache-Control":"no-store"})}
  catch(e){return error(503,e instanceof Error&&e.message==="NOT_CONFIGURED"?"UPDATES_NOT_CONFIGURED":"UPDATE_METADATA_UNAVAILABLE","Authenticated update metadata is not available. Do not install updates.")}
+ }
+ if(path==="/api/v1/downloads/mac"){
+  if(!macHere||!validUrl(macHere.url,REPO))return error(404,"DOWNLOAD_NOT_FOUND","There is no Dust for the Mac yet.");
+  if(req.method==="GET"&&url.searchParams.get("measure")!=="0"&&!privacySignal(req)&&!speculative(req))await recordMetric(env,"download_requested","macos",macHere.test?"beta":"stable");
+  return new Response(null,{status:302,headers:{Location:macHere.url,"Cache-Control":"no-store","Referrer-Policy":"no-referrer","X-Content-Type-Options":"nosniff"}});
  }
  if(path==="/api/v1/downloads/start"){
   const parsed=z.object({version,channel,asset:z.string().min(1).max(200)}).safeParse(Object.fromEntries(url.searchParams));

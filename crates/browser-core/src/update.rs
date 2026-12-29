@@ -230,6 +230,24 @@ mod tests {
         assert_eq!([v("1.0.0").channel(), v("1.0.0-beta.1").channel(), v("1.0.0-rc.1").channel()], [Channel::Stable, Channel::Beta, Channel::Nightly]);
     }
 
+    /// The Mac's installer is at GitHub too, beside the releases that this reads.
+    #[test]
+    fn a_release_for_the_mac_is_never_chosen() {
+        let files = |names: &[&str]| names.iter().map(|n| format!(r#"{{"name":"{n}","browser_download_url":"https://x/{n}"}}"#)).collect::<Vec<_>>().join(",");
+        let one = |tag: &str, names: &[&str]| format!(r#"{{"tag_name":"{tag}","draft":false,"assets":[{}]}}"#, files(names));
+        let windows = one("v1.0.0", &["DustSetup-x64.exe", MANIFEST, SIGNATURE]);
+        // As it is published, and with either of the two things wrong that keep it away.
+        for mac in [one("mac-v2.0.0", &["Dust-mac.dmg"]), one("v2.0.0", &["Dust-mac.dmg"]), one("mac-v2.0.0", &["Dust-mac.dmg", MANIFEST, SIGNATURE])] {
+            for channel in [Channel::Stable, Channel::Beta, Channel::Nightly] {
+                let found = choose(format!("[{mac},{windows}]").as_bytes(), channel, &v("0.9.0"), &[]).unwrap().0.unwrap();
+                assert_eq!(found.version, v("1.0.0"), "{mac}");
+                assert_eq!(choose(format!("[{mac}]").as_bytes(), channel, &v("0.9.0"), &[]), Some((None, false)), "{mac}");
+            }
+        }
+        let part = |name: &str| Manifest { version: "2.0.0".into(), notes: String::new(), files: vec![Part { arch: "x64".into(), name: name.into(), size: 1, sha256: "a".repeat(64) }] }.part("x64").is_some();
+        assert_eq!([part("DustSetup-x64.exe"), part("Dust-mac.dmg")], [true, false]);
+    }
+
     #[test]
     fn the_newest_release_of_the_channel_is_chosen() {
         let one = |tag: &str, draft: bool, whole: bool| {
