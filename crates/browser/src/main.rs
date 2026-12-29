@@ -418,7 +418,7 @@ unsafe extern "system" fn dispatcher_proc(hwnd: HWND, message: u32, wparam: WPAR
         }
         WM_TIMER if wparam.0 == MENU_TIMER => post(Event::MenuTick),
         WM_TIMER if wparam.0 == LOOK_TIMER => post(Event::Look),
-        WM_TIMER if matches!(wparam.0, events::STIR_TIMER | events::CROWD_TIMER) => events::woken(wparam.0),
+        WM_TIMER if matches!(wparam.0, events::STIR_TIMER | events::CROWD_TIMER | events::PROGRAM_TIMER) => events::woken(wparam.0),
         WM_TIMER if wparam.0 == FOCUS_TIMER => {
             unsafe {
                 let _ = KillTimer(Some(hwnd), wparam.0);

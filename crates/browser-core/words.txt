@@ -1604,3 +1604,7 @@ The websites you visit | المواقع التي تزورها | Los sitios que v
 Your school or work | مدرستك أو عملك | Tu escuela o trabajo
 Your internet provider | مزود الإنترنت لديك | Tu proveedor de internet
 Files you download stay on this computer | الملفات التي تنزّلها تبقى على هذا الكمبيوتر | Los archivos descargados quedan en este ordenador
+Microsoft SmartScreen isn't sure about this program. It waits for your answer. | ‏Microsoft SmartScreen غير متأكد من هذا البرنامج، وهو ينتظر إجابتك. | Microsoft SmartScreen no está seguro de este programa y espera tu respuesta.
+Answer | إجابة | Responder
+Open any website in this window, then press Answer again. | افتح أي موقع في هذه النافذة، ثم اضغط على إجابة مرة أخرى. | Abre cualquier sitio web en esta ventana y pulsa Responder otra vez.
+The question couldn't be opened. Try again in a moment. | تعذّر فتح السؤال. حاول مرة أخرى بعد قليل. | No se pudo abrir la pregunta. Inténtalo de nuevo en un momento.

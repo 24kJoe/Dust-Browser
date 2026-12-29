@@ -542,7 +542,7 @@ function fillFiles(files) {
   else fileList.querySelector(":scope > .nothing")?.remove();
   // What came by itself goes by itself, unless it asks something or the mouse is on it.
   clearTimeout(fileTimer);
-  if (openedByItself && !files.some(f => f.review)) fileTimer = setTimeout(function gone() { if (root.matches(":hover")) fileTimer = setTimeout(gone, 1500); else send("file", { turn, id: 0, act: "over" }); }, 5000);
+  if (openedByItself && !files.some(f => f.review || f.asks)) fileTimer = setTimeout(function gone() { if (root.matches(":hover")) fileTimer = setTimeout(gone, 1500); else send("file", { turn, id: 0, act: "over" }); }, 5000);
   return before !== fileList.childElementCount;
 }
 function fileRow(id) {
@@ -553,21 +553,22 @@ function fileRow(id) {
   let was = "";
   return { node, show(f) {
     const [glyph, color] = fileKind(f.name);
-    type.textContent = f.review ? "\uE7BA" : glyph;
-    node.dataset.color = f.review ? "yellow" : color;
+    type.textContent = f.review || f.asks ? "\uE7BA" : glyph;
+    node.dataset.color = f.review || f.asks ? "yellow" : color;
     name.textContent = f.name;
     open.title = f.done && !f.missing ? tr("Open {0}", f.name) : f.name;
     about.textContent = fileAbout(f);
-    bar.hidden = !f.active || f.review;
+    bar.hidden = !f.active || f.review || f.asks;
     bar.classList.toggle("unsure", !(f.total > 0));
     bar.style.setProperty("--far", f.total > 0 ? f.received / f.total : 1);
     node.classList.toggle("paused", f.paused);
     node.classList.toggle("bad", !f.active && !f.done);
     open.disabled = !f.done || f.missing;
-    const key = [f.active, f.paused, f.done, f.review, f.missing].join();
+    const key = [f.active, f.paused, f.done, f.review, f.asks, f.missing].join();
     if (key === was) return;
     was = key;
     does.replaceChildren(...(f.review ? [el("button", { className: "word", textContent: tr("Discard"), onclick: act("discard") }), el("button", { className: "word primary", textContent: tr("Keep"), onclick: act("keep") })]
+      : f.asks ? [button("\uE711", tr("Cancel"), "cancel"), el("button", { className: "word primary", textContent: tr("Answer"), onclick: act("answer") })]
       : f.active ? [button(f.paused ? "\uE768" : "\uE769", f.paused ? tr("Continue") : tr("Pause"), "pause"), button("\uE711", tr("Cancel"), "cancel")]
       : [...(f.done && !f.missing ? [button("\uE838", tr("Show in folder"), "show")] : []), button("\uE711", tr("Remove from this list. The file stays."), "remove")]));
   } };

@@ -237,7 +237,7 @@ function showButtons() {
   for (const name of ["history", "bookmarks", "media", "customize"]) at(name)?.classList.toggle("on", state.panel === name || name === "media" && state.playing);
   const active = state.downloads.filter(d => d.active), known = active.filter(d => d.total > 0), sum = what => known.reduce((n, d) => n + d[what], 0);
   at("downloads")?.classList.toggle("busy", !!active.length);
-  at("downloads")?.classList.toggle("asks", active.some(f => f.review));
+  at("downloads")?.classList.toggle("asks", active.some(f => f.review || f.asks));
   at("downloads")?.style.setProperty("--done", known.length ? `${Math.round(sum("received") / sum("total") * 100)}%` : "100%");
   fitButtons();
 }
@@ -847,18 +847,19 @@ function makeFile(id) {
     type.textContent = glyph; node.dataset.color = color;
     name.textContent = f.name; name.title = f.name;
     about.textContent = fileAbout(f);
-    bar.hidden = !f.active;
+    bar.hidden = !f.active || f.asks;
     if (f.total > 0) { bar.max = f.total; bar.value = f.received; } else bar.removeAttribute("value");
     node.classList.toggle("gone", f.missing);
     node.classList.toggle("bad", !f.active && !f.done && f.status !== tr("Canceled"));
-    const key = [f.active, f.paused, f.done, f.review, f.missing].join();
+    const key = [f.active, f.paused, f.done, f.review, f.asks, f.missing].join();
     if (key === shown) return;
     shown = key;
     const say = cmd => () => send(cmd, { id });
     does.replaceChildren(...[
       f.review && button(tr("Keep"), () => send("download_keep", { id, keep: true }), "primary"),
       f.review && button(tr("Discard"), () => send("download_keep", { id, keep: false })),
-      f.active && !f.review && icon(f.paused ? "\uE768" : "\uE769", f.paused ? tr("Continue") : tr("Pause"), say("download_pause")),
+      f.asks && button(tr("Answer"), say("download_answer"), "primary"),
+      f.active && !f.review && !f.asks && icon(f.paused ? "\uE768" : "\uE769", f.paused ? tr("Continue") : tr("Pause"), say("download_pause")),
       f.active && !f.review && button(tr("Cancel"), say("download_cancel")),
       f.done && !f.missing && button(tr("Open"), say("download_open")),
       f.done && !f.missing && icon("\uE838", tr("Show in folder"), say("download_show")),

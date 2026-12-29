@@ -268,6 +268,20 @@ impl App {
         self.close_answered();
     }
 
+    /// Opens SmartScreen's question about a program. It belongs to the websites, so one of them has to be in front.
+    pub(super) fn answer_engine(&mut self, window: WindowId, id: usize) {
+        let Some((source, private)) = self.downloads.iter().find(|d| d.id == id && d.asks()).map(|d| (d.tab, d.private)) else { return };
+        let Some(w) = self.window(window).filter(|w| w.private == private) else { return };
+        let ready = |id: TabId| w.tabs.iter().any(|t| t.id == id && t.is_page() && t.core.is_some() && !w.is_away(t));
+        let tab = [w.active, source].into_iter().chain(w.tabs.iter().map(|t| t.id)).find(|id| ready(*id));
+        let Some(tab) = tab else { return self.notice(window, "Open any website in this window, then press Answer again.") };
+        self.select(window, tab);
+        let shown = self.find_tab(tab).and_then(|t| t.core.as_ref()).is_some_and(|core| engine::show_engine_downloads(core).is_ok());
+        if !shown {
+            self.notice(window, "The question couldn't be opened. Try again in a moment.");
+        }
+    }
+
     /// Tabs that only held a download go once nothing in them waits for an answer.
     pub(super) fn close_answered(&mut self) {
         let answered: Vec<TabId> = self.windows.iter().filter(|w| w.in_row() > 1).flat_map(|w| &w.tabs)

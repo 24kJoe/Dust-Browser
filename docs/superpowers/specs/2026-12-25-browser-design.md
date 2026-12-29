@@ -209,6 +209,10 @@ Asked for: everything reachable without shortcuts, full control over colors, a b
 
 **To add a language**: a column in `words.txt`, a line in `Language`, and one in the chooser in `ui/settings.js`.
 
+## Programs that SmartScreen doesn't know (2026-12-29)
+
+- For a program it doesn't know, SmartScreen asks a second question, and only in the engine's own download list. Dust closed that list, so the download never ended. Programs now stay in that list (`SetHandled(false)`), and after three seconds Dust says that the download waits and offers Answer, which opens the engine's list over a website of the window. Nothing in Dust answers for the person, and SmartScreen stays on.
+
 ## Groups that come back, search in Dust's language, faster typing (2026-12-29)
 
 - A window that only holds one group can be carried by the group's name onto another window's tabs. The group lands there whole, with its name, colour and living pages, never in the middle of another group. Private and normal windows don't mix.

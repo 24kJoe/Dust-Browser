@@ -405,6 +405,7 @@ impl App {
             "cancel" => Command::DownloadCancel { id },
             "keep" => Command::DownloadKeep { id, keep: true },
             "discard" => Command::DownloadKeep { id, keep: false },
+            "answer" => Command::DownloadAnswer { id },
             "remove" => Command::DownloadRemove { id },
             "folder" => Command::DownloadsFolder,
             "all" => Command::ShowDownloads,
@@ -415,7 +416,7 @@ impl App {
             }
             _ => return,
         };
-        if matches!(act, "open" | "show" | "folder" | "all") {
+        if matches!(act, "open" | "show" | "folder" | "all" | "answer") {
             self.popup.close();
         }
         self.command(window, command);

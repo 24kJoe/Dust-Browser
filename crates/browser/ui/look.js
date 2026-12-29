@@ -51,7 +51,7 @@ const fileKind = name => FILE_KINDS.find(([, , names]) => names.test(name)) ?? [
 /** How far a file is, or how it ended. */
 function fileAbout(f) {
   if (f.missing) return tr("Moved or deleted");
-  const goes = f.active && !f.paused && f.speed > 0, left = goes && f.total > 0 ? (f.total - f.received) / f.speed : 0;
+  const goes = f.active && !f.paused && !f.asks && f.speed > 0, left = goes && f.total > 0 ? (f.total - f.received) / f.speed : 0;
   return [f.status, goes ? tr("{0} MB/s", (f.speed / 1e6).toFixed(1)) : "",
     left ? left < 60 ? tr("{0} seconds left", Math.ceil(left)) : left < 3600 ? tr("{0} minutes left", Math.ceil(left / 60)) : tr("{0} hours left", (left / 3600).toFixed(1)) : "",
     f.active ? "" : new Date(f.at * 1000).toLocaleTimeString(LOCALE, { timeStyle: "short" })].filter(Boolean).join(" · ");

@@ -1178,6 +1178,8 @@ impl App {
                 }
                 self.downloads.insert(0, download);
                 self.log_finished();
+                // A small file can be here already, and then nothing else would tell of it.
+                post(Event::DownloadChanged);
             }
             Event::SavePage { tab, request } => {
                 let hwnd = self.window_of(tab).map(|w| w.hwnd).unwrap_or_default();
@@ -1196,6 +1198,9 @@ impl App {
             }
             Event::DownloadChanged => {
                 self.downloads.iter_mut().for_each(Download::update);
+                if self.downloads.iter().any(|d| d.checked() && !d.asks()) {
+                    crate::events::wake_once(crate::events::PROGRAM_TIMER, crate::downloads::PATIENCE.as_millis() as u32 + 50);
+                }
                 self.log_finished();
                 let downloads = &self.downloads;
                 self.finishing.retain(|(_, tab, controller)| {
@@ -3170,6 +3175,7 @@ impl App {
                 }
             }
             Command::DownloadKeep { id: download, keep } => self.answer_held(download, keep),
+            Command::DownloadAnswer { id: download } => self.answer_engine(id, download),
             Command::DownloadOpen { id: download } => {
                 let Some((name, path, from)) = self.finished_file(download) else { return };
                 let question = format!("{}\n\n{}", say!("\"{0}\" from {1} can run programs on this computer. Open it only if you trust where it came from.", name, from), tr("Open it?"));

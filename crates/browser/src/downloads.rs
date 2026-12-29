@@ -1,8 +1,8 @@
 use crate::engine::text;
 use crate::events::{TabId, WindowId};
-use browser_core::{Url, address::display_host, download_log::{End, Logged}, say, words::tr};
+use browser_core::{Url, address::display_host, download_log::{End, Logged}, download_risk::is_risky, say, words::tr};
 use serde_json::{Value, json};
-use std::{path::PathBuf, time::{Instant, SystemTime, UNIX_EPOCH}};
+use std::{path::PathBuf, time::{Duration, Instant, SystemTime, UNIX_EPOCH}};
 use webview2_com::Microsoft::Web::WebView2::Win32::*;
 
 pub struct Download {
@@ -23,7 +23,12 @@ pub struct Download {
     reason: COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON,
     received: i64,
     total: i64,
+    /// Since when all of it is here.
+    whole: Option<Instant>,
 }
+
+/// SmartScreen answers in about a second when it knows a program.
+pub const PATIENCE: Duration = Duration::from_secs(3);
 
 impl Download {
     pub fn new(id: usize, tab: TabId, window: WindowId, private: bool, path: String, operation: ICoreWebView2DownloadOperation) -> Self {
@@ -31,7 +36,7 @@ impl Download {
         let mut download = Self {
             id, tab, window, path: path.into(), from, operation, private, logged: None, at: SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs()),
             speed: 0.0, since: (Instant::now(), 0),
-            state: COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, reason: Default::default(), received: 0, total: -1,
+            state: COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS, reason: Default::default(), received: 0, total: -1, whole: None,
         };
         download.update();
         download
@@ -47,6 +52,7 @@ impl Download {
             let _ = self.operation.InterruptReason(&mut self.reason);
             let _ = self.operation.State(&mut self.state);
         }
+        self.whole = self.checked().then(|| self.whole.unwrap_or_else(Instant::now));
         let past = self.since.0.elapsed().as_secs_f64();
         if past >= 1.0 {
             let now = (self.received - self.since.1).max(0) as f64 / past;
@@ -62,6 +68,16 @@ impl Download {
     /// Not over yet. A paused one can still go on.
     pub fn active(&self) -> bool {
         self.state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS || self.paused()
+    }
+
+    /// A program that has arrived, but that the engine hasn't let go of yet.
+    pub fn checked(&self) -> bool {
+        self.state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS && self.total > 0 && self.received >= self.total && is_risky(&self.name())
+    }
+
+    /// SmartScreen doesn't know it, and waits for the person.
+    pub fn asks(&self) -> bool {
+        self.checked() && self.whole.is_some_and(|since| since.elapsed() >= PATIENCE)
     }
 
     pub fn paused(&self) -> bool {
@@ -100,7 +116,9 @@ impl Download {
     }
 
     pub fn describe(&self) -> Value {
-        let status = if self.active() {
+        let status = if self.asks() {
+            tr("Microsoft SmartScreen isn't sure about this program. It waits for your answer.")
+        } else if self.active() {
             let progress =
                 if self.total > 0 { say!("{0} of {1}", size(self.received), size(self.total)) } else { size(self.received) };
             if self.paused() { say!("Paused at {0~}", progress) } else { progress }
@@ -109,7 +127,7 @@ impl Download {
         } else {
             tr(describe_end(self.log().end))
         };
-        json!({ "id": self.id, "name": self.name(), "status": status, "active": self.active(), "review": false, "done": self.done(), "paused": self.paused(),
+        json!({ "id": self.id, "name": self.name(), "status": status, "active": self.active(), "review": false, "asks": self.asks(), "done": self.done(), "paused": self.paused(),
                 "from": self.from, "at": self.at, "speed": self.speed.round(), "missing": self.done() && !self.path.exists(),
                 "received": self.received, "total": self.total })
     }

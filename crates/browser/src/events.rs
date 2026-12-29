@@ -835,6 +835,7 @@ pub enum Command {
     DownloadCancel { id: usize },
     /// Whether a program that waits is wanted.
     DownloadKeep { id: usize, keep: bool },
+    DownloadAnswer { id: usize },
     DownloadOpen { id: usize },
     DownloadShow { id: usize },
     DownloadPause { id: usize },
@@ -1076,6 +1077,8 @@ pub const STIR_TIMER: usize = usize::MAX - 5;
 
 pub const CROWD_TIMER: usize = usize::MAX - 6;
 
+pub const PROGRAM_TIMER: usize = usize::MAX - 7;
+
 /// Wakes us once after this many milliseconds. Asking again before that changes nothing about it.
 pub fn wake_once(timer: usize, after: u32) {
     if WAKING.with_borrow(|w| !w.contains(&timer)) && unsafe { windows::Win32::UI::WindowsAndMessaging::SetTimer(Some(dispatcher()), timer, after, None) } != 0 {
@@ -1087,7 +1090,7 @@ pub fn wake_once(timer: usize, after: u32) {
 pub fn woken(timer: usize) {
     WAKING.with_borrow_mut(|w| w.retain(|t| *t != timer));
     unsafe { let _ = windows::Win32::UI::WindowsAndMessaging::KillTimer(Some(dispatcher()), timer); }
-    post(if timer == STIR_TIMER { Event::Stirred } else { Event::Crowded });
+    post(match timer { STIR_TIMER => Event::Stirred, PROGRAM_TIMER => Event::DownloadChanged, _ => Event::Crowded });
 }
 
 thread_local! { static WAKING: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) }; }

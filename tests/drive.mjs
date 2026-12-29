@@ -209,7 +209,7 @@ async function launch(...more) {
   await until("menus ready", async () => run(await popup(), "document.readyState === 'complete' && typeof shows === 'object'"), 15000);
   if(wantedPart===21) console.log(`      ready after ${Date.now()-launchAt} ms`);
 }
-const targets = async () => { try { return (await (await fetch(`http://127.0.0.1:${debugPort}/json`, { signal: AbortSignal.timeout(3000) })).json()).filter(t => t.type === "page"); } catch { return []; } };
+const targets = async (type = "page") => { try { return (await (await fetch(`http://127.0.0.1:${debugPort}/json`, { signal: AbortSignal.timeout(3000) })).json()).filter(t => t.type === type); } catch { return []; } };
 const everything = async () => { try { return await (await fetch(`http://127.0.0.1:${debugPort}/json`, { signal: AbortSignal.timeout(3000) })).json(); } catch { return []; } };
 const uis = async () => (await targets()).filter(t => t.url === "https://browser-ui.invalid/");
 const popup = async () => (await targets()).find(t => t.url === "https://browser-ui.invalid/menu"); // menus, suggestions and questions
@@ -629,13 +629,27 @@ if (withKeys) {
   await test("a program download from a new tab can still be answered", async () => {
     await go(base, "Home");
     const count = (await state()).tabs.length;
-    await run(await site(base + "/"), `window.open("/file/tab-browser-test-${stamp}.exe"); 0`, { userGesture: true });
+    await run(await site(base + "/"), `window.open("/file/tab-browser-test-${stamp}.bat"); 0`, { userGesture: true });
     const d = await until("download", async () => (await state()).downloads.find(d => d.name.startsWith("tab-browser")));
     same(d.review, true, "waits"); same((await state()).tabs.length, count + 1, "its tab stays meanwhile");
     await send("show_downloads"); await until("in the list too", async () => run(await ui(), `[...document.querySelectorAll("#files button")].map(b => b.textContent).join()`).then(t => t.includes("Keep,Discard")));
     await clickText("Keep");
     await until("done", async () => (await state()).downloads.find(x => x.name === d.name)?.done); same(fs.readFileSync(path.join(downloads, d.name), "utf8"), "harmless text", "the file");
     await until("the empty tab closes once answered, and the list stays in its own", async () => { const s = await state(); return s.tabs.length === count + 1 && s.view === "downloads"; }); await send("close_view"); await until("as before", async () => (await state()).tabs.length === count);
+  });
+  await test("a program that SmartScreen doesn't know says so, and its question can be answered", async () => {
+    const name = `unknown-browser-test-${stamp}.exe`, file = path.join(downloads, name), now = async () => (await state()).downloads.find(d => d.name === name);
+    const hub = async () => (await targets("browser_ui")).find(t => t.url.startsWith("edge://downloads-hub"));
+    const words = "(function all(n) { let s = ''; for (const c of n.childNodes) s += c.nodeType === 3 ? c.data.trim() + ' ' : /STYLE|SCRIPT/.test(c.tagName) ? '' : all(c); return n.shadowRoot ? s + all(n.shadowRoot) : s; })(document.body)";
+    await go(base + "/second", "Second"); await until("loaded", async () => !(await state()).loading); await run(await site("/second"), `location.href = "/file/${name}"; 0`, { userGesture: true });
+    await send("download_keep", { id: (await until("Dust's own question", async () => { const d = await now(); return d?.review && d; })).id, keep: true });
+    const d = await until("an end or a question", async () => { const d = await now(); return (d?.done || d?.asks) && d; }, 12000);
+    if (d.done) return console.log("      SmartScreen had nothing to ask"); // as without the internet
+    same([d.active, d.status.includes("SmartScreen")], [true, true], "what it waits for"); await sleep(600); same(!!await hub(), false, "nothing opens by itself");
+    // From Dust's own list a website comes to the front, as the question belongs there.
+    await send("show_downloads"); await until("the button", async () => run(await ui(), `[...document.querySelectorAll("#files button")].some(b => b.textContent === "Answer")`)); await shot("smartscreen"); await clickText("Answer");
+    await until("the engine's question", async () => (await run(await hub(), words)).includes(name)); await sleep(1000); same([(await state()).view, !!await hub()], ["web", true], "it stays open");
+    await send("download_cancel", { id: d.id }); await until("over", async () => !(await now())?.active); await until("no file", () => !fs.existsSync(file));
   });
   await test("closing a tab lets its download continue; cancel stops it", async () => {
     await send("new_tab");
@@ -1116,13 +1130,14 @@ if (withKeys) {
   });
   let before;
   await test("tabs come back after a restart", async () => {
+    // The last one is pinned, which also puts it first.
+    const last = (await state()).tabs.at(-1).id; await send("tab_action", { id: last, action: "pin" }); await until("pinned before", async () => { const [first, ...rest] = (await state()).tabs; return first.id === last && first.pinned && rest.length && !rest.some(t => t.pinned); });
     before = (await state()).tabs.map(t => t.title);
-    same((await state()).tabs[0].pinned, true, "pinned before");
     await stop();
     await launch();
     await until("tabs", async () => (await state()).tabs.length === before.length);
     same((await state()).dark, true, "theme kept");
-    same((await state()).tabs[0].pinned, true, "pinned after");
+    same((await state()).tabs.map(t => t.pinned), before.map((_, i) => i === 0), "only that one pinned"); await until("the same first one", async () => (await state()).tabs[0].title === before[0]);
   });
   part = 3;
   if (!wantedPart || wantedPart === part) {

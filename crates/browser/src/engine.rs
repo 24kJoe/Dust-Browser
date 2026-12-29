@@ -176,13 +176,29 @@ pub fn create_view(
     }
 }
 
-/// Downloads are shown by Dust. Should the engine open its own list all the same, as for a page nobody set up, it goes at once.
+thread_local! {
+    /// The person is answering the engine's question about a program, so its list stays open.
+    static ANSWERING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Shows the engine's own list over this page. Only there can a person keep a program that SmartScreen doesn't know, and nothing in Dust answers for them.
+pub fn show_engine_downloads(core: &ICoreWebView2) -> Result<()> {
+    ANSWERING.set(true);
+    unsafe { core.cast::<ICoreWebView2_9>()?.OpenDefaultDownloadDialog() }.inspect_err(|_| ANSWERING.set(false))
+}
+
+/// Downloads are shown by Dust. Should the engine open its own list all the same, it goes at once, unless it was asked for.
 fn close_engine_downloads(controller: &ICoreWebView2Controller) -> Result<()> {
     unsafe {
         controller.CoreWebView2()?.cast::<ICoreWebView2_9>()?.add_IsDefaultDownloadDialogOpenChanged(
             &IsDefaultDownloadDialogOpenChangedEventHandler::create(Box::new(|core, _| {
                 let Some(core) = core.and_then(|c| c.cast::<ICoreWebView2_9>().ok()) else { return Ok(()) };
-                if get(|v| core.IsDefaultDownloadDialogOpen(v)).as_bool() { core.CloseDefaultDownloadDialog() } else { Ok(()) }
+                if !get(|v| core.IsDefaultDownloadDialogOpen(v)).as_bool() {
+                    ANSWERING.set(false);
+                } else if !ANSWERING.get() {
+                    return core.CloseDefaultDownloadDialog();
+                }
+                Ok(())
             })),
             &mut 0,
         )
@@ -790,8 +806,8 @@ pub fn setup_site(
                 operation.add_StateChanged(
                     &StateChangedEventHandler::create(Box::new(|_, _| { post(Event::DownloadChanged); Ok(()) })), &mut 0)?;
                 let path = text(|v| args.ResultFilePath(v));
-                // The engine never shows a window of its own for a download. What can run programs waits for an answer in Dust's.
-                args.SetHandled(true)?;
+                // Dust shows downloads itself. Programs stay in the engine's list too: SmartScreen may ask about them, and it only asks there.
+                args.SetHandled(!is_risky(&path))?;
                 if ASK_WHERE.get() || is_risky(&path) {
                     let deferral = args.GetDeferral()?;
                     post(Event::DownloadPlace { tab, request: PlaceRequest { args, operation, path, deferral } });
