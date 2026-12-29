@@ -173,6 +173,8 @@ pub fn run(start: Start, host: Rc<dyn Host>) -> Result<(), String> {
     let args = Args::new();
     let engine = start.data.join("Engine");
     std::fs::create_dir_all(&engine).map_err(|e| format!("{}: {e}", engine.display()))?;
+    // The engine compares paths as they really are. One that leads over a link would make it keep everything in memory only.
+    let engine = engine.canonicalize().map_err(|e| format!("{}: {e}", engine.display()))?;
     let path = |path: PathBuf| CefString::from(path.to_string_lossy().as_ref());
     let settings = Settings {
         // Chromium's switches can turn protections off, so only a build for tests listens to them.

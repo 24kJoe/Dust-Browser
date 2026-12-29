@@ -22,7 +22,7 @@ const pages = {
   "/inner": `<script>parent.postMessage(${bridge}, "*")</script>`,
   "/link": `<title>Link</title><body style="margin:0"><a href="/second" target="_blank" style="display:block;height:100vh">link</a>`,
   "/pops": `<title>Pops</title><script>opened = window.open("/second")</script>`,
-  "/film": `<title>Film</title><body style="margin:0"><button id="b" style="width:300px;height:200px" onclick="document.documentElement.requestFullscreen()">all</button>`,
+  "/film": `<title>Film</title><body style="margin:0"><button id="b" style="width:300px;height:200px" onclick="note('click'); document.documentElement.requestFullscreen().then(() => note('granted'), e => note(String(e)))">all</button><script>notes = []; const from = Date.now(), note = what => notes.push(Date.now() - from + ' ' + what); onfullscreenchange = () => note('now ' + !!document.fullscreenElement); onresize = () => note(innerWidth + 'x' + innerHeight);</script>`,
 };
 const server = createServer((request, response) => {
   const page = pages[request.url];
@@ -88,12 +88,20 @@ const go = async (text, title) => {
   for (const type of ["keyDown", "keyUp"]) await cdp(target, "Input.dispatchKeyEvent", { type, key: "Enter", code: "Enter", windowsVirtualKeyCode: 13, ...(type === "keyDown" ? { text: "\r" } : {}) });
   if (title) await until(`the page "${title}"`, async () => { const s = await state(); return s.view === "web" && !s.loading && front(s).title === title; });
 };
+/** Chromium drops clicks on a page that isn't drawn yet, which is sooner than a person can click. */
+const drawn = async part => { const target = await site(part); await run(target, "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))))"); return target; };
+/** The numbers of Dust's windows that the Mac itself has on the screen. Each website lies in one of its own. */
+const windows = () => JSON.parse(execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))).filter(w => w.kCGWindowOwnerPID === ${child.pid}).map(w => w.kCGWindowNumber))`], { encoding: "utf8" }));
 const picture = name => { if (shots) try { execFileSync("screencapture", ["-x", path.join(shots, `${name}.png`)]); } catch { console.log("      (no picture of the screen)"); } };
 
 let failed = 0;
 async function test(name, work) {
   const start = Date.now();
-  try { await work(); console.log(`ok    ${name} (${Date.now() - start} ms)`); } catch (e) { failed++; console.log(`FAIL  ${name}: ${e.message}`); picture(`failed-${failed}`); }
+  try { await work(); console.log(`ok    ${name} (${Date.now() - start} ms)`); } catch (e) {
+    failed++; console.log(`FAIL  ${name}: ${e.message}`); picture(`failed-${failed}`);
+    // The next test starts with one tab, whatever happened here.
+    try { for (let s = await state(); s.tabs.length > 1; s = await state()) { await run(await ui(), `send("close_tab", { id: ${s.active} })`); await sleep(300); } } catch { /* it will say so itself */ }
+  }
 }
 
 await test("the window opens with Dust's own page", async () => {
@@ -143,7 +151,7 @@ await test("a click opens a tab, and a page alone none", async () => {
   await go(`${base}/pops`, "Pops");
   same([await run(await site("/pops"), "opened"), (await state()).tabs.length], [null, 1], "without a click");
   await go(`${base}/link`, "Link");
-  await click(await site("/link"), 200, 200);
+  await click(await drawn("/link"), 200, 200);
   await until("a second tab", async () => { const s = await state(); return s.tabs.length === 2 && front(s).title === "Second"; });
   await run(await ui(), `send("close_tab", { id: state.active })`); await until("one tab", async () => (await state()).tabs.length === 1);
 });
@@ -152,20 +160,24 @@ await test("nothing is allowed without asking", async () => {
   same(await run(await site("/"), "new Promise(done => navigator.geolocation.getCurrentPosition(() => done('given'), e => done(e.code)))"), 1, "the place of this Mac");
 });
 await test("the menu opens, and its line works", async () => {
+  const before = windows();
   await press("#menu");
   const lines = await until("the lines", async () => { const n = await run(await menu(), "document.querySelectorAll('#root button').length"); return n === 4 && n; });
-  await until("the menu in sight", async () => run(await menu(), "!document.hidden"));
+  const [its] = await until("the menu's window", () => { const more = windows().filter(w => !before.includes(w)); return more.length === 1 && more; });
   await sleep(300); picture("menu"); same(lines, 4, "lines");
   await run(await menu(), "[...document.querySelectorAll('#root button')].find(b => b.textContent.includes('New tab')).click()");
   await until("a new tab", async () => (await state()).tabs.length === 2);
-  await until("the menu gone", async () => run(await menu(), "document.hidden"));
+  await until("the menu gone", () => !windows().includes(its));
+  await sleep(500); same(windows().includes(its), false, "the menu, a while later");
   await run(await ui(), `send("close_tab", { id: state.active })`); await until("one tab", async () => (await state()).tabs.length === 1);
 });
 await test("a page can take the whole screen and gives it back", async () => {
   await go(`${base}/film`, "Film");
-  await click(await site("/film"), 100, 100);
-  await until("the whole screen", async () => (await state()).fullscreen);
-  await sleep(1500); picture("whole-screen");
+  await click(await drawn("/film"), 100, 100);
+  try { await until("the whole screen", async () => (await state()).fullscreen); } catch (e) { throw new Error(`${e.message}; the page: ${JSON.stringify(await run(await site("/film"), "notes"))}`); }
+  await sleep(1500);
+  same((await state()).fullscreen, true, "the whole screen, a while later");
+  same(await run(await site("/film"), "Math.abs(innerWidth - screen.width) < 3 && innerHeight > screen.height - 60"), true, "that the page fills the screen"); picture("whole-screen");
   await run(await site("/film"), "document.exitFullscreen()");
   await until("the toolbar again", async () => !(await state()).fullscreen);
   await sleep(1500);
