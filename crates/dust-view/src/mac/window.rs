@@ -386,8 +386,13 @@ pub fn show_menu(right: i32, top: i32, width: i32, height: i32) {
 }
 
 pub fn hide_menu() {
-    let Some((menu, _)) = stage(|s| s.menu.clone()) else { return };
+    let (Some(window), Some((menu, _))) = (window(), stage(|s| s.menu.clone())) else { return };
+    // Someone who went to another program must not be brought back.
+    let had_keyboard = menu.is_active() == 1;
     menu.hide();
+    if had_keyboard {
+        window.activate();
+    }
     // Room to measure the next one. Setting a size must not bring it back, so this comes last.
     later(move || menu.set_size(Some(&MENU_ROOM)));
 }

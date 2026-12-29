@@ -23,3 +23,7 @@ The `core` method exposes the underlying WebView2 interface for additional featu
 From the Dust-Browser workspace with a Windows Rust toolchain and linker available, run `cargo check -p dust-view`.
 
 This component is an independent library. Dust's existing browser continues to use its current host implementation.
+
+## On the Mac
+
+`src/mac` is Dust's window on macOS, with Chromium through CEF. It has another shape than the Windows part: `run` opens the one window and calls back through the trait `Host`. See [docs/mac.md](../../docs/mac.md).
