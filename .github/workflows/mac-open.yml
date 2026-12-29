@@ -1,0 +1,39 @@
+# Opens the public Dust for the Mac as people do, on every macOS that GitHub has. It publishes nothing.
+name: Mac opening
+on:
+  push:
+    branches: [macos]
+    paths: [tests/mac-open.sh, .github/workflows/mac-open.yml]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  open:
+    strategy:
+      fail-fast: false
+      matrix:
+        system: [macos-14, macos-15, macos-26]
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - run: |
+          curl -fsSL -o Dust-mac.dmg https://github.com/24kJoe/Dust-Browser/releases/download/mac-v0.15.2/Dust-mac.dmg
+          bash tests/mac-open.sh Dust-mac.dmg dist/open
+      - name: What it saw
+        if: ${{ !cancelled() }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            for (const name of ["said.txt", "system.txt"]) {
+              const text = fs.existsSync("dist/open/" + name) ? fs.readFileSync("dist/open/" + name, "utf8") : "";
+              for (let at = 0; at < Math.min(text.length, 21000); at += 7000) console.log("::notice::" + (name + "\n" + text.slice(at, at + 7000)).replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A"));
+            }'
+      - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
+        if: ${{ !cancelled() }}
+        with:
+          name: opening-${{ matrix.system }}
+          path: dist/open
+          retention-days: 14
