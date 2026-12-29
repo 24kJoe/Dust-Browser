@@ -12,6 +12,9 @@ concurrency:
 jobs:
   mac:
     runs-on: macos-15
+    defaults:
+      run:
+        shell: bash
     timeout-minutes: 60
     env:
       CEF_PATH: ${{ github.workspace }}/target/engine
@@ -32,27 +35,55 @@ jobs:
           cmake --version
           command -v ninja || brew install ninja
       - name: Dust.app
-        run: node shipping/mac.mjs
+        run: |
+          mkdir -p dist/shots
+          node shipping/mac.mjs 2>&1 | tee dist/log-app.txt
       - name: Tests of the logic
-        run: cargo test --locked -p browser-core -p dust-mac --lib
+        if: ${{ !cancelled() }}
+        run: cargo test --locked -p browser-core -p dust-mac --lib 2>&1 | tee dist/log-logic.txt
       - name: Dust on this Mac
-        run: node tests/mac.mjs --shots=dist/shots
+        if: ${{ !cancelled() }}
+        run: node tests/mac.mjs --shots=dist/shots 2>&1 | tee dist/log-mac.txt
       - name: The trial of Chrome's own style of page
         if: ${{ !cancelled() }}
         continue-on-error: true
         run: |
           node shipping/mac.mjs --experiment
-          "dist/mac/Dust Experiment.app/Contents/MacOS/Dust Experiment"
-      - name: Dust.app as people would get it
+          "dist/mac/Dust Experiment.app/Contents/MacOS/Dust Experiment" | tee dist/experiment.txt
+          echo "::notice::$(cat dist/experiment.txt)"
+      - name: The installer
+        if: ${{ !cancelled() }}
+        run: node shipping/mac.mjs --release --installer --out=dist/release 2>&1 | tee dist/log-installer.txt
+      - name: The installer, used as people would
+        if: ${{ !cancelled() }}
         run: |
-          node shipping/mac.mjs --release --out=dist/release
-          ditto -c -k --keepParent dist/release/Dust.app dist/Dust-mac.zip
+          mkdir -p dist/disk dist/installed
+          hdiutil attach dist/release/Dust-mac.dmg -nobrowse -mountpoint dist/disk
+          cp -R dist/disk/Dust.app dist/installed/
+          hdiutil detach dist/disk
+          open -n "$PWD/dist/installed/Dust.app"
+          sleep 15
+          screencapture -x dist/shots/installed.png || true
+          pgrep -f "$PWD/dist/installed/Dust.app/Contents/MacOS/Dust"
+          pgrep -f "Dust Helper \(Renderer\)"
+          pkill -f "$PWD/dist/installed/Dust.app/Contents/MacOS/Dust"
+      - name: What went wrong
+        if: ${{ failure() }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            for (const name of fs.readdirSync("dist").filter(n => n.startsWith("log-"))) {
+              const lines = fs.readFileSync("dist/" + name, "utf8").split("\n"), bad = lines.filter(l => /error|FAIL|undefined|panicked/i.test(l)).slice(0, 25);
+              const text = [name, ...bad, "...", ...lines.slice(-40)].join("\n").slice(0, 7000);
+              console.log("::error::" + text.replaceAll("%", "%25").replaceAll("\r", "").replaceAll("\n", "%0A"));
+            }'
       - uses: actions/upload-artifact@330a01c490aca151604b8cf639adc76d48f6c5d4 # v5.0.0
         if: ${{ !cancelled() }}
         with:
           name: mac
           path: |
             dist/shots
-            dist/Dust-mac.zip
+            dist/release/Dust-mac.dmg
+            dist/log-*.txt
           if-no-files-found: ignore
           retention-days: 14

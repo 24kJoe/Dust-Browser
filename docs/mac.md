@@ -19,7 +19,7 @@ On a Mac with an Apple chip and macOS 13 or later, with Xcode's command line too
     open dist/mac/Dust.app
 
 The first time, this downloads Chromium (about 140 MB) and checks that it is exactly the one that Dust was made for.
-`--release` makes the app as people would get it.
+`--release` makes the app as people would get it, and `--installer` puts it into `Dust-mac.dmg`.
 
 The app is only signed for the Mac that built it. On another Mac, people have to allow it in System Settings, under Privacy &
 Security. Without that step it needs a signature and a check by Apple, for which one has to be in Apple's paid developer program.

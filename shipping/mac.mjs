@@ -1,6 +1,7 @@
 // Builds Dust for the Mac: dist/mac/Dust.app, with Chromium in it.
-// Usage: node shipping/mac.mjs [--release] [--experiment] [--check] [--out=dist/mac]
+// Usage: node shipping/mac.mjs [--release] [--installer] [--experiment] [--check] [--out=dist/mac]
 //   --release      as people would get it; without this, a build that the tests can look into
+//   --installer    also makes Dust-mac.dmg beside the app: people open it and drag Dust to their Applications
 //   --experiment   the trial of Chrome's own style of page instead, see crates/dust-mac/src/experiment.rs
 //   --check        only looks at what this script itself makes, which works on every system
 //   DUST_ENGINE    where Chromium is kept between builds, usually target/engine
@@ -129,3 +130,16 @@ for (const helper of HELPERS) sign(path.join(frameworks, `${title} ${helper}.app
 sign(app);
 run("codesign", ["--verify", "--deep", "--strict", app]);
 console.log(`\n${app}\nVersion ${version}, ${profile}. It has no signature of a known developer.`);
+if (has("installer")) {
+  const box = path.join(out, "installer"), image = path.join(out, "Dust-mac.dmg");
+  fs.rmSync(box, { recursive: true, force: true });
+  fs.mkdirSync(box);
+  run("cp", ["-R", app, box]);
+  fs.symlinkSync("/Applications", path.join(box, "Applications"));
+  const make = () => run("hdiutil", ["create", "-volname", "Dust", "-srcfolder", box, "-fs", "HFS+", "-format", "UDZO", "-ov", image]);
+  // The Mac's own search sometimes looks into the new disk at the wrong moment, and then this says that it is busy.
+  for (let tries = 1; ; tries++) try { make(); break; } catch (e) { if (tries === 3) throw e; await new Promise(r => setTimeout(r, 5000)); }
+  fs.rmSync(box, { recursive: true });
+  run("hdiutil", ["verify", "-quiet", image]);
+  console.log(image);
+}
