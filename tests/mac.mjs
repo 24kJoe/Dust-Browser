@@ -63,10 +63,10 @@ async function run(target, expression) {
 }
 async function until(what, check, ms = 10000) {
   const end = Date.now() + ms;
-  for (let seen; ;) {
-    try { seen = await check(); if (seen) return seen; } catch (e) { seen = e.message; }
+  for (let now; ;) {
+    try { now = await check(); if (now) return now; } catch (e) { now = e.message; }
     if (gone !== undefined) throw new Error(`Dust ended (${gone}) while waiting for: ${what}`);
-    if (Date.now() > end) throw new Error(`timed out waiting for: ${what} (last: ${JSON.stringify(seen)})`);
+    if (Date.now() > end) throw new Error(`timed out waiting for: ${what} (last: ${JSON.stringify(now)})`);
     await sleep(80);
   }
 }
@@ -90,8 +90,16 @@ const go = async (text, title) => {
 };
 /** Chromium drops clicks on a page that isn't drawn yet, which is sooner than a person can click. */
 const drawn = async part => { const target = await site(part); await run(target, "new Promise(done => requestAnimationFrame(() => requestAnimationFrame(() => setTimeout(done, 100))))"); return target; };
-/** The numbers of Dust's windows that the Mac itself has on the screen. Each website lies in one of its own. */
-const windows = () => JSON.parse(execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))).filter(w => w.kCGWindowOwnerPID === ${child.pid}).map(w => w.kCGWindowNumber))`], { encoding: "utf8" }));
+const mac = script => execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC.import("CoreGraphics"); ${script}`], { encoding: "utf8" });
+/** Dust's windows that the Mac itself has on the screen. Each website lies in one of its own. */
+const seen = () => JSON.parse(mac(`JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))).filter(w => w.kCGWindowOwnerPID === ${child.pid}).map(w => ({ id: w.kCGWindowNumber, ...w.kCGWindowBounds })))`));
+const windows = () => seen().map(w => w.id);
+/** A click of the Mac's own mouse. Unlike those of the debugging port it also gives the keyboard to what is clicked. */
+const hand = async (part, x, y) => {
+  const [width, height] = await run(await drawn(part), "[innerWidth, innerHeight]"), all = seen(), its = all.find(w => Math.abs(w.Width - width) < 2 && Math.abs(w.Height - height) < 2);
+  if (!its) throw new Error(`no window has the size of the page, ${width}x${height}: ${JSON.stringify(all)}`);
+  mac(`for (const kind of [5, 1, 2]) { $.CGEventPost(0, $.CGEventCreateMouseEvent($(), kind, $.CGPointMake(${its.X + x}, ${its.Y + y}), 0)); delay(0.1); }`);
+};
 const picture = name => { if (shots) try { execFileSync("screencapture", ["-x", path.join(shots, `${name}.png`)]); } catch { console.log("      (no picture of the screen)"); } };
 
 let failed = 0;
@@ -115,6 +123,7 @@ await test("the window opens with Dust's own page", async () => {
 await test("an address opens a page below the toolbar", async () => {
   await go(`${base}/`, "Home");
   same((await state()).security, "local", "the connection");
+  await until("the keyboard in the page", async () => run(await site("/"), "document.hasFocus()"), 3000);
   const [inside, own] = [await run(await site("/"), "[innerWidth, innerHeight]"), await run(await ui(), "[innerWidth, innerHeight, Math.round(document.getElementById('chrome').getBoundingClientRect().bottom)]")];
   const expected = [own[0] - 16, own[1] - own[2] - 8];
   if (inside.some((n, i) => Math.abs(n - expected[i]) > 2)) throw new Error(`the page is ${inside}, expected about ${expected}`);
@@ -173,7 +182,7 @@ await test("the menu opens, and its line works", async () => {
 });
 await test("a page can take the whole screen and gives it back", async () => {
   await go(`${base}/film`, "Film");
-  await click(await drawn("/film"), 100, 100);
+  await hand("/film", 100, 100);
   try { await until("the whole screen", async () => (await state()).fullscreen); } catch (e) { throw new Error(`${e.message}; the page: ${JSON.stringify(await run(await site("/film"), "notes"))}`); }
   await sleep(1500);
   same((await state()).fullscreen, true, "the whole screen, a while later");
