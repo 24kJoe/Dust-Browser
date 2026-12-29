@@ -4,6 +4,8 @@ import { spawn, execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createServer } from "node:http";
+import { createHash, createSign, generateKeyPairSync } from "node:crypto";
 
 const setup = path.resolve(process.env.SETUP_EXE ?? "target/debug/dust-setup.exe"), dust = path.resolve(process.env.DUST_EXE ?? "target/debug/dust.exe");
 // Only a debug build hides its windows and keeps away from the real Dust. A released one would show itself to whoever sits here.
@@ -73,6 +75,46 @@ try {
     same(files(app), ["dust-ring.ico", "dust.exe", "uninstall.exe"], "files"); same([files(path.join(trial, "menu")), files(path.join(trial, "desktop"))], [["Dust.lnk"], ["Dust.lnk"]], "shortcuts");
     same(fs.readFileSync(exe).equals(fs.readFileSync(dust)), true, "the same program"); same(fs.statSync(path.join(app, "uninstall.exe")).size, fs.statSync(setup).size, "the uninstaller has no Dust in it");
     same([registry("DisplayName"), registry("UninstallString")], ["Dust", `"${path.join(app, "uninstall.exe")}" --remove`], "what Windows knows");
+  });
+  await test("the first time, it offers to bring things over from other browsers", async () => {
+    if (fs.existsSync(app)) quiet(path.join(app, "uninstall.exe"), "--remove", "--data-too"); await until("gone", () => !fs.existsSync(app));
+    const theirs = path.join(dir, "browsers"), chrome = path.join(theirs, "Google/Chrome/User Data"); fs.mkdirSync(path.join(chrome, "Default"), { recursive: true }); fs.mkdirSync(path.join(theirs, "Mozilla/Firefox"), { recursive: true });
+    fs.writeFileSync(path.join(chrome, "Local State"), JSON.stringify({ profile: { info_cache: { Default: { name: "Me" } } } })); fs.writeFileSync(path.join(theirs, "Mozilla/Firefox/profiles.ini"), "");
+    fs.writeFileSync(path.join(chrome, "Default/Bookmarks"), JSON.stringify({ roots: { bookmark_bar: { type: "folder", name: "Bar", children: [{ type: "url", name: "From the installer", url: "https://installer.example/" }] } } }));
+    process.env.BROWSER_TEST_BROWSERS = theirs;
+    try {
+      const w = await open(full); await w.press("start"); await w.sees("finished"); await sleep(900); await w.shot("browsers");
+      same(await w.run(`[$("browser-list").textContent, $("open").textContent, $("only").hidden]`), ["ChromeFirefox", "Bring in and open", false], "what it offers");
+      await w.run(`document.querySelectorAll("#browser-list input").forEach(b => b.click())`); same(await w.run(`[$("open").textContent, $("only").hidden]`), ["Open Dust", true], "none chosen");
+      await w.run(`document.querySelector("#browser-list input").click()`); await w.press("open"); await w.over();
+      await until("brought in", () => fs.readFileSync(path.join(data, "favorites.json"), "utf8").includes("installer.example"));
+    } finally { delete process.env.BROWSER_TEST_BROWSERS; }
+    const said = execFileSync(path.join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe"), ["-NoProfile", "-Command", `Get-Process dust -ErrorAction SilentlyContinue | Where-Object { $_.Path -eq '${exe}' } | ForEach-Object { $_.Id }`]).toString().trim().split(/\s+/);
+    for (const id of said.filter(Boolean)) process.kill(Number(id)); await sleep(1500); fs.rmSync(data, { recursive: true, force: true, maxRetries: 20, retryDelay: 200 });
+  });
+  await test("the newest Dust is fetched first, and only if its maker signed it", async () => {
+    // The "newer" one is this installer under another number, so what counts is that it was loaded and did the work.
+    const maker = generateKeyPairSync("ec", { namedCurve: "P-256" }), j = maker.publicKey.export({ format: "jwk" }), file = fs.readFileSync(full), sign = text => createSign("sha256").update(text).sign({ key: maker.privateKey, dsaEncoding: "ieee-p1363" }).toString("base64");
+    let mode = "good", loaded = 0; const manifest = version => JSON.stringify({ version, notes: "", files: [{ arch: "x64", name: "DustSetup-x64.exe", size: file.length, sha256: createHash("sha256").update(file).digest("hex") }] });
+    const server = createServer((req, res) => {
+      if (mode === "silent") return;
+      const at = name => ({ name, browser_download_url: `https://dust.test/files/${name}` }), about = manifest("9.0.0");
+      if (req.url.startsWith("/api/v1/updates/feed")) return res.end(JSON.stringify([{ tag_name: "v9.0.0", draft: false, assets: ["dust-update.json", "dust-update.sig", "DustSetup-x64.exe"].map(at) }]));
+      if (req.url.endsWith(".json")) return res.end(about); if (req.url.endsWith(".sig")) return res.end(mode === "forged" ? sign("something else") : sign(about));
+      if (req.url.endsWith(".exe")) { loaded++; if (mode === "changed") { const bad = Buffer.from(file); bad[bad.length >> 1] ^= 1; return res.end(bad); } if (mode === "slow") { res.writeHead(200, { "Content-Length": file.length }); return res.write(file.subarray(0, 600000)); } return res.end(file); }
+      res.writeHead(404); res.end();
+    });
+    await new Promise(r => server.listen(0, "127.0.0.1", r)); Object.assign(process.env, { BROWSER_TEST_STORE: `http://127.0.0.1:${server.address().port}`, BROWSER_TEST_UPDATE_KEY: Buffer.concat([Buffer.from(j.x, "base64url"), Buffer.from(j.y, "base64url")]).toString("base64") });
+    const gone = async () => { if (fs.existsSync(app)) quiet(path.join(app, "uninstall.exe"), "--remove", "--data-too"); await until("gone", () => !fs.existsSync(app)); };
+    try {
+      await gone(); let w = await open(full); await until("says the newest", () => w.run(`$("version").textContent === "Dust 9.0.0"`)); await w.run(`$("desktop").checked = false`); await w.press("start"); await until("says what it does", () => w.run(`$("doing").textContent.includes("9.0.0") || !$("finished").hidden`)); await w.shot("newest"); await until("finished", () => w.run(`!$("finished").hidden`), 60000);
+      same([await w.run(`$("end-title").textContent`), loaded, fs.existsSync(exe), fs.existsSync(path.join(trial, "desktop", "Dust.lnk")), fs.readdirSync(os.tmpdir()).some(n => n.startsWith("dust-newer-"))], ["Dust is ready", 1, true, false, false], "the newer one did it as chosen"); await w.press("end"); await w.press("close"); await w.over();
+      for (const [how, times, most] of [["forged", 0, 20000], ["changed", 1, 40000], ["silent", 0, 25000], ["slow", 1, 40000]]) {
+        mode = how; loaded = 0; await gone(); w = await open(full); await w.press("start"); if (how === "slow") { await until("can be skipped", () => w.run(`!$("skip").hidden`)); await w.shot("skip"); await w.press("skip"); }
+        const at = Date.now(); await until(how + " doesn't stop it", () => w.run(`!$("finished").hidden`), most); same([await w.run(`$("end-title").textContent`), loaded, fs.existsSync(exe), await w.run(`$("version").textContent === "Dust 9.0.0"`)], ["Dust is ready", times, true, false], how); console.log(`      ${how}: ${Date.now() - at} ms`); await w.press("close"); await w.over();
+      }
+      execFileSync("reg", ["add", "HKCU\\Software\\DustTrial\\Dust", "/v", "DisplayVersion", "/d", "8.0.0", "/f"], { stdio: "ignore" }); w = await open(full); await sleep(700); same(await w.run(`[$("start").textContent, $("about").textContent.includes("8.0.0"), $("place").hidden]`), ["Open Dust", true, true], "a newer one stays"); await w.shot("ahead"); await w.press("close"); await w.over(); await gone();
+    } finally { delete process.env.BROWSER_TEST_STORE; delete process.env.BROWSER_TEST_UPDATE_KEY; server.closeAllConnections(); server.close(); fs.rmSync(data, { recursive: true, force: true }); quiet(full, "--desktop"); }
   });
   await test("over an open Dust it asks first, and closes it the usual way", async () => {
     const running = spawn(exe, ["--data-dir", data], { env: { ...process.env, BROWSER_TEST_BACKGROUND: "1" } }); programs.push(running); running.on("error", () => {});
@@ -148,7 +190,9 @@ try {
   await test("nothing is cut off in the other languages", async () => {
     for (const [language, way] of [["ar", "rtl"], ["es", "ltr"]]) for (const args of [[], ["--remove"]]) {
       const w = await open(full, args, language); await sleep(500); await w.shot(`${language}${args.length ? "-remove" : ""}`); same([await w.run("document.documentElement.dir"), await w.run(cut)], [way, []], language);
-      same(await w.run(`["Remove Dust?", "Install", "Keep Dust", "Dust is ready", "Gathering the dust…"].filter(t => tr(t) === t)`), [], "not translated"); if (!args.length) { await w.press("place"); await w.sees("where"); await sleep(500); await w.shot(`${language}-where`); same(await w.run(cut), [], `${language}, the place`); } await w.press("close"); await w.over();
+      same(await w.run(`["Remove Dust?", "Install", "Keep Dust", "Dust is ready", "Gathering the dust…"].filter(t => tr(t) === t)`), [], "not translated"); if (!args.length) { await w.press("place"); await w.sees("where"); await sleep(500); await w.shot(`${language}-where`); same(await w.run(cut), [], `${language}, the place`); } 
+      if (!args.length) { await w.run(`(offerBrowsers(["Chrome", "Firefox", "Opera GX", "Brave", "Vivaldi", "Yandex", "Arc"].map(n => [n, n])), $("end").hidden = true, $("again").hidden = true, show("finished"))`); await sleep(500); await w.shot(`${language}-browsers`); same(await w.run(cut), [], `${language}, the other browsers`); }
+      await w.press("close"); await w.over();
     }
   });
 } finally {

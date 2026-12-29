@@ -154,7 +154,7 @@
   const formKey = n => {
     if (!(n instanceof HTMLInputElement) || !isName(n) || n.autocomplete === "off") return "";
     const tokens = n.autocomplete.toLowerCase().split(/\s+/);
-    const known = ["name","given-name","family-name","additional-name","nickname","username","email","tel","organization","street-address","address-line1","address-line2","address-level1","address-level2","postal-code","country-name"];
+    const known = ["name","given-name","family-name","additional-name","nickname","username","email","tel","organization","street-address","address-line1","address-line2","address-line3","address-level1","address-level2","postal-code","country","country-name"];
     const semantic = tokens.find(k => known.includes(k));
     if (semantic) return semantic;
     if (tokens.some(k => /password|one-time-code|cc-/.test(k))) return "";

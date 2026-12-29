@@ -170,6 +170,10 @@ impl FavoritesStore {
         matching(&self.items, text)
     }
 
+    pub fn all(&self) -> &[PageEntry] {
+        &self.items
+    }
+
     pub fn contains(&self, url: &str) -> bool {
         self.items.iter().any(|p| p.url == url)
     }
@@ -185,6 +189,12 @@ impl FavoritesStore {
 }
 
 impl FavoritesStore {
+    /// Takes the bookmarks of another copy of this profile in place of these.
+    pub fn replace(&mut self, items: Vec<PageEntry>) -> io::Result<()> {
+        self.items = bring::only_new([].iter(), items, false);
+        json_file::save(&self.path, &self.items)
+    }
+
     /// Adds bookmarks from another browser, and tells the addresses that were new.
     pub fn bring(&mut self, new: Vec<PageEntry>) -> io::Result<Vec<String>> {
         let new = bring::only_new(self.items.iter(), new, false);
@@ -459,6 +469,47 @@ pub struct SettingsStore {
 }
 
 impl SettingsStore {
+    /// Everything in it, for the copy that an account keeps.
+    pub fn to_value(&self) -> serde_json::Value {
+        serde_json::to_value(&self.data).unwrap_or_default()
+    }
+
+    pub fn take_copy(&mut self, theirs: &serde_json::Map<String, serde_json::Value>) -> io::Result<()> {
+        if let Some(data) = crate::account::Copy::over(&self.data, theirs, &[]) {
+            self.data = data;
+        }
+        json_file::save(&self.path, &self.data)
+    }
+
+    /// Imports a small allowlist, preserving non-default choices already made in Dust.
+    pub fn bring_preferences(&mut self, incoming: &crate::migration::Preferences) -> io::Result<(Vec<crate::migration::Change>, usize)> {
+        use serde_json::{Value, json};
+        let mut wanted = Vec::<(&str, Value)>::new();
+        if let Some(theme) = incoming.theme.as_deref().and_then(|v| match v { "system" => Some(Theme::System), "light" => Some(Theme::Light), "dark" => Some(Theme::Dark), _ => None }) { wanted.push(("theme", json!(theme))); }
+        if let Some(search) = incoming.search.as_ref().filter(|s| [DEFAULT_SEARCH, "https://www.bing.com/search?q=", "https://duckduckgo.com/?q=", "https://search.brave.com/search?q="].contains(&s.as_str())) { wanted.push(("search_prefix", json!(search))); }
+        if let Some(restore) = incoming.restore_tabs { wanted.push(("restore_tabs", json!(restore))); }
+        if let Some(zoom) = incoming.zoom.filter(|v| (50..=300).contains(v)) { wanted.push(("zoom", json!(zoom))); }
+        let mut current = serde_json::to_value(&self.data)?;
+        let defaults = serde_json::to_value(Settings::default())?;
+        let (mut changes, mut skipped) = (Vec::new(), 0);
+        for (key, value) in wanted {
+            if current[key] != defaults[key] || current[key] == value { skipped += 1; continue }
+            changes.push(crate::migration::Change { key: key.into(), before: current[key].clone(), after: value.clone() });
+            current[key] = value;
+        }
+        if !changes.is_empty() { self.data = serde_json::from_value(current)?; json_file::save(&self.path, &self.data)?; }
+        Ok((changes, skipped))
+    }
+
+    pub fn undo_preferences(&mut self, changes: &[crate::migration::Change]) -> io::Result<()> {
+        let mut current = serde_json::to_value(&self.data)?;
+        for change in changes {
+            if ["theme", "search_prefix", "restore_tabs", "zoom"].contains(&change.key.as_str()) && current[&change.key] == change.after { current[&change.key] = change.before.clone(); }
+        }
+        self.data = serde_json::from_value(current)?;
+        json_file::save(&self.path, &self.data)
+    }
+
     pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("settings.json");
         let mut data: Settings = json_file::load(&path)?;
@@ -915,6 +966,18 @@ impl SitesStore {
         for site in &other.items {
             if self.items.len() < SITES_LIMIT && !self.items.iter().any(|s| s.url == site.url) {
                 self.items.push(site.clone());
+            }
+        }
+        json_file::save(&self.path, &self.items)
+    }
+
+    /// Takes the sites of another copy of this profile in place of these.
+    pub fn replace(&mut self, sites: Vec<Site>) -> io::Result<()> {
+        self.items.clear();
+        for site in sites {
+            let picture = Some(site.picture).filter(|p| p.len() <= PICTURE_LIMIT && crate::look::is_picture(p)).unwrap_or_default();
+            if self.items.len() < SITES_LIMIT && Url::parse(&site.url).is_ok_and(|u| matches!(u.scheme(), "http" | "https")) {
+                self.items.push(Site { name: short(&site.name, 60), url: site.url, picture });
             }
         }
         json_file::save(&self.path, &self.items)

@@ -1,6 +1,7 @@
 //! Every decision the browser makes that does not need a window.
 
 pub mod connection;
+pub mod account;
 pub mod address;
 pub mod assistant;
 pub mod bring;
@@ -16,6 +17,7 @@ pub mod https_policy;
 pub mod json_file;
 pub mod look;
 pub mod media;
+pub mod migration;
 pub mod menu_watch;
 pub mod pace;
 pub mod tunes;

@@ -4,7 +4,7 @@ use super::*;
 use crate::{events::{AssistCommand, tell_from_afar}, seal, web::{Place, Web}};
 use browser_core::assistant::{self, End, Page, Reading, Turn, Who};
 use serde_json::Value;
-use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+use std::sync::{Arc, LazyLock, atomic::{AtomicBool, Ordering}};
 
 /// What was said in one window. It lives as long as the window, and is never written down.
 #[derive(Default)]
@@ -18,6 +18,8 @@ struct Coming {
     number: u64,
     stop: Arc<AtomicBool>,
     got: String,
+    /// The one free question, without an account.
+    trial: bool,
 }
 
 /// Whatever ends a conversation also ends the answer that is on its way.
@@ -39,12 +41,22 @@ const HERE: Place = Place { host: "127.0.0.1", port: 11434, secure: false };
 const CLAUDE: Place = Place { host: "api.anthropic.com", port: 443, secure: true };
 const VERSION: &str = "2026-10-21";
 
+/// The website of this Dust, which asks the free services.
+static DUST: LazyLock<(String, u16, bool)> = LazyLock::new(|| {
+    let site = Url::parse(crate::update::SITE).ok();
+    let part = |f: fn(&Url) -> Option<String>| site.as_ref().and_then(f).unwrap_or_default();
+    (part(|u| u.host_str().map(str::to_owned)), site.as_ref().and_then(Url::port_or_known_default).unwrap_or(443), site.as_ref().is_none_or(|u| u.scheme() == "https"))
+});
+
 /// The tests have an answerer of their own.
-fn place(who: Who) -> Place<'static> {
+pub(super) fn place(who: Who) -> Place<'static> {
     match window::test_setting("BROWSER_TEST_ASSISTANT") {
         Some(port) => Place { host: "127.0.0.1", port: port as u16, secure: false },
-        None if who == Who::Here => HERE,
-        None => CLAUDE,
+        None => match who {
+            Who::Dust => Place { host: &DUST.0, port: DUST.1, secure: DUST.2 },
+            Who::Claude => CLAUDE,
+            Who::Here => HERE,
+        },
     }
 }
 
@@ -52,7 +64,7 @@ fn place(who: Who) -> Place<'static> {
 fn answer(to: isize, window: WindowId, number: u64, who: Who, headers: &str, body: &str, stop: &AtomicBool) {
     let say = |part: String| tell_from_afar(to, Distant::Assist { window, number, part, end: None });
     let mut reading = Reading::new(who);
-    let path = if who == Who::Claude { "/v1/messages" } else { "/api/chat" };
+    let path = match who { Who::Dust => "/api/v1/ai/chat", Who::Claude => "/v1/messages", Who::Here => "/api/chat" };
     let end = match Web::new(180_000).and_then(|web| web.stream(&place(who), path, headers, body.as_bytes(), |bytes| {
         let words = reading.hear(bytes);
         if !words.is_empty() { say(words); }
@@ -69,7 +81,7 @@ fn answer(to: isize, window: WindowId, number: u64, who: Who, headers: &str, bod
 impl App {
     pub(super) fn assistant_state(&self) -> Value {
         let a = &self.assistant;
-        json!({ "on": a.on(), "who": a.who(), "model": a.model(), "models": assistant::MODELS, "here": a.here(), "key": a.key().is_some(), "skills": a.skills() })
+        json!({ "site": crate::update::SITE, "on": a.on(), "who": a.who(), "model": a.model(), "models": assistant::MODELS, "here": a.here(), "key": a.key().is_some(), "beside": a.site(), "claude_key": a.has_claude_key(), "trial": self.has_trial(), "skills": a.skills() })
     }
 
     pub(super) fn assist(&mut self, id: WindowId, command: AssistCommand) {
@@ -95,8 +107,19 @@ impl App {
                 }
                 self.assistant.set_who(who)
             }
+            AssistCommand::Site { site } => {
+                if !self.assistant.on() {
+                    self.assist(id, AssistCommand::On { on: true });
+                }
+                self.assistant.set_site(site)
+            }
+            AssistCommand::Beside { stay } => return self.show_beside(id, stay),
             AssistCommand::Model { model } => self.assistant.set_model(&model),
             AssistCommand::Here { model } => self.assistant.set_here(&model),
+            AssistCommand::Key { key } if self.assistant.who() == Who::Dust => {
+                use crate::events::AccountCommand::*;
+                return self.account_command(id, if key.trim().is_empty() { Disconnect } else { Key { key } });
+            }
             AssistCommand::Key { key } => {
                 let key = key.trim();
                 // It becomes part of a line of the request, so nothing in it may begin another one.
@@ -126,6 +149,40 @@ impl App {
             AssistCommand::Forget => { self.talks.remove(&id); return }
         };
         self.check(saved);
+    }
+
+    /// Shows the chosen assistant beside the page, as a tab like any other, or closes it again.
+    fn show_beside(&mut self, id: WindowId, stay: bool) {
+        let Some(site) = self.assistant.site().filter(|_| self.assistant.on()) else { return };
+        let address = match window::test_setting("BROWSER_TEST_BESIDE") {
+            Some(port) => format!("http://127.0.0.1:{port}/second?{site:?}"),
+            None => site.address().to_owned(),
+        };
+        let Ok(url) = Url::parse(&address) else { return };
+        let Some(w) = self.window(id) else { return };
+        let is_it = |t: &Tab| t.page().is_some_and(|u| u.host_str() == url.host_str() && u.port() == url.port() && (u.query() == url.query() || url.query().is_none()));
+        // It is known by its number, and after a restart by its address. Signing in may lead elsewhere for a while.
+        let there = w.tabs.iter().find(|t| w.helper.is_some_and(|(h, _)| h == t.id)).or_else(|| w.split().and_then(|s| w.tabs.iter().find(|t| s.has(t.id) && is_it(t)))).map(|t| t.id);
+        let (active, shown) = (w.active, there.is_some_and(|t| w.active == t || w.split().is_some_and(|s| s.has(t))));
+        let same = w.helper.is_none_or(|(_, s)| s == site);
+        self.set_panel(id, None);
+        match there {
+            Some(tab) if shown && !stay => return self.close_tab(tab),
+            Some(tab) if same => {
+                if shown { self.select(id, tab) } else { self.join(id, tab, parts::Edge { beside: active, before: false, stacked: false }) }
+            }
+            old => {
+                let beside = if old == Some(active) { None } else { Some(active) };
+                if let Some(old) = old { self.close_tab(old); }
+                if let Some(beside) = beside { self.select(id, beside); }
+                self.split_open(id, Some(url));
+            }
+        }
+        let Some(w) = self.window(id).filter(|w| w.active != active || there == Some(active)) else { return };
+        let tab = w.active;
+        w.helper = Some((tab, site));
+        // The page keeps most of the room.
+        w.splits.iter_mut().filter(|s| s.tabs.len() == 2 && s.tabs[1] == tab).for_each(|s| s.share(vec![0.64, 0.36]));
     }
 
     fn forget_talks(&mut self) {
@@ -163,14 +220,15 @@ impl App {
         if text.is_empty() || !self.assistant.on() || self.talks.get(&id).is_some_and(|t| t.coming.is_some()) {
             return;
         }
-        if private && who == Who::Claude {
+        if private && who != Who::Here {
             return self.say_end(id, "private");
         }
-        if who == Who::Claude && self.assistant.key().is_none() || who == Who::Here && self.assistant.here().is_empty() {
+        let trial = who == Who::Dust && self.has_trial();
+        if who != Who::Here && !trial && self.assistant.key().is_none() || who == Who::Here && self.assistant.here().is_empty() {
             return self.say_end(id, "setup");
         }
         let number = self.id() as u64;
-        self.talks.entry(id).or_default().coming = Some(Coming { number, stop: Arc::default(), got: String::new() });
+        self.talks.entry(id).or_default().coming = Some(Coming { number, stop: Arc::default(), got: String::new(), trial });
         let Some((_, title, url, core)) = tab else { return self.send_question(id, number, text, None) };
         let asked = text.clone();
         let read = engine::read_text(&core, move |words| post(Event::PageText { window: id, number, text: asked.clone(), page: Page::new(&title, &url, &words, who) }));
@@ -185,7 +243,7 @@ impl App {
         let model = if who == Who::Claude { self.assistant.model() } else { self.assistant.here() }.to_owned();
         let key = self.assistant.key().and_then(seal::open);
         let Some(talk) = self.talks.get_mut(&window) else { return };
-        let Some(stop) = talk.coming.as_ref().filter(|c| c.number == number).map(|c| c.stop.clone()) else { return };
+        let Some((stop, trial)) = talk.coming.as_ref().filter(|c| c.number == number).map(|c| (c.stop.clone(), c.trial)) else { return };
         // Stopped while the page was still being read: nothing is sent.
         if stop.load(Ordering::Relaxed) {
             talk.coming = None;
@@ -196,14 +254,18 @@ impl App {
         let said = page.as_ref().map(|p| json!({ "title": p.title, "words": p.text.split_whitespace().count(), "cut": p.cut, "known": known }));
         talk.turns.push(Turn::Asked { text, page: page.filter(|_| !known) });
         let (headers, body) = match who {
-            Who::Claude => {
-                let Some(key) = key else {
+            Who::Claude | Who::Dust => {
+                let Some(key) = key.or_else(|| trial.then(|| "trial".to_owned())) else {
                     talk.turns.pop();
                     talk.coming = None;
                     return self.say_end(window, "key");
                 };
+                if who == Who::Dust {
+                    (format!("content-type: application/json\r\nauthorization: Bearer {key}\r\n"), assistant::ask_dust(&talk.turns))
+                } else {
                 let more = if assistant::falls_back(&model) { "anthropic-beta: server-side-fallback-2026-07-01\r\n" } else { "" };
                 (format!("content-type: application/json\r\nanthropic-version: {VERSION}\r\n{more}x-api-key: {key}\r\n"), assistant::ask_claude(&model, &talk.turns))
+                }
             }
             Who::Here => ("content-type: application/json\r\n".to_owned(), assistant::ask_here(&model, &talk.turns)),
         };
@@ -217,11 +279,21 @@ impl App {
         let Some(talk) = self.talks.get_mut(&window) else { return };
         let Some(coming) = talk.coming.as_mut().filter(|c| c.number == number) else { return };
         coming.got += part;
-        if let Some(end) = end {
+        let (mut end, mut tried) = (end.map(|e| json!(e)), false);
+        if let Some(why) = &mut end && coming.trial {
+            // Refused means that this network had its free ones, and the way on is the same.
+            let refused = *why == json!(End::Key);
+            if refused { *why = json!("account"); }
+            tried = refused || !coming.got.trim().is_empty();
+        }
+        if let Some(end) = &end {
             let got = std::mem::take(&mut coming.got);
             talk.coming = None;
             // A question without a real answer leaves no trace, so that it can be asked again.
-            if got.trim().is_empty() || end == End::Declined { talk.turns.pop(); } else { talk.turns.push(Turn::Answered(got)); }
+            if got.trim().is_empty() || *end == json!(End::Declined) { talk.turns.pop(); } else { talk.turns.push(Turn::Answered(got)); }
+        }
+        if tried {
+            self.trial_used();
         }
         match self.window(window) {
             Some(w) => w.send(&match end { None => json!({ "type": "assist", "part": part }), Some(end) => json!({ "type": "assist_end", "end": end }) }),

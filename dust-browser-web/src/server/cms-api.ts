@@ -2,22 +2,18 @@ import {and,desc,eq,sql} from "drizzle-orm";
 import {z} from "zod";
 import {database,authConfigured,type Environment} from "./db/client";
 import {readMetricReport} from "./metrics";
-import {createAuth} from "./auth";
+import {createAuth,ADMIN_HOURS} from "./auth";
+import {fail,originAllowed,readBytes,readJson,respond} from "./http";
+import {count} from "./limits";
+import {readProviders,wake} from "./ai";
+import {readFeedback} from "./feedback";
+import {cloudOf,PICTURE_MOST,storePicture} from "./pictures";
+import {nextPath} from "../lib/next-path";
 import {readProblems} from "./problems";
 import {clientAddress,limitKey as hourKey} from "./client-address";
 import {posts,releases,user,tickets,supportLimits} from "./db/schema";
 import {postSchema,releaseSchema,ticketSchema} from "../lib/cms";
-const respond=(data:unknown,status=200)=>Response.json(data,{status,headers:{"Cache-Control":"no-store","X-Content-Type-Options":"nosniff"}});
-const fail=(status:number,code:string,message:string)=>respond({error:{code,message}},status);
 const write=z.object({id:z.uuid().optional(),revision:z.number().int().positive().optional(),data:z.unknown()}).strict();
-function originAllowed(req:Request,env:Environment){return req.headers.get("origin")===new URL(String(env.BETTER_AUTH_URL)).origin;}
-async function readBody(req:Request,max=600_000){
- if(!req.headers.get("content-type")?.toLowerCase().startsWith("application/json"))throw new Error("Invalid content type");
- const reader=req.body?.getReader();if(!reader)throw new Error("Missing body");
- const decoder=new TextDecoder();let size=0,body="";
- while(true){const {value,done}=await reader.read();if(done)break;size+=value.byteLength;if(size>max){await reader.cancel();throw new Error("Body too large");}body+=decoder.decode(value,{stream:true});}
- return JSON.parse(body+decoder.decode());
-}
 const visiblePost={id:posts.id,slug:posts.slug,category:posts.category,image:posts.image,title:posts.title,description:posts.description,paragraphs:posts.paragraphs,publishedAt:posts.publishedAt};
 const visibleRelease={id:releases.id,version:releases.version,channel:releases.channel,title:releases.title,notes:releases.notes,publishedAt:releases.publishedAt};
 export async function handleContent(req:Request,env:Environment){
@@ -34,14 +30,26 @@ export async function handleContent(req:Request,env:Environment){
   return fail(404,"NOT_FOUND","Endpoint not found.");
  }catch{return fail(503,"CONTENT_UNAVAILABLE","Content is temporarily unavailable.");}
 }
+const email=z.email().max(254),password=z.string().max(128);
+/** Exactly what each of them needs. Anything more, such as a role, is refused before the library sees it. */
+const authBodies:Record<string,z.ZodType<Record<string,unknown>>>={
+ "/api/auth/sign-in/email":z.object({email,password}).strict(),
+ "/api/auth/sign-up/email":z.object({name:z.string().trim().min(1).max(80),email,password:password.min(12)}).strict(),
+ // The way back is made here, so that it can't lead to another website.
+ "/api/auth/sign-in/social":z.object({provider:z.enum(["google","github"]),next:z.string().max(200).optional(),from:z.string().max(200).optional()}).strict().transform(b=>({provider:b.provider,callbackURL:nextPath(b.next),errorCallbackURL:/^\/(?:ar|es)\/sign-in$/.test(b.from??"")?b.from:"/sign-in"})),
+ // The link in the letter is made here too. Only the language is chosen by the page.
+ "/api/auth/request-password-reset":z.object({email,lang:z.enum(["en","ar","es"])}).strict().transform(b=>({email:b.email,redirectTo:(b.lang==="en"?"":"/"+b.lang)+"/reset-password"})),
+ "/api/auth/reset-password":z.object({newPassword:password.min(12),token:z.string().min(10).max(100)}).strict(),
+ "/api/auth/sign-out":z.object({}).strict(),
+};
 export async function handleAuth(req:Request,env:Environment){
  const path=new URL(req.url).pathname.replace(/\/$/,"");
- const allowed=(req.method==="POST"&&["/api/auth/sign-in/email","/api/auth/sign-out"].includes(path))||(req.method==="GET"&&path==="/api/auth/get-session");
+ const allowed=(req.method==="POST"&&path in authBodies)||(req.method==="GET"&&["/api/auth/get-session","/api/auth/callback/google","/api/auth/callback/github"].includes(path));
  if(!allowed)return fail(404,"NOT_FOUND","Endpoint not found.");
  if(!authConfigured(env))return fail(503,"AUTH_NOT_CONFIGURED","Administration is not configured.");
  if(req.method==="POST"&&!originAllowed(req,env))return fail(403,"ORIGIN_DENIED","Request origin is not permitted.");
  try{
-  if(req.method==="POST"){let data;try{data=await readBody(req,16384)}catch{return fail(400,"INVALID_BODY","Invalid request.");}const headers=new Headers(req.headers);headers.delete("content-length");req=new Request(req.url,{method:req.method,headers,body:JSON.stringify(data)});}
+  if(req.method==="POST"){let data;try{data=authBodies[path].parse(await readJson(req,4096))}catch{return fail(400,"INVALID_BODY","Invalid request.");}const headers=new Headers(req.headers);headers.delete("content-length");req=new Request(req.url,{method:req.method,headers,body:JSON.stringify(data)});}
   const response=await createAuth(env).handler(req);
   const headers=new Headers(response.headers);headers.set("Cache-Control","no-store");
   return new Response(response.body,{status:response.status,headers});
@@ -58,6 +66,20 @@ export async function handleAdmin(req:Request,env:Environment){
   if(!session)return fail(401,"UNAUTHENTICATED","Sign in first.");
   const [admin]=await db.select({id:user.id,email:user.email,name:user.name,role:user.role}).from(user).where(eq(user.id,session.user.id)).limit(1);
   if(admin?.role!=="admin")return fail(403,"FORBIDDEN","Administrator access required.");
+  if(Date.now()-new Date(session.session.createdAt).getTime()>ADMIN_HOURS*3_600_000)return fail(401,"SIGN_IN_AGAIN","Sign in again to open the administration.");
+  if(path==="/api/admin/ai"){
+   if(method==="GET")return respond(await readProviders(env));
+   if(method!=="POST")return fail(405,"METHOD_NOT_ALLOWED","Method not allowed.");
+   const item=z.object({id:z.string().regex(/^[a-z]{2,20}$/)}).strict().safeParse(await readJson(req,1024).catch(()=>null));if(!item.success)return fail(400,"INVALID_BODY","Invalid service.");
+   await wake(env,item.data.id);return respond(await readProviders(env));
+  }
+  if(path==="/api/admin/feedback"&&method==="GET")return respond(await readFeedback(env));
+  if(path==="/api/admin/pictures"&&method==="POST"){
+   if(!cloudOf(env))return fail(503,"PICTURES_NOT_CONFIGURED","Set CLOUDINARY_URL on the server first.");
+   if(await count(env,"picture:"+admin.id)>40)return fail(429,"RATE_LIMITED","Too many pictures. Try again later.");
+   let bytes;try{bytes=await readBytes(req,PICTURE_MOST)}catch{return fail(413,"TOO_LARGE","A picture may have 4 MB at most.")}
+   const image=await storePicture(env,bytes,"covers");return image?respond({image},201):fail(400,"NOT_A_PICTURE","Use a JPEG, PNG or WebP picture.");
+  }
   if(path==="/api/admin/metrics"&&method==="GET"){
    const days=Number(new URL(req.url).searchParams.get("days")||30);
    if(![7,30,90].includes(days))return fail(400,"INVALID_RANGE","Choose 7, 30 or 90 days.");
@@ -72,7 +94,7 @@ export async function handleAdmin(req:Request,env:Environment){
   if(path==="/api/admin/tickets"){
    if(method==="GET")return respond({items:await db.select().from(tickets).orderBy(desc(tickets.createdAt)).limit(500)});
    if(method!=="PATCH")return fail(405,"METHOD_NOT_ALLOWED","Method not allowed.");
-   let raw;try{raw=await readBody(req,4096)}catch{return fail(400,"INVALID_BODY","Invalid request.");}
+   let raw;try{raw=await readJson(req,4096)}catch{return fail(400,"INVALID_BODY","Invalid request.");}
    const item=z.object({id:z.uuid(),status:z.enum(["open","reviewing","resolved"])}).strict().safeParse(raw);if(!item.success)return fail(400,"INVALID_BODY","Invalid ticket.");
    const [updated]=await db.update(tickets).set({status:item.data.status,updatedAt:new Date()}).where(eq(tickets.id,item.data.id)).returning();
    return updated?respond({item:updated}):fail(404,"NOT_FOUND","Ticket not found.");
@@ -81,7 +103,7 @@ export async function handleAdmin(req:Request,env:Environment){
   if(!isPost&&!isRelease)return fail(404,"NOT_FOUND","Endpoint not found.");
   const table=isPost?posts:releases;
   if(method==="GET")return respond({items:await db.select().from(table).orderBy(desc(table.updatedAt)).limit(500)});
-  let raw;try{raw=await readBody(req)}catch{return fail(400,"INVALID_BODY","Invalid or excessive request body.");}
+  let raw;try{raw=await readJson(req,600_000)}catch{return fail(400,"INVALID_BODY","Invalid or excessive request body.");}
   if(method==="DELETE"){
    const parsed=z.object({id:z.uuid(),revision:z.number().int().positive()}).strict().safeParse(raw);
    if(!parsed.success)return fail(400,"INVALID_BODY","Invalid record.");
@@ -110,7 +132,7 @@ export async function handleAdmin(req:Request,env:Environment){
 async function handleSupport(req:Request,env:Environment){
  if(!authConfigured(env))return fail(503,"SUPPORT_NOT_CONFIGURED","Support inbox is not configured.");
  if(!originAllowed(req,env))return fail(403,"ORIGIN_DENIED","Request origin is not permitted.");
- let raw;try{raw=await readBody(req,20000)}catch{return fail(400,"INVALID_BODY","Invalid or excessive request body.");}
+ let raw;try{raw=await readJson(req,20000)}catch{return fail(400,"INVALID_BODY","Invalid or excessive request body.");}
  const result=ticketSchema.safeParse(raw);if(!result.success)return fail(400,"INVALID_BODY","Check the report fields and consent.");
  try{
   const db=database(env),window=Math.floor(Date.now()/3600000),key=await hourKey(env,"support",clientAddress(req,env),window);

@@ -27,6 +27,7 @@ const pages = {
   "/meeting": `<title>Meeting</title><iframe src="/second" allow="microphone; camera"></iframe>`,
   "/link": `<title>Link</title><body style="margin:0"><a href="/second" style="display:block;height:100vh">link</a>`,
   "/box": `<title>Box</title><input id="box" autofocus><p style="height:3000px">needle needle`,
+  "/import-contact": `<title>Contact</title><form><input id="contact-email" type="email" autocomplete="email"><input id="contact-name" autocomplete="name"></form>`,
   "/box?tall": `<title>Tall</title><input id="box"><p style="height:3000px">tall`,
   "/box?typed": `<title>Typed</title><input id="box">`,
   "/icon": `<title>Icon</title><link rel="icon" href="/dot.png"><input id="box" value="hello world"><p>text</p>`,
@@ -125,6 +126,7 @@ function answerAsked(req, res, body) {
   const last = body.messages.at(-1).content, text = typeof last === "string" ? last : last.at(-1).text;
   asked.push({ path: req.url, headers: req.headers, body });
   if (req.url === "/api/chat") { res.writeHead(200, { "Content-Type": "application/x-ndjson" }); return res.end(`{"message":{"content":"From "}}\n{"message":{"content":"here."}}\n{"done":true,"done_reason":"stop"}\n`); }
+  if (req.url === "/api/v1/ai/chat") { res.writeHead(200, { "Content-Type": "text/event-stream" }); return res.end(`data: {"from":"Groq"}\n\ndata: {"text":"From "}\n\ndata: {"text":"Dust."}\n\ndata: {"end":"done"}\n\n`); }
   const status = Number(/^status (\d+)/.exec(text)?.[1] ?? 200); res.writeHead(status, { "Content-Type": status === 200 ? "text/event-stream" : "application/json" });
   if (status !== 200) return res.end(`{"type":"error","error":{"type":"some_error"}}`);
   const say = (type, more) => res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...more })}\n\n`), part = words => say("content_block_delta", { index: 1, delta: { type: "text_delta", text: words } }), end = why => { say("message_delta", { delta: { stop_reason: why } }); say("message_stop"); res.end(); };
@@ -135,6 +137,16 @@ function answerAsked(req, res, body) {
   if (text === "break off") return void setTimeout(() => res.destroy(), 100);
   setTimeout(() => { part("second half."); end(text === "too long" ? "max_tokens" : "end_turn"); }, 120);
 }
+// The account at Dust's website: one copy of the settings, as the real one keeps it.
+const there = { revision: 0, data: null, savedAt: 0, key: "dust_" + "k".repeat(43), sent: 0, looked: 0 }, ratings = [];
+function accountAsked(req, res, body) {
+  const say = (status, words) => { res.writeHead(status, { "Content-Type": "application/json" }); res.end(JSON.stringify(words)); };
+  if (req.url === "/api/v1/feedback") { ratings.push(body); return say(200, { ok: true }); }
+  if (req.headers.authorization !== "Bearer " + there.key) return say(401, { error: "KEY" });
+  if (req.method === "GET") { there.looked++; const seen = Number(/seen=(\d+)/.exec(req.url)?.[1] ?? 0); return say(200, { name: "Ada", email: "ada@example.test", revision: there.revision, savedAt: there.savedAt, data: seen === there.revision ? null : there.data }); }
+  if (body.seen !== there.revision) return say(409, { error: "NEWER" });
+  Object.assign(there, { data: body.data, revision: there.revision + 1, savedAt: Math.floor(Date.now() / 1000), sent: there.sent + 1 }); say(200, { revision: there.revision });
+}
 const sharpPicture = fs.readFileSync("dust-browser-web/public/icon-192.png");
 const server = createServer((req, res) => {
   if (req.url.startsWith("/wishes")) wished.push([req.url, req.headers["sec-gpc"], req.method]);
@@ -142,7 +154,9 @@ const server = createServer((req, res) => {
   if (req.url === "/holder") { res.writeHead(200, { "Content-Type": "text/html" }); return res.end(pages["/holder"].replace("PORT", port)); }
   if (req.url === "/leaves-cookie") { cookiesSeen.push(req.headers.cookie ?? ""); res.writeHead(200, { "Content-Type": "text/html", "Set-Cookie": "foreign=1; SameSite=None; Secure; Path=/; Max-Age=9999" }); return res.end("inside"); }
   if (req.url === "/api/tags") { res.writeHead(200, { "Content-Type": "application/json" }); return res.end(`{"models":[{"name":"tiny:latest"}]}`); }
-  if (req.method === "POST" && ["/v1/messages", "/api/chat"].includes(req.url)) { let all = ""; req.on("data", d => { all += d; }); return void req.on("end", () => answerAsked(req, res, JSON.parse(all))); }
+  if (req.method === "POST" && ["/v1/messages", "/api/chat", "/api/v1/ai/chat"].includes(req.url)) { let all = ""; req.on("data", d => { all += d; }); return void req.on("end", () => answerAsked(req, res, JSON.parse(all))); }
+  if (req.url.startsWith("/api/v1/account/settings") || req.url === "/api/v1/feedback") { let all = ""; req.on("data", d => { all += d; }); return void req.on("end", () => accountAsked(req, res, all && JSON.parse(all))); }
+  if (/^\/(ar\/|es\/)?connect(\?|$)/.test(req.url)) { res.writeHead(200, { "Content-Type": "text/html" }); return res.end("<title>Connect</title>Connect Dust"); }
   if (req.url.startsWith("/complete?q=")) {
     const words = decodeURIComponent(req.url.slice(12));
     guessed.push({ words, cookie: req.headers.cookie });
@@ -1117,7 +1131,7 @@ if (withKeys) {
   let before;
   await test("tabs come back after a restart", async () => {
     before = (await state()).tabs.map(t => t.title);
-    same((await state()).tabs[0].pinned, true, "pinned before");
+    await setPinned(true); before = (await state()).tabs.map(t => t.title); await sleep(300);
     await stop();
     await launch();
     await until("tabs", async () => (await state()).tabs.length === before.length);
@@ -1220,7 +1234,7 @@ const setLook = async change => run(await ui(), `setLook(look => { ${change} })`
   });
   await test("every button of the toolbar does its work, and can be taken away", async () => {
     await go(base, "Home");
-    same((await state()).look.buttons, ["extensions", "media", "downloads", "profile"], "at first");
+    same((await state()).look.buttons, ["extensions", "media", "downloads", "assistant", "profile"], "at first");
     await send("set_look", { look: { ...(await state()).look, buttons: ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"] } });
     for (const name of ["extensions", "private", "history", "copy_link", "devtools", "media", "downloads", "profile"]) await seen(name, `!!document.querySelector('#buttons [data-button="${name}"]')`);
     await click('[data-button="copy_link"]');
@@ -1579,6 +1593,13 @@ const setLook = async change => run(await ui(), `setLook(look => { ${change} })`
     await carryTab("Home", await slot("Home") - 40); await until("left it at the edge of the row", async () => await row() === "HS*BL");
     const s = await box("Second"), l = await box("Link"); await carryTab("Link", s.left + s.width - 50 + 2); await until("carried far", async () => await row() === "HS*L*B");
     await carryTab("Box", (await slot("Box")) + 45); same(await row(), "HS*L*B", "an ungrouped tab at the end stays ungrouped");
+  });
+  await test("a tab held over the row and taken away leaves no space behind", async () => {
+    const gap = async () => run(await ui(), `(() => { const last = [...$("tabs").children].filter(n => n.offsetWidth && !n.classList.contains("closing")).at(-1); return Math.round($("new-tab").getBoundingClientRect().left - last.getBoundingClientRect().right); })()`), before = await gap();
+    for (const group of [null, { name: "G", color: "red", count: 2 }]) {
+      await run(await ui(), `showIncoming({ x: 200, y: 20, title: "Held", web: true, group: ${JSON.stringify(group)} })`); same(await run(await ui(), `parseFloat($("tabs").style.paddingInlineEnd) > 0`), true, "room for it");
+      await run(await ui(), `showIncoming({ x: null })`); same(await gap(), before, "none is left");
+    }
   });
   await test("a tab dropped on a folded group goes into it, and the group opens", async () => {
     await send("select_tab", { id: await named("Box") }); await send("fold_group", { group: (await state()).groups[0].id }); await until("folded", async () => (await state()).groups[0].folded);
@@ -2803,7 +2824,7 @@ if (!withKeys && (!wantedPart || wantedPart === 22)) {
   await test("bookmarks, history and open tabs come in from other browsers, each profile into its own, and go out again", async () => {
     const { makeBrowsers } = await import("./browsers.mjs"); const theirs = path.join(dir, "theirs"), made = makeBrowsers(theirs), before = made.files(); try {
     process.env.BROWSER_TEST_BROWSERS = theirs; await stop(); await launch();
-    const box = async () => run(await ui(), `$("bring")?.innerText ?? ""`), look = async () => { await send("shortcut", { name: "settings" }); await until("settings", async () => run(await ui(), `!!$("options")`)); await run(await ui(), `openSection("bring")`); await until("found", async () => (await box()).includes("Work")); };
+    const box = async () => run(await ui(), `$("bring")?.innerText ?? ""`), look = async () => { await send("shortcut", { name: "settings" }); await until("settings", async () => run(await ui(), `!!$("options")`)); await run(await ui(), `openSection("bring")`); await until("found", async () => (await box()).includes("Work")); await until("source scan finished", async () => run(await ui(), `!!$("bring-go") && !$("bring-go").disabled`)); };
     const press = async (words, n = 0) => run(await ui(), `[...$("bring").querySelectorAll("button")].filter(b => b.textContent === ${JSON.stringify(words)})[${n}].click()`);
     const flip = async name => run(await ui(), `document.querySelector('#bring input[aria-label="${name}"]').click()`);
     const kept = (...at) => JSON.parse(fs.readFileSync(path.join(dir, ...at), "utf8"));
@@ -2833,6 +2854,111 @@ if (!withKeys && (!wantedPart || wantedPart === 22)) {
     same(made.files(), before, "their own files"); same(fs.readdirSync(dir).filter(f => f.startsWith("bring-")), [], "copies");
     const file = path.join(dir, "marks.html"); fs.writeFileSync(file, '<DL><DT><H3>Files</H3><DL><DT><A HREF="https://file.test/">From a file</A></DL></DL>'); process.env.BROWSER_TEST_PICK = file; await stop(); await launch(); await look();
     await press("Choose file"); await until("from the file", async () => (await state()).favorites.some(f => f.title === "From a file" && f.folder === "Files")); } finally { made.close(); delete process.env.BROWSER_TEST_PICK; delete process.env.BROWSER_TEST_BROWSERS; }
+  });
+  await test("password exports follow the chosen browser profile, exclusions and existing accounts", async () => {
+    const { makeBrowsers } = await import("./browsers.mjs");
+    const theirs = path.join(dir, "password-sources"), made = makeBrowsers(theirs), csv = path.join(dir, "password-export.csv");
+    const chrome = path.join(theirs, "Google/Chrome/User Data"), onlyPasswords = path.join(chrome, "Profile 2");
+    fs.mkdirSync(onlyPasswords, { recursive: true }); fs.writeFileSync(path.join(onlyPasswords, "Login Data"), "synthetic vault, never opened");
+    const before = made.files();
+    const exportFile = secret => fs.writeFileSync(csv, `url,username,password\nhttps://new-import.test/login,ann,${secret}\nhttps://new-import.test/login,ann,duplicate\nhttps://other-import.test/login,bob,other-secret\nhttps://excluded-import.test,cat,excluded-secret\n`);
+    const read = file => JSON.parse(fs.readFileSync(file, "utf8"));
+    const snapshot = file => fs.existsSync(file) ? fs.readFileSync(file, "utf8") : null;
+    try {
+      exportFile("first-import-secret"); process.env.BROWSER_TEST_BROWSERS = theirs; process.env.BROWSER_TEST_PICK = csv;
+      await stop(); await launch();
+      await send("shortcut", { name: "settings" }); await until("settings for passwords", async () => run(await ui(), `!!$("options")`));
+      await run(await ui(), `openSection("bring")`);
+      const choose = async () => run(await ui(), `document.querySelector('button[aria-label="Import passwords for Chrome · Work"]').click()`);
+      await until("password-only source discovered", async () => run(await ui(), `!!document.querySelector('button[aria-label="Import passwords for Chrome · Gone"]')`));
+      await run(await ui(), `{ const i = $("bring-leave"); i.value = "excluded-import.test"; i.dispatchEvent(new Event("input")); }`);
+      const current = path.join(dir, "passwords.json"), currentBefore = snapshot(current);
+      await choose();
+      let target;
+      await until("passwords in the matching profile", () => {
+        const map = path.join(dir, "brought-profiles.json"); if (!fs.existsSync(map)) return false;
+        const id = Object.entries(read(map)).find(([source]) => path.normalize(source) === path.join(chrome, "Profile 1"))?.[1]; if (!id) return false;
+        target = path.join(dir, "Profiles", id, "passwords.json"); return fs.existsSync(target) && read(target).logins.length === 2;
+      });
+      const imported = read(target);
+      same(imported.logins.map(l => [l.site, l.user]), [["https://new-import.test", "ann"], ["https://other-import.test", "bob"]], "accounts and excluded sites");
+      same(snapshot(current), currentBefore, "current profile untouched");
+      same(fs.readFileSync(target, "utf8").includes("first-import-secret"), false, "stored encrypted");
+      exportFile("replacement-import-secret"); await choose();
+      same(read(target).logins, imported.logins, "reimport preserves existing passwords");
+      await run(await ui(), `[...$("bring").querySelectorAll("button")].find(b => b.textContent === "All into this one").click()`);
+      await choose();
+      await until("explicit current-profile destination", () => fs.existsSync(current) && read(current).logins.some(l => l.site === "https://new-import.test"));
+      same(read(target).logins, imported.logins, "other profile still untouched");
+      same(made.files(), before, "source browser files unchanged");
+    } finally { made.close(); delete process.env.BROWSER_TEST_PICK; delete process.env.BROWSER_TEST_BROWSERS; }
+  });
+  await test("settings, contact addresses and extension packages migrate automatically with profiles", async () => {
+    const {makeBrowsers,addPortableData} = await import("./browsers.mjs");
+    const theirs = path.join(dir,"portable-sources"), made = makeBrowsers(theirs), source = addPortableData(theirs), before = made.files();
+    const read = (...parts) => JSON.parse(fs.readFileSync(path.join(...parts),"utf8"));
+    const importedFolder = sourceFolder => {
+      const map = read(dir,"brought-profiles.json");
+      const id = Object.entries(map).find(([key]) => path.normalize(key) === sourceFolder)?.[1];
+      return id && path.join(dir,"Profiles",id);
+    };
+    const look = async () => {
+      await send("shortcut",{name:"settings"}); await until("settings",async()=>run(await ui(),`!!$("options")`));
+      await run(await ui(),`openSection("bring")`); await until("portable sources ready",async()=>run(await ui(),`!!$("bring-go") && !$("bring-go").disabled && $("bring").innerText.includes("Extensions: 3")`));
+    };
+    const request = apart => send("bring",{pick:[0,1,2],apart,bookmarks:false,visits:false,tabs:false,settings:true,addresses:true,extensions:true,leave_out:""});
+    try {
+      process.env.BROWSER_TEST_BROWSERS = theirs; await stop(); await launch();
+      const originalTheme=(await state()).settings.theme;
+      await look();
+      // Exercise the actual UI defaults: these new data types are selected alongside profiles.
+      for (const name of ["Bookmarks","History","Open tabs"]) await run(await ui(),`document.querySelector('#bring input[aria-label="${name}"]').click()`);
+      await run(await ui(),`$("bring-go").click()`);
+      await until("all portable profiles imported",()=>[source.main,source.work,source.fox].every(s=>{try{return fs.existsSync(path.join(importedFolder(s),"addresses.json"))}catch{return false}}));
+      const home=importedFolder(source.main), work=importedFolder(source.work), fox=importedFolder(source.fox);
+      await until("extension receipts saved",()=>fs.existsSync(path.join(home,"extensions.json"))&&fs.existsSync(path.join(fox,"extensions.json")));
+      const homePrefs=read(home,"settings.json"),workPrefs=read(work,"settings.json");
+      same([homePrefs.theme,homePrefs.search_prefix,homePrefs.zoom,homePrefs.restore_tabs,read(home,"look.json").bookmarks_bar],["Dark","https://www.bing.com/search?q=",120,false,false],"Chrome settings");
+      same([workPrefs.theme,workPrefs.search_prefix,workPrefs.zoom],["Light","https://duckduckgo.com/?q=",144],"separate profile settings");
+      same([read(fox,"settings.json").theme,read(fox,"look.json").bookmarks_bar],["Dark",false],"Firefox settings");
+      same([read(home,"addresses.json").length,read(work,"addresses.json").length,read(fox,"addresses.json").length],[1,1,1],"modern, legacy and Firefox addresses");
+      same(fs.readFileSync(path.join(home,"addresses.json"),"utf8").includes("ann@import.test"),false,"contacts encrypted");
+      const packages=read(home,"extensions.json");
+      same(packages.map(e=>[e.name,e.version,e.on,e.pending]),[["Portable fixture","10.0",false,true]],"newest compatible package, initially inactive");
+      same(read(fox,"extensions.json").map(e=>[e.name,e.pending]),[["Firefox portable fixture",true]],"Firefox WebExtension copied");
+      same(fs.readdirSync(path.join(home,"Extensions",packages[0].folder)).sort(),["c.js","manifest.json"],"no extension account storage copied");
+      same(read(home,"brought.json")[0].warnings.length,2,"unsupported packages reported");
+      const contacts=fs.readFileSync(path.join(home,"addresses.json"),"utf8"), batches=read(home,"brought.json").length;
+      await request(true); await until("repeat finished",async()=>run(await ui(),`!$("bring-go").disabled && $("bring").innerText.includes("Skipped or already saved")`));
+      same([fs.readFileSync(path.join(home,"addresses.json"),"utf8"),read(home,"extensions.json").length,read(home,"brought.json").length],[contacts,1,batches],"idempotent import");
+      same((await state()).settings.theme,originalTheme,"other profile settings isolated");
+      // Merge into the open profile while preserving choices made in Dust.
+      await send("set_theme",{theme:"Light"}); await send("set_search",{name:"DuckDuckGo"});
+      await send("bring",{pick:[0],apart:false,bookmarks:false,visits:false,tabs:false,settings:true,addresses:true,extensions:true});
+      await until("current profile imports ready",async()=> (await state()).extensions.some(e=>e.name==="Portable fixture"&&e.pending));
+      same([(await state()).settings.theme,read(dir,"settings.json").search_prefix],["Light","https://duckduckgo.com/?q="],"custom settings preserved");
+      const receipt=read(dir,"brought.json").find(b=>b.extensions?.length&&b.addresses?.length);
+      const pending=(await state()).extensions.find(e=>e.name==="Portable fixture");
+      await send("set_autofill",{on:true}); await go(base+"/import-contact","Contact");
+      const page=await site("/import-contact");
+      const [x,y]=await run(page,`(r=>[r.left+r.width/2,r.top+r.height/2])(document.querySelector("#contact-email").getBoundingClientRect())`);
+      for(const type of ["mousePressed","mouseReleased"])await cdp(page,"Input.dispatchMouseEvent",{type,x,y,button:"left",clickCount:1});
+      await popupOpen("ann@import.test"); same(await run(page,`document.querySelector("#contact-email").value`),"","address not disclosed without choosing");
+      await pick("ann@import.test"); await until("imported contact fills the field",()=>run(page,`document.querySelector("#contact-email").value === "ann@import.test"`));
+      same(await run(page,`document.documentElement.dataset.portableExtension ?? null`),null,"imported extension did not run");
+      send("extension_on",{id:pending.id,on:true}); await popupOpen("Portable fixture"); await sleep(500); await pick("Cancel"); await popupGone();
+      same(fs.existsSync(path.join(dir,"Extensions",read(dir,"extensions.json").find(e=>e.pending).folder,"manifest.json")),true,"declined package can be reviewed again");
+      send("extension_on",{id:pending.id,on:true}); await popupOpen("Portable fixture"); await sleep(500); await pick("Add extension");
+      await until("approved extension enabled",async()=>(await state()).extensions.some(e=>e.name==="Portable fixture"&&e.on&&!e.pending));
+      await go(base,"Home"); await until("approved extension executes",async()=>run(await site(base+"/"),`document.documentElement.dataset.portableExtension === "approved"`));
+      await send("choose",{choice:{zoom:133}});
+      await send("bring_undo",{at:receipt.at,from:receipt.from});
+      await until("imported contacts removed",()=>read(dir,"addresses.json").length===0);
+      same([read(dir,"settings.json").zoom,read(dir,"settings.json").restore_tabs,read(dir,"extensions.json").some(e=>e.on&&!e.pending)],[133,true,true],"undo preserves later settings and approved extensions");
+      same(fs.readFileSync(path.join(home,"addresses.json"),"utf8"),contacts,"other profile unchanged by undo");
+      same(made.files(),before,"all source files unchanged");
+      await send("set_autofill",{on:false});
+    } finally { made.close(); delete process.env.BROWSER_TEST_BROWSERS; }
   });
   await stop();
 }
@@ -2961,7 +3087,8 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
   const talk = async () => run(await ui(), `$("talk")?.innerText ?? ""`), question = async text => run(await ui(), `(() => { const b = $("ask"); b.value = ${JSON.stringify(text)}; b.oninput(); b.onkeydown(new KeyboardEvent("keydown", { key: "Enter" })); })()`);
   const answered = async (what, text) => until(what, async () => (await talk()).includes(text) && await run(await ui(), "!answering"));
   await test("there is no AI in Dust before it is switched on, and none is left when it is switched off", async () => {
-    same([(await its()).on, await run(await ui(), `!!document.querySelector('#buttons [data-button="assistant"]')`)], [false, false], "at first");
+    same([(await its()).on, await run(await ui(), `!!document.querySelector('#buttons [data-button="assistant"]')`)], [false, true], "at first: off, and its button is there to find it");
+    await send("panel", { name: "assistant" }); await seen("says that it is off", `!state.settings.assistant.on && $("ask").offsetHeight && $("ask-who").value === "Dust" && !$("asking").innerText.includes("Turn on")`); await shot("ai-start"); await send("panel", { name: null });
     await settingsAt("ai"); await seen("section", `$("options").textContent.includes("AI in Dust")`); await shot("ai-off");
     same(await run(await ui(), `[...document.querySelectorAll("#options .option")].filter(n => n.offsetHeight).length`), 3, "only the switch and what belongs to Google");
     await assist("ask", { text: "hello", page: false }); await sleep(500); same(asked.length, 0, "nobody was asked");
@@ -2969,7 +3096,7 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
     await assist("on", { on: false }); await until("off", async () => !(await its()).on); await seen("no button", `!document.querySelector('#buttons [data-button="assistant"]')`);
   });
   await test("the assistant reads the page it is shown, answers bit by bit, and keeps the key sealed", async () => {
-    await assist("on", { on: true }); await go(base + "/typed-secrets?secret=1", "Typed secrets"); await send("panel", { name: "assistant" }); await seen("asks who answers", `!!$("ask") && $("ask").disabled`); await shot("ai-setup");
+    await assist("on", { on: true }); await go(base + "/typed-secrets?secret=1", "Typed secrets"); await send("panel", { name: "assistant" }); await seen("one question is free", `!!$("ask") && !$("ask").disabled && $("asking").innerText.includes("One free question")`); await shot("ai-setup"); same((await its()).who, "Dust", "the free one at first"); await assist("who", { who: "Claude" }); await until("Claude", async () => (await its()).who === "Claude");
     const key = "sk-ant-test-" + stamp; await assist("key", { key: "two\r\nlines" }); await sleep(300); same((await its()).key, false, "a key with a line of its own"); await assist("key", { key }); await until("has a key", async () => (await its()).key === true);
     const kept = fs.readFileSync(path.join(dir, "assistant.json"), "utf8"); same([kept.includes(key), JSON.stringify(await state()).includes(key)], [false, false], "the key can be read nowhere");
     await question("What is it about?"); await answered("answer", "Plain <b>answer</b>, second half."); await shot("ai-answer");
@@ -2982,7 +3109,7 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
   await test("the assistant says why there is no answer, can be stopped, and forgets", async () => {
     await run(await ui(), "forgetTalk()");
     for (const [text, why] of [["status 401", "key wasn't accepted"], ["status 429", "nothing left"], ["status 529", "has trouble"], ["refuse", "declined"], ["too long", "longer than one answer"], ["break off", "Nobody answered"]]) { await question(text); await answered(text, why); }
-    const before = asked.length; await question("slowly"); await until("begins", async () => (await talk()).includes("word ")); await run(await ui(), `document.querySelector("#asking > .actions .primary").click()`); await answered("stopped", "Stopped."); same(asked.length, before + 1, "once");
+    const before = asked.length; await question("slowly"); await until("begins", async () => (await talk()).includes("word ")); await run(await ui(), `document.querySelector("#asking .go").click()`); await answered("stopped", "Stopped."); same(asked.length, before + 1, "once");
     await run(await ui(), "forgetTalk()"); await question("fresh"); await answered("fresh", "second half"); same(asked.at(-1).body.messages.length, 1, "nothing from before");
   });
   await test("Claude is never asked from a private window, but a model on this computer is", async () => {
@@ -3008,6 +3135,20 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
     same([last.path, last.headers["x-api-key"], last.body.model, last.body.messages[0].role], ["/api/chat", undefined, "tiny:latest", "system"], "asked here"); await settingsAt("ai"); await seen("skill", `$("skills").textContent.includes("Shopping")`); await shot("ai-settings");
     await assist("drop_skill", { name: "Shopping" }); await until("gone", async () => !(await its()).skills.length); await assist("who", { who: "Claude" }); await assist("key", { key: "" }); await until("forgotten", async () => !(await its()).key);
     same(JSON.parse(fs.readFileSync(path.join(dir, "assistant.json"), "utf8")).key, "", "gone from the disk"); await assist("on", { on: false }); await until("panel closed", async () => !(await state()).panel);
+  });
+  await test("the free answers of Dust come with a key of the account, which Claude's place never sees", async () => {
+    await assist("on", { on: true }); await assist("who", { who: "Dust" }); await until("Dust", async () => (await its()).who === "Dust"); same([(await its()).key, (await its()).trial], [false, true], "no key yet"); await settingsAt("ai"); await seen("way to an account", `$("options").textContent.includes("The first question is free")`); await shot("ai-dust");
+    await run(await ui(), "forgetTalk()"); await send("panel", { name: "assistant" }); await seen("ready at once", `!!$("ask") && !$("ask").disabled`); await question("The first?"); await answered("the free one", "From Dust."); same(asked.at(-1).headers.authorization, "Bearer trial", "without an account");
+    await until("used", async () => !(await its()).trial); await seen("then an account", `$("asking").innerText.includes("That was your free question") && [...$("asking").querySelectorAll("button")].some(b => b.offsetHeight && b.textContent === "Make an account") && $("ask").disabled && !$("ask-who").disabled`); same((await talk()).includes("From Dust."), true, "the answer stays"); await shot("ai-trial-over");
+    const before = asked.length; await assist("ask", { text: "again", page: false }); await sleep(500); same(asked.length, before, "only one"); await send("panel", { name: null });
+    const key = "dust_" + "k".repeat(43); await assist("key", { key }); await until("key", async () => (await its()).key); await send("panel", { name: "assistant" }); await seen("ready", `!!$("ask") && !$("ask").disabled`); await question("Free?"); await answered("free", "From Dust."); const last = asked.at(-1);
+    same([last.path, last.headers.authorization, last.headers["x-api-key"], last.body.messages.at(-1).content, last.body.page], ["/api/v1/ai/chat", "Bearer " + key, undefined, "Free?", false], "how it is asked");
+    await assist("who", { who: "Claude" }); await until("no key there", async () => (await its()).who === "Claude" && !(await its()).key); await assist("who", { who: "Dust" }); await assist("key", { key: "" }); await until("forgotten", async () => !(await its()).key); await assist("on", { on: false });
+  });
+  await test("after an update Dust offers to bring things over, and leads there", async () => {
+    const [shown, buttons] = await run(await ui(), `(() => { const was = state.update; state.update = { ...was, ask: "done", done: { ok: true, version: "9.9.9" }, bring: true }; showSuggestion(); state.update = was; return [$("suggest").hidden ? "" : $("suggest-text").textContent, ["yes", "later", "never"].map(x => $("suggest-" + x).hidden ? "" : $("suggest-" + x).textContent)]; })()`);
+    same([shown, buttons], ["Dust is now version 9.9.9. Bring your things over from your other browser?", ["Bring in", "What's new", "Not now"]], "the offer"); await shot("update-bring");
+    await run(await ui(), `$("suggest-yes").click()`); await until("where things are brought over", async () => run(await ui(), `!!$("bring")`)); await until("the offer is gone", async () => run(await ui(), `$("suggest").hidden || (showSuggestion(), $("suggest").hidden)`));
   });
   await test("Google can answer with links only, or in its AI Mode, and other engines are left alone", async () => {
     const searched = async words => { await send("go", { text: words }); return until("searched " + words, async () => { const a = decodeURIComponent((await state()).address); return a.includes(words.replaceAll(" ", "+")) || a.includes(words) ? a : false; }); };
@@ -3089,6 +3230,85 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
     await until("few pages", async () => (await targets()).filter(t => t.url.includes("/second?")).length <= 10, 60000); const at = Date.now(), first = (await state()).tabs.find(t => t.title === "Second" || t.title).id; await send("select_tab", { id: first }); await until("chosen", async () => (await state()).active === first);
     const took = Date.now() - at; console.log(`      another tab after ${took} ms`); if (took > 1500) throw Error("too slow"); await stop(); delete process.env.BROWSER_TEST_PAGES;
   });
+}
+if (!withKeys && (!wantedPart || wantedPart === 25)) {
+  part = 25;
+  const assist = (what, more = {}) => send("assist", { ask: { do: what, ...more } }), its = async () => (await state()).settings.assistant, seen = async (what, expression) => until(what, async () => run(await ui(), expression));
+  const pick = async v => (await until("the chooser", async () => run(await ui(), `!!$("ask-who")?.offsetHeight`)), run)(await ui(), `(() => { const s = $("ask-who"); s.value = ${JSON.stringify(v)}; s.onchange(); })()`);
+  const press = async label => run(await ui(), `(() => { const b = [...document.querySelectorAll("#view button, #panel button")].find(b => b.offsetHeight && b.textContent === ${JSON.stringify(label)}); if (!b) throw Error("no button " + ${JSON.stringify(label)}); b.click(); })()`);
+  const shares = async () => (await state()).split?.shares?.map(s => Math.round(s * 100)) ?? null, tool = async (kind = "click") => run(await ui(), `(() => { const b = document.querySelector('#buttons [data-button="assistant"]'); ${kind === "click" ? "b.click()" : `b.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))`}; })()`);
+  await stop(); process.env.BROWSER_TEST_BESIDE = String(port); await launch();
+  await test("Gemini, Copilot and the others open beside the page without a key, and close with the same button", async () => {
+    await go(base + "/letters", "Letters"); const page = (await state()).active; await send("panel", { name: "assistant" }); await seen("all of them", `["Dust", "Gemini", "Copilot", "ChatGPT", "Claude"].every(n => [...$("ask-who").options].some(o => o.textContent === n))`); await shot("helpers"); await run(await ui(), `$("ask-who").showPicker(); 0`, { userGesture: true }); await seen("above the box", `$("ask-who").matches(":open") && [...$("ask-who").options].every(o => { const r = o.getBoundingClientRect(); const p = $("panel").getBoundingClientRect(); return r.height && r.top >= p.top && r.bottom <= p.bottom && r.left >= p.left && r.right <= p.right; })`); await sleep(300); await shot("helpers-open"); await run(await ui(), `$("ask").focus()`); await send("panel", { name: null }); await send("panel", { name: "assistant" }); await sleep(200);
+    await pick("Gemini"); await until("beside the page", async () => (await state()).address.endsWith("/second?Gemini")); await until("shares", async () => (await shares())?.join() === "64,36"); const first = await state(); same([first.split.parts[0].id, first.panel ?? null, first.settings.assistant.on, first.settings.assistant.beside], [page, null, true, "Gemini"], "the page stays, and nothing was asked for"); await shot("beside");
+    await tool(); await until("closed", async () => { const s = await state(); return !s.split && s.active === page && !s.tabs.some(t => t.title === "Second"); });
+    await tool(); await until("again", async () => (await state()).address.endsWith("?Gemini")); await tool("other"); await seen("the others", `state.panel === "assistant" && $("ask-who").value === "Gemini" && [...document.querySelectorAll("#asking button")].some(b => b.offsetHeight && b.textContent === "Open Gemini")`);
+    await pick("Copilot"); await until("another one in its place", async () => { const s = await state(); return s.address.endsWith("?Copilot") && s.split?.parts.length === 2 && s.tabs.length === 2; });
+    await stop(); await launch(); await until("back", async () => (await state()).split?.parts.length === 2); await tool(); await until("known after a restart", async () => !(await state()).split && (await state()).tabs.length === 1);
+    await tool("other"); await pick("Dust"); await until("Dust again", async () => { const a = await its(); return a.beside === null && a.who === "Dust"; }); await seen("its own panel", `!!$("ask")?.offsetHeight`); await send("panel", { name: null });
+  });
+  await test("nobody is asked for a key, and one from before goes on working until it is forgotten", async () => {
+    const at = async name => { await send("shortcut", { name: "settings" }); await seen("settings", `!!$("options")`); await run(await ui(), `openSection("${name}")`); };
+    for (const name of ["ai", "account"]) { await at(name); same(await run(await ui(), `[...$("options").querySelectorAll("input[type=password]")].length`), 0, name); await shot("no-key-" + name); }
+    await assist("who", { who: "Claude" }); await assist("key", { key: "sk-ant-old" }); await until("kept", async () => (await its()).claude_key); await at("home"); await at("ai"); await seen("it goes on", `$("ai-who").value === "Key" && $("options").textContent.includes("Forget the key")`); await press("Forget the key").catch(async () => run(await ui(), `[...$("options").querySelectorAll("button")].find(b => b.textContent === "Forget the key").click()`));
+    await until("Dust answers", async () => { const a = await its(); return !a.claude_key && a.who === "Dust"; }); await assist("on", { on: false });
+  });
+  await test("somebody new is asked three short things once, and somebody known nothing", async () => {
+    const note = path.join(dir, "account.json"), begin = async n => { await stop(); fs.writeFileSync(note, JSON.stringify({ ...JSON.parse(fs.readFileSync(note, "utf8")), welcome: n })); process.env.BROWSER_TEST_WELCOME = "1"; await launch(); await seen("ready", `typeof send === "function" && !!window.state?.tabs || typeof state === "object" && !!state?.tabs`); await send("new_tab"); await until("homepage", async () => (await state()).view === "start"); };
+    await begin(2); same(await run(await ui(), `!!document.querySelector(".welcome")`), false, "known"); await begin(1); await seen("begins", `document.querySelector(".welcome h1")?.textContent === "Welcome to Dust"`); await shot("welcome-1");
+    await press("Dark"); await until("dark", async () => (await state()).settings.theme === "Dark"); await seen("stays", `document.querySelector(".welcome h1")?.textContent === "Welcome to Dust"`); await press("Next"); await shot("welcome-2");
+    await press("Copilot"); await until("chosen", async () => (await its()).beside === "Copilot"); same((await state()).split ?? null, null, "nothing opens yet"); await press("No, thanks"); await until("none", async () => !(await its()).on); await press("Next"); await shot("welcome-3"); await press("Start browsing"); await seen("the homepage", `!document.querySelector(".welcome") && !!$("home-search")`); same(JSON.parse(fs.readFileSync(note, "utf8")).welcome, 2, "once");
+    await send("choose", { choice: { language: "ar" } }); await until("the language", async () => run(await ui(), `typeof RTL !== "undefined" && RTL && !!state?.tabs`)); await begin(1); await seen("Arabic", `document.querySelector(".welcome h1")?.textContent.includes("أهلًا")`); await press("التالي"); await shot("welcome-ar"); await press("تخطٍّ"); await seen("left out", `!document.querySelector(".welcome")`); await send("set_theme", { theme: "System" }); await send("choose", { choice: { language: null } }); await until("the language again", async () => run(await ui(), `typeof RTL !== "undefined" && !RTL && !!state?.tabs`));
+  });
+  delete process.env.BROWSER_TEST_BESIDE; delete process.env.BROWSER_TEST_WELCOME;
+}
+if (!withKeys && (!wantedPart || wantedPart === 24)) {
+  part = 24;
+  const settingsAt = async name => { await send("shortcut", { name: "settings" }); await until("settings", async () => run(await ui(), `!!$("options")`)); await run(await ui(), `openSection("${name}")`); };
+  const seen = async (what, expression) => until(what, async () => run(await ui(), expression)), account = async () => (await state()).settings.account, tell = (what, more = {}) => send("account", { ask: { do: what, ...more } });
+  const give = async (part, key) => run(await until("page with " + part, () => site(part)), `void setTimeout(() => { location.href = "dust-key:${key}"; }, 50)`), file = () => JSON.parse(fs.readFileSync(path.join(dir, "account.json"), "utf8"));
+  const offered = async () => run(await ui(), `$("suggest").hidden ? "" : $("suggest-text").textContent`), restart = async (change, more = {}) => { await stop(); if (change) fs.writeFileSync(path.join(dir, "account.json"), JSON.stringify({ ...file(), ...change })); Object.assign(process.env, more); await launch(); };
+  const day = 86400, now = () => Math.floor(Date.now() / 1000), pressed = async label => run(await ui(), `[...$("options").querySelectorAll("button")].find(b => b.offsetHeight && b.textContent === ${JSON.stringify(label)}).click()`);
+  await restart(null, { BROWSER_TEST_SLEEP_MS: "3600000" });
+  await test("an account is connected with one press, and only the website's own page can hand over the key", async () => {
+    await go(base + "/connect", "Connect"); await give("/connect", there.key); await sleep(700); same((await account()).connected, false, "nobody asked for it");
+    await settingsAt("account"); await seen("the offer", `$("options").textContent.includes("Keep your settings with a free account")`); await shot("account-start"); const before = (await state()).tabs.length; await pressed("Connect");
+    await until("its page", async () => (await state()).tabs.length === before + 1 && (await state()).address.includes("/connect")); const page = (await state()).active;
+    await send("open_behind", { url: base.replace("127.0.0.1", "localhost") + "/second" }); await until("another site", () => site("/second")); await give("localhost", "dust_" + "e".repeat(43)); await sleep(700); same((await account()).connected, false, "another site");
+    await until("page loaded", async () => run(await site("lang="), "document.title === 'Connect'")); await give("lang=", there.key); await until("connected", async () => (await account()).connected); await until("its page is gone", async () => !(await state()).tabs.some(t => t.id === page));
+    await until("saved", () => there.revision === 1); await until("whose it is", async () => (await account()).email === "ada@example.test" && (await account()).saved_at > 0);
+    same([JSON.stringify(await state()).includes(there.key), ...["account.json", "assistant.json"].map(f => fs.readFileSync(path.join(dir, f), "utf8").includes(there.key))], [false, false, false], "the key can be read nowhere");
+    same([Object.keys(there.data).includes("passwords"), "download_folder" in there.data.settings, Array.isArray(there.data.bookmarks)], [false, false, true], "what is sent"); await settingsAt("account"); await seen("shown", `$("options").textContent.includes("ada@example.test") && $("options").textContent.includes("Saved")`); await shot("account-on");
+  });
+  await test("changes are sent once they have settled, and those of another computer arrive", async () => {
+    const at = there.revision; await send("set_theme", { theme: "Dark" }); await until("sent", () => there.revision > at && there.data.settings.theme === "Dark", 15000); const quiet = there.sent; await sleep(2500); same(there.sent, quiet, "nothing changed, nothing sent");
+    there.data = { ...there.data, settings: { ...there.data.settings, theme: "Light" }, bookmarks: [{ url: "https://theirs.example/", title: "Theirs", at: 5, folder: "" }, { url: "javascript:alert(1)", title: "Bad", at: 5, folder: "" }], shortcuts: { reload: ["Ctrl+Alt+J"] } }; there.revision++;
+    await tell("now"); await until("taken", async () => (await state()).settings.theme === "Light"); await until("bookmarks", () => JSON.parse(fs.readFileSync(path.join(dir, "favorites.json"), "utf8")).length === 1); await sleep(1500); same(there.sent, quiet, "not sent back");
+  });
+  await test("on a new computer Dust asks before anything is replaced", async () => {
+    await tell("disconnect"); await until("apart", async () => !(await account()).connected); await send("set_theme", { theme: "Dark" }); await until("dark", async () => (await state()).settings.theme === "Dark"); const sent = there.sent;
+    await tell("key", { key: there.key }); await until("asks", async () => (await offered()).startsWith("Your account has your settings from")); await sleep(1500); same([(await state()).settings.theme, there.sent], ["Dark", sent], "nothing yet"); await shot("account-ask");
+    await run(await ui(), `$("suggest-yes").click()`); await until("back", async () => (await state()).settings.theme === "Light"); await until("the question is gone", async () => !(await offered()));
+    await tell("disconnect"); await until("apart", async () => !(await account()).connected); await send("set_theme", { theme: "Dark" }); await tell("key", { key: there.key }); await until("asks again", async () => (await offered()).startsWith("Your account has")); await run(await ui(), `$("suggest-later").click()`);
+    await until("this one's went there", () => there.data.settings.theme === "Dark", 15000); same((await state()).settings.theme, "Dark", "kept");
+  });
+  await test("a copy deleted on the website stays deleted, and a key that ended is said", async () => {
+    Object.assign(there, { revision: 0, data: null }); await tell("now"); await until("off", async () => !(await account()).keeps); await send("set_theme", { theme: "System" }); await sleep(1500); same(there.revision, 0, "not made again"); await settingsAt("account"); await seen("says so", `$("options").textContent.includes("deleted on the website")`);
+    await tell("keep", { on: true }); await until("made again", () => there.revision === 1); const old = there.key; there.key = "dust_" + "z".repeat(43); await tell("now"); await until("apart", async () => !(await account()).connected); await seen("why", `$("options").textContent.includes("no longer knows this Dust")`); there.key = old;
+  });
+  await test("Dust offers an account seldom, one thing at a time, and never again when told so", async () => {
+    await restart({ since: now() - 30 * day, account_at: 0, rate_at: 0 }, { BROWSER_TEST_OFFERS: "1" }); await until("an account", async () => (await offered()).startsWith("A free account keeps your theme")); await shot("offer-account"); same(file().account_times, 1, "counted");
+    await run(await ui(), `$("suggest-later").click()`); await until("gone", async () => !(await offered())); await sleep(1500); same(await offered(), "", "once is enough"); await restart(); await sleep(1500); same(await offered(), "", "not the next day either");
+    await restart({ account_at: now() - 20 * day, rate_at: now() - 5 * day }); await until("another reason", async () => (await offered()).startsWith("Installing Dust again")); await run(await ui(), `$("suggest-never").click()`); await until("kept", () => file().account_never); await restart({ account_at: now() - 90 * day }); await sleep(1500); same(await offered(), "", "never again");
+  });
+  await test("Dust can be rated with stars and words, which go to the website", async () => {
+    await restart({ rate_at: 0, account_at: 0 }); await until("asks", async () => (await offered()) === "How do you like Dust?"); await shot("offer-rate"); await run(await ui(), `$("suggest-stars").children[3].click()`); await seen("the page", `!!$("feedback") && $("feedback").querySelectorAll(".star.on").length === 4`);
+    await run(await ui(), `(t => { t.value = "Fast. <b>Thanks</b>"; t.oninput(); })($("feedback").querySelector("textarea"))`); await shot("feedback"); await pressed("Send"); await until("arrived", () => ratings.length === 1); await seen("thanks", `$("feedback").textContent.includes("Thank you")`);
+    same([ratings[0].stars, ratings[0].text, ratings[0].language, Object.keys(ratings[0]).sort()], [4, "Fast. <b>Thanks</b>", "en", ["language", "stars", "text", "version"]], "what is sent"); same(file().rated, true, "not asked again soon");
+    for (const language of ["ar", "es"]) { await send("choose", { choice: { language } }); await until(language, async () => run(await ui(), `document.documentElement.lang === "${language}" && !!state`)); await settingsAt("feedback"); await shot("feedback-" + language); await settingsAt("account"); await shot("account-" + language); }
+    await send("choose", { choice: { language: null } });
+  });
+  delete process.env.BROWSER_TEST_SLEEP_MS; delete process.env.BROWSER_TEST_OFFERS;
 }
 } catch (e) { failed++; console.log(e.message); } finally {
   await stop();

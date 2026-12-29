@@ -1,0 +1,12 @@
+{
+ "version": "0.14.0",
+ "notes": "A new tab page with a large clock and a soft light in the corner, in a color you choose.\nF11 fills the screen with the video you are watching.\nDust remembers the zoom of every website.\nA new logo.",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 7138611,
+   "sha256": "5402c5f58357f36a18401dd674f34917d94432f4e9449bd64acb68e26bab6d83"
+  }
+ ]
+}

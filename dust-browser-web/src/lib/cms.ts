@@ -1,10 +1,11 @@
 import {z} from "zod";
 import semver from "semver";
 import {validArticleSlug} from "./article-url";
+import {ownPicture} from "./pictures";
 export const localized=z.tuple([z.string().trim().min(1).max(240),z.string().trim().min(1).max(240),z.string().trim().min(1).max(240)]);
 const longLocalized=z.tuple([z.string().trim().min(1).max(24000),z.string().trim().min(1).max(24000),z.string().trim().min(1).max(24000)]);
 export const statusSchema=z.enum(["draft","published","archived"]);
-export const postSchema=z.object({slug:z.string().refine(validArticleSlug,"Use a valid, non-reserved article slug"),category:z.enum(["guides","privacy","product"]),image:z.enum(["silk","dunes","aurora"]),title:localized,description:longLocalized,paragraphs:z.array(z.object({title:localized,body:longLocalized})).min(1).max(24),status:statusSchema}).strict();
+export const postSchema=z.object({slug:z.string().refine(validArticleSlug,"Use a valid, non-reserved article slug"),category:z.enum(["guides","privacy","product"]),image:z.union([z.enum(["silk","dunes","aurora"]),z.string().max(120).refine(p=>p.startsWith("/media/covers/")&&ownPicture(p),"Upload the picture here").transform(p=>p as `/media/${string}`)]),title:localized,description:longLocalized,paragraphs:z.array(z.object({title:localized,body:longLocalized})).min(1).max(24),status:statusSchema}).strict();
 export const releaseSchema=z.object({version:z.string().max(60).refine(v=>semver.valid(v)===v,"Use a semantic version"),channel:z.enum(["stable","beta","nightly"]),title:localized,notes:longLocalized,status:statusSchema}).strict().refine(r=>r.channel!=="stable"||!semver.prerelease(r.version),"Stable releases cannot be prereleases");
 export type PostInput=z.infer<typeof postSchema>;
 export type ReleaseInput=z.infer<typeof releaseSchema>;

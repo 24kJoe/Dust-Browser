@@ -520,12 +520,16 @@ impl App {
 
     /// Says what the extension could do, and gives it to the engine if that is fine.
     fn offer_extension(&mut self, window: WindowId, found: Candidate) {
-        let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return extensions::throw_away(&self.data_dir, &found.folder) };
+        let already_kept = self.extensions.iter().any(|e| e.folder == found.folder);
+        let Some(hwnd) = self.window(window).map(|w| w.hwnd) else {
+            if !already_kept { extensions::throw_away(&self.data_dir, &found.folder); } return;
+        };
         let m = &found.manifest;
         let powers = if m.powers.is_empty() { tr("It asks for no special access.") } else { format!("{}\n{}", tr("It will be able to:"), m.powers.iter().map(|p| format!("\u{2022} {}", power(p))).collect::<Vec<_>>().join("\n")) };
         let question = format!("{}\n\n{powers}\n\n{}", say!("Add \"{0}\"?", m.name), tr("Only add extensions from people you trust."));
         if !self.ask(hwnd, &question, "Add extension") {
-            return extensions::throw_away(&self.data_dir, &found.folder);
+            if !already_kept { extensions::throw_away(&self.data_dir, &found.folder); }
+            self.refresh(); return;
         }
         let root = found.root.clone();
         self.candidate = Some((window, found));
@@ -553,14 +557,16 @@ impl App {
                 }
                 // The same one again replaces the old copy.
                 let mut sites = Vec::new();
-                if let Some(at) = self.extensions.iter().position(|e| e.id == id) {
+                let mut source_id = String::new();
+                if let Some(at) = self.extensions.iter().position(|e| e.id == id || e.folder == folder) {
                     let old = self.extensions.remove(at);
-                    extensions::throw_away(&self.data_dir, &old.folder);
+                    if old.folder != folder { extensions::throw_away(&self.data_dir, &old.folder); }
                     sites = old.sites;
+                    source_id = old.source_id;
                 }
                 let known = id.clone();
                 self.notice(window, &say!("\"{0}\" was added. Reload open pages to use it there.", m.name));
-                self.extensions.push(extensions::Extension { id, name: m.name, version: m.version, about: m.about, powers: m.powers, options: m.options, popup: m.popup, on: true, folder, store, sites: Vec::new() });
+                self.extensions.push(extensions::Extension { id, name: m.name, version: m.version, about: m.about, powers: m.powers, options: m.options, popup: m.popup, on: true, folder, store, sites: Vec::new(), pending: false, source_id });
                 self.save_extensions();
                 if !sites.is_empty() {
                     self.limit_extension(window, &known, &sites);
@@ -568,7 +574,7 @@ impl App {
                 self.send_extension_pictures();
             }
             Err(problem) => {
-                extensions::throw_away(&self.data_dir, &folder);
+                if !self.extensions.iter().any(|e| e.folder == folder) { extensions::throw_away(&self.data_dir, &folder); }
                 self.notice(window, &say!("\"{0}\" couldn't be added. {1~}", m.name, problem));
             }
         }
@@ -579,7 +585,7 @@ impl App {
         if std::mem::replace(&mut self.extensions_checked, true) || self.extensions.is_empty() {
             return None;
         }
-        Some(self.extensions.iter().filter_map(|e| Some((e.id.clone(), extensions::root_of(&self.data_dir, &e.folder)?, e.on))).collect())
+        Some(self.extensions.iter().filter(|e| !e.pending).filter_map(|e| Some((e.id.clone(), extensions::root_of(&self.data_dir, &e.folder)?, e.on))).collect())
     }
 
     fn save_extensions(&mut self) {
@@ -613,6 +619,16 @@ impl App {
     }
 
     pub(super) fn switch_extension(&mut self, id: String, on: bool) {
+        if self.extensions.iter().any(|e| e.id == id && e.pending) {
+            if on && self.candidate.is_none() {
+                let Some(e) = self.extensions.iter().find(|e| e.id == id) else { return };
+                let Some(root) = extensions::root_of(&self.data_dir, &e.folder) else { return };
+                let Ok(manifest) = browser_core::extension::Manifest::read(&root) else { return };
+                let found = Candidate { manifest, root, folder: e.folder.clone(), store: false };
+                if let Some(window) = self.windows.iter().find(|w| !w.private).map(|w| w.id) { self.offer_extension(window, found); }
+            }
+            return;
+        }
         let Some(e) = self.extensions.iter_mut().find(|e| e.id == id) else { return };
         e.on = on;
         self.save_extensions();
@@ -625,6 +641,7 @@ impl App {
         let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
         let Some(name) = self.extensions.iter().find(|e| e.id == id).map(|e| e.name.clone()) else { return };
         if self.ask(hwnd, &say!("Remove \"{0}\" and what it has saved?", name), "Remove") {
+            if self.extensions.iter().any(|e| e.id == id && e.pending) { self.extension_removed(&id, true); return }
             self.on_profile(Box::new(move |core| {
                 if engine::change_extension(core, id.clone(), None).is_err() {
                     post(Event::ExtensionRemoved { id, ok: false });
@@ -795,9 +812,9 @@ impl App {
     /// Everything the toolbar can have, with a tick at what it has.
     pub(super) fn buttons_menu(&mut self, window: WindowId, anchor: Anchor) {
         const LINES: [(&str, &str); 16] = [("extension", "Extensions"), ("private", "Private window"), ("history", "History"), ("favorites", "Bookmarks"), ("copyLinkLocation", "Copy link"), ("code", "Developer tools"),
-            ("media", "Music and video"), ("downloads", "Downloads"), ("find", "Find in page"), ("print", "Print"), ("focus", "Focus mode"), ("paint", "Customize"), ("person", "Profile"), ("info", "Assistant"), ("tasks", "Task manager"), ("clock", "Screen time")];
+            ("media", "Music and video"), ("downloads", "Downloads"), ("find", "Find in page"), ("print", "Print"), ("focus", "Focus mode"), ("paint", "Customize"), ("person", "Profile"), ("sparkle", "Assistant"), ("tasks", "Task manager"), ("clock", "Screen time")];
         let pin = |id: usize, name: &str| json!({ "id": id, "on": self.look.buttons.iter().any(|b| b == name) });
-        let own: Vec<_> = BUTTONS.iter().zip(LINES).enumerate().filter(|(_, (name, _))| **name != "assistant" || self.assistant.on()).map(|(i, (name, (icon, label)))| json!({ "id": 2000 + i, "icon": icon, "label": tr(label), "pin": pin(2000 + i, name) })).collect();
+        let own: Vec<_> = BUTTONS.iter().zip(LINES).enumerate().map(|(i, (name, (icon, label)))| json!({ "id": 2000 + i, "icon": icon, "label": tr(label), "pin": pin(2000 + i, name) })).collect();
         let added: Vec<_> = self.extensions.iter().enumerate().filter(|(_, e)| e.on).map(|(i, e)| json!({ "id": 1000 + i, "icon": "extension", "label": e.name, "pin": pin(1000 + i, &format!("ext:{}", e.id)) })).collect();
         let groups: Vec<_> = [own, added].into_iter().filter(|g| !g.is_empty()).collect();
         self.open_popup(window, anchor, Kind::Buttons, json!({ "type": "menu", "title": tr("Toolbar buttons"), "groups": groups }));

@@ -7,6 +7,9 @@ const nextConfig: NextConfig = {
   // Each language has its own root layout, so an unknown address needs a page of its own.
   experimental: {globalNotFound: true},
   images: {unoptimized: true},
-  ...(process.env.DUST_SITE_EXPORT === "1" ? {output: "export", trailingSlash: true} : {headers: async () => [{source: "/:path*", headers: security}, {source: "/admin/:path*", headers: [{key: "X-Robots-Tag", value: "noindex, nofollow"}, {key: "Cache-Control", value: "private, no-store"}]}, {source: "/:folder(fonts|shots|scenes|share)/:file*", headers: [{key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000"}]}, {source: "/downloads/:version/:file(.*\\.exe)", headers: [{key: "Content-Disposition", value: "attachment"}]}]}),
+  ...(process.env.DUST_SITE_EXPORT === "1" ? {output: "export", trailingSlash: true} : {
+    // The assistant lives in Dust. Its page here became an article.
+    redirects: async () => ["", "/ar", "/es"].map(l => ({source: l + "/assistant", destination: l + "/blog/the-assistant-in-dust", permanent: true})),
+    headers: async () => [{source: "/:path*", headers: security}, {source: "/admin/:path*", headers: [{key: "X-Robots-Tag", value: "noindex, nofollow"}, {key: "Cache-Control", value: "private, no-store"}]}, {source: "/:folder(fonts|shots|scenes|share)/:file*", headers: [{key: "Cache-Control", value: "public, max-age=604800, stale-while-revalidate=2592000"}]}, {source: "/downloads/:version/:file(.*\\.exe)", headers: [{key: "Content-Disposition", value: "attachment"}]}]}),
 };
 export default nextConfig;

@@ -26,6 +26,11 @@ pub struct Extension {
     /// The only sites it may reach. All it asked for when empty.
     #[serde(default)]
     pub sites: Vec<String>,
+    /// Imported packages are not registered with the engine until their permissions are accepted.
+    #[serde(default)]
+    pub pending: bool,
+    #[serde(default)]
+    pub source_id: String,
 }
 
 /// Unpacked and read, but not running yet.
@@ -35,6 +40,36 @@ pub struct Candidate {
     pub root: PathBuf,
     pub folder: String,
     pub store: bool,
+}
+
+#[derive(Debug)]
+pub struct PreparedImport { pub candidate: Candidate, pub source_id: String, stage: PathBuf }
+
+impl Drop for PreparedImport {
+    fn drop(&mut self) { let _ = fs::remove_dir_all(&self.stage); }
+}
+
+pub fn prepare_import(spare: &Path, source_id: &str, from: &Path) -> Result<PreparedImport, String> {
+    let stage = spare.join(format!("bring-ext-{:x}", SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos())));
+    let result = (|| {
+        let candidate = bring_in(&stage, from)?;
+        let data: serde_json::Value = serde_json::from_slice(&fs::read(candidate.root.join("manifest.json")).map_err(|e| e.to_string())?).map_err(|e| e.to_string())?;
+        // Copy only modern WebExtensions. Native helpers and obsolete plugin/app packages do not move.
+        if data["manifest_version"] != 3 || data.get("app").is_some() || data.get("theme").is_some() || data["permissions"].as_array().is_some_and(|p| p.iter().any(|p| p == "nativeMessaging")) {
+            return Err("This extension needs features that cannot be migrated automatically.".into());
+        }
+        Ok(PreparedImport { candidate, source_id: source_id.into(), stage: stage.clone() })
+    })();
+    if result.is_err() { let _ = fs::remove_dir_all(stage); }
+    result
+}
+
+pub fn import_prepared(data: &Path, prepared: &PreparedImport) -> std::io::Result<Extension> {
+    let c = &prepared.candidate;
+    fs::create_dir_all(data.join("Extensions"))?;
+    fs::rename(&c.root, data.join("Extensions").join(&c.folder))?;
+    let m = &c.manifest;
+    Ok(Extension { id: format!("imported-{}", c.folder), name: m.name.clone(), version: m.version.clone(), about: m.about.clone(), powers: m.powers.clone(), options: m.options.clone(), popup: m.popup.clone(), on: false, folder: c.folder.clone(), store: false, sites: Vec::new(), pending: true, source_id: prepared.source_id.clone() })
 }
 
 /// Fetches one from Chrome's store, and lets it in only if the signature is right.
@@ -67,7 +102,7 @@ pub fn picture(root: &Path) -> Option<String> {
 }
 
 fn new_folder(data: &Path) -> Result<String, String> {
-    let folder = format!("{:x}", SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis()));
+    let folder = format!("{:x}", SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos()));
     fs::create_dir_all(data.join("Extensions").join(&folder)).map_err(|e| say!("The extension couldn't be copied: {0}", e))?;
     Ok(folder)
 }

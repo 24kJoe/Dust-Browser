@@ -1,6 +1,7 @@
 //! Fetches extensions from Chrome's store, and checks that each file is the one its maker signed.
 
 use crate::web::{Place, Problem, Web};
+use fetch::signed::sha256;
 use browser_core::{extension::{Crx, is_id, letters}, say};
 use windows::Win32::Security::Cryptography::*;
 use windows::core::{Owned, PCSTR};
@@ -49,12 +50,6 @@ pub fn check(file: &[u8], id: &str) -> Result<String, String> {
     let key = crx.proofs.iter().find(|(key, signature)| sha256(key).is_some_and(|h| h[..16] == crx.id) && is_signed(key, &hash, signature)).ok_or(WRONG)?.0;
     use base64::{Engine, engine::general_purpose::STANDARD};
     Ok(STANDARD.encode(key))
-}
-
-pub fn sha256(data: &[u8]) -> Option<[u8; 32]> {
-    let mut hash = [0; 32];
-    unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash).ok().ok()? };
-    Some(hash)
 }
 
 fn is_signed(key: &[u8], hash: &[u8; 32], signature: &[u8]) -> bool {

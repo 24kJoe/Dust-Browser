@@ -1,6 +1,6 @@
 # Dust official website
 
-Next.js 16.2.6 App Router, React 19, TypeScript, Tailwind 4. Neon Postgres (Drizzle HTTP) and Better Auth for administration, multilingual CMS, and optional support inbox. No unused AI or social-engine SDKs. English, Arabic and Spanish with RTL and persistent light/dark preferences.
+Next.js 16.5 App Router, React 19, TypeScript, Tailwind 4. Neon Postgres (Drizzle HTTP) and Better Auth for accounts and administration, an assistant that asks free AI services, multilingual CMS, and optional support inbox. No unused AI or social-engine SDKs. English, Arabic and Spanish with RTL and persistent light/dark preferences.
 
 ## Run
 ```sh
@@ -20,7 +20,7 @@ The Sites-specific build uses `npm run build:site` to export the Next.js pages, 
 ## Vercel
 The site is an ordinary Next.js project there. From this folder: `vercel login`, `vercel link`, then `vercel --prod`. The installer goes along as a file in `public/downloads`; `.env` files stay behind.
 
-Set these in the project's settings, for Production: `DUST_SITE_URL` and `BETTER_AUTH_URL` (both the public address, `https://…`), `DATABASE_URL`, `BETTER_AUTH_SECRET`. Without the last three the pages, downloads and updates still work; the admin area, the report form and Dust's own problem reports do not. Run `npm run db:migrate` once from this computer before the first deploy.
+Set these in the project's settings, for Production: `DUST_SITE_URL` and `BETTER_AUTH_URL` (both the public address, `https://…`), `DATABASE_URL`, `BETTER_AUTH_SECRET`. For signing in with Google or GitHub, the assistant and uploaded pictures, add the values listed in `.env.example`. Without the last three the pages, downloads and updates still work; the admin area, the report form and Dust's own problem reports do not. Run `npm run db:migrate` once from this computer before the first deploy.
 
 Dust asks the address that it was built with for updates: `SITE` in `crates/browser/src/update.rs`, or `DUST_SITE` while building. Build the release after the address is settled.
 

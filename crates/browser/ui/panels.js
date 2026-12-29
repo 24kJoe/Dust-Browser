@@ -22,7 +22,7 @@ const buttons = {
   print: ["\uE749", tr("Print (Ctrl+P)"), () => send("shortcut", { name: "print" })],
   focus: ["\uE7B3", tr("Focus on this tab (Ctrl+Shift+F)"), () => send("shortcut", { name: "focus_mode" })],
   customize: ["\uE790", tr("Customize Dust"), () => send("panel", { name: "customize" })],
-  assistant: ["\uE8BD", tr("Assistant"), () => send("panel", { name: "assistant" })],
+  assistant: ["\uF4A5", tr("Assistant"), () => { const a = state.settings.assistant; if (a.on && a.beside && state.panel !== "assistant") assist("beside"); else send("panel", { name: "assistant" }); }],
   tasks: ["\uE9D9", tr("Task manager (Shift+Esc)"), () => send("panel", { name: "tasks" })],
   time: ["\uE823", tr("Screen time"), () => send("show_view", { name: "time" })],
   profile: ["", tr("Profile"), e => send("profile_menu", below(e.currentTarget))],
@@ -35,7 +35,6 @@ const OF_A_PROFILE = ["profile", "history", "bookmarks", "extensions", "time", "
 const isNeeded = name => !(state.private && (OF_A_PROFILE.includes(name) || name.startsWith("ext:"))) && (({
   // The row of profiles above has it already.
   profile: () => $("people").hidden,
-  assistant: () => state.settings.assistant.on,
   extensions: () => state.extensions.length > 0,
   media: () => state.playing || state.panel === "media" || performance.now() - heardAt < LINGER,
   downloads: () => state.view === "downloads" || state.downloads.some(f => f.active || performance.now() - (knownFiles?.get(f.id) ?? -LINGER) < LINGER),
@@ -229,6 +228,8 @@ function showButtons() {
       const [glyph, label, does] = buttons[name];
       const node = icon(glyph, name === "profile" ? tr("Profile: {0}", profile.name) : label, does);
       node.dataset.button = name;
+      // Whichever one the button opens, the others are behind the other mouse button.
+      if (name === "assistant") node.oncontextmenu = e => { e.preventDefault(); e.stopPropagation(); openPanel("assistant"); };
       if (name === "profile") node.append(person(profile));
       return node;
     }));
@@ -656,7 +657,7 @@ function customize() {
     shownList = key;
     const focused = document.activeElement?.dataset?.key;
     const move = (name, by) => setLook(l => { const to = l.buttons.indexOf(on[on.indexOf(name) + by]); l.buttons.splice(to, 0, ...l.buttons.splice(l.buttons.indexOf(name), 1)); });
-    list.replaceChildren(...[...on, ...state.settings.buttons.filter(b => !on.includes(b) && (b !== "assistant" || state.settings.assistant.on))].map((name, i) => {
+    list.replaceChildren(...[...on, ...state.settings.buttons.filter(b => !on.includes(b))].map((name, i) => {
       const label = BUTTON_NAMES[name] ?? state.extensions.find(x => name === `ext:${x.id}`)?.name ?? tr("Extension"), shown = on.includes(name);
       const box = toggle(label, shown, e => setLook(l => { if (e.target.checked) l.buttons.push(name); else l.buttons = l.buttons.filter(b => b !== name); }));
       box.dataset.toggle = name; box.dataset.key = `${name} on`;
@@ -892,7 +893,7 @@ views.extensions = () => {
     if(state.updating===x.id){update.disabled=true;update.ariaBusy="true";update.ariaLabel=tr("Checking…");const placeholder=el("span",{className:"skeleton",ariaHidden:"true"});placeholder.style.width="60px";update.replaceChildren(placeholder)}
     const actions = el("div", { className: "actions" }, ...[x.on && x.popup && button(tr("Open"), say("extension_open", { page: "popup" })), x.on && x.options && button(tr("Options"), say("extension_open", { page: "options" })), x.store && update, button(tr("Remove"), say("extension_remove"))].filter(Boolean));
     return el("section", { className: "card item" }, el("div", {}, el("h2", { textContent: x.name }), el("p", { textContent: [tr("Version {0}", x.version), x.about].filter(Boolean).join(". ") })),
-      toggle(tr("{0} is on", x.name), x.on, e => send("extension_on", { id: x.id, on: e.target.checked })), ...(x.powers.length ? [el("ul", {}, ...x.powers.map(p => el("li", { textContent: p })))] : []), ...(x.reaches ? [sitesOf(x)] : []), actions);
+      toggle(tr("{0} is on", x.name), x.on, e => send("extension_on", { id: x.id, on: e.target.checked })), ...(x.pending ? [el("p", {textContent: tr("Imported. Turn on to review permissions before it runs.")})] : []), ...(x.powers.length ? [el("ul", {}, ...x.powers.map(p => el("li", { textContent: p })))] : []), ...(x.reaches && !x.pending ? [sitesOf(x)] : []), actions);
   });
   cards.forEach((card, i) => {
     const name = `ext:${state.extensions[i].id}`, shown = state.look.buttons.includes(name);

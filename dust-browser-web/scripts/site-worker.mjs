@@ -1,6 +1,9 @@
 import assets from "../dist/assets.mjs";
 import {handleAdmin,handleAuth,handleContent} from "../src/server/cms-api.ts";
 import {handleApi} from "../src/server/api.mjs";
+import {handleAi} from "../src/server/ai/index.ts";
+import {handleAccount} from "../src/server/account.ts";
+import {handlePicture} from "../src/server/pictures.ts";
 import {articlePath,articleSlugFromPath,validArticleSlug} from "../src/lib/article-url.ts";
 const types={html:"text/html; charset=utf-8",js:"text/javascript; charset=utf-8",css:"text/css; charset=utf-8",svg:"image/svg+xml",webp:"image/webp",png:"image/png",jpg:"image/jpeg",json:"application/json",txt:"text/plain; charset=utf-8",xml:"application/xml; charset=utf-8",woff2:"font/woff2",ttf:"font/ttf",ico:"image/x-icon",exe:"application/vnd.microsoft.portable-executable",sig:"text/plain; charset=utf-8"};
 const security={"X-Content-Type-Options":"nosniff","Referrer-Policy":"strict-origin-when-cross-origin","X-Frame-Options":"SAMEORIGIN","Permissions-Policy":"camera=(), microphone=(), geolocation=()","Strict-Transport-Security":"max-age=31536000; includeSubDomains"};
@@ -14,10 +17,11 @@ function articleHtml(html,post,canonical){
 const worker={async fetch(request,env){
  const url=new URL(request.url);
  if(url.pathname.startsWith("/api/")){
-  const handler=url.pathname.startsWith("/api/admin/")?handleAdmin:url.pathname.startsWith("/api/auth/")?handleAuth:url.pathname.startsWith("/api/v1/content/")?handleContent:handleApi;
+  const handler=url.pathname.startsWith("/api/admin/")?handleAdmin:url.pathname.startsWith("/api/auth/")?handleAuth:url.pathname.startsWith("/api/v1/content/")?handleContent:url.pathname.startsWith("/api/v1/ai/")?handleAi:/^\/api\/v1\/account(?:\/|$)/.test(url.pathname)?handleAccount:handleApi;
   const res=await handler(request,env);const headers=new Headers(res.headers);for(const [k,v] of Object.entries(security))if(!headers.has(k))headers.set(k,v);return new Response(request.method==="HEAD"?null:res.body,{status:res.status,headers});
  }
  if(!["GET","HEAD"].includes(request.method))return new Response("Method not allowed",{status:405,headers:security});
+ if(url.pathname.startsWith("/media/"))return handlePicture(request,env);
  let path=url.pathname;try{path=decodeURIComponent(path)}catch{return new Response("Bad request",{status:400})}
  let key=Object.hasOwn(assets,path)?path:path.endsWith("/")?path+"index.html":path+"/index.html",status=200;
  if(/^\/blog\/article\/?$/.test(path)){

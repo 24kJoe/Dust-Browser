@@ -1,38 +1,8 @@
 //! Finds the other browsers on this computer and reads what they keep. Their files are only read, or copied and then read.
 //! Passwords and cookies are sealed for the browser they belong to, so Dust does not touch them.
 
-use browser_core::{bring::{self, Mark, OpenTabs}, stores::PageEntry};
+use browser_core::{bring::{self, BROWSERS, Family, Mark, OpenTabs}, migration::{self, Address, Preferences}, stores::PageEntry};
 use std::{ffi::{CStr, CString, c_char, c_int, c_void}, fs, io, path::{Path, PathBuf}, ptr::null_mut};
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Family {
-    Chromium,
-    /// Keeps its only profile, or its profiles beside each other, without a folder for all of them.
-    Opera,
-    Firefox,
-}
-
-/// Name, whether its data moves with the person to other computers of a company, folder and family.
-const BROWSERS: [(&str, bool, &str, Family); 17] = [
-    ("Chrome", false, "Google/Chrome/User Data", Family::Chromium),
-    ("Chrome Beta", false, "Google/Chrome Beta/User Data", Family::Chromium),
-    ("Chrome Canary", false, "Google/Chrome SxS/User Data", Family::Chromium),
-    // Named by what it is: the one that comes with Windows.
-    ("The browser of Windows", false, "Microsoft/Edge/User Data", Family::Chromium),
-    ("Brave", false, "BraveSoftware/Brave-Browser/User Data", Family::Chromium),
-    ("Vivaldi", false, "Vivaldi/User Data", Family::Chromium),
-    ("Yandex", false, "Yandex/YandexBrowser/User Data", Family::Chromium),
-    ("Chromium", false, "Chromium/User Data", Family::Chromium),
-    ("Thorium", false, "Thorium/User Data", Family::Chromium),
-    ("Opera", true, "Opera Software/Opera Stable", Family::Opera),
-    ("Opera GX", true, "Opera Software/Opera GX Stable", Family::Opera),
-    ("Firefox", true, "Mozilla/Firefox", Family::Firefox),
-    ("Zen", true, "zen", Family::Firefox),
-    ("LibreWolf", true, "librewolf", Family::Firefox),
-    ("Waterfox", true, "Waterfox", Family::Firefox),
-    ("Floorp", true, "Floorp", Family::Firefox),
-    ("Tor Browser", true, "Tor Browser", Family::Firefox),
-];
 
 /// One profile of another browser.
 #[derive(Debug, Clone)]
@@ -42,6 +12,11 @@ pub struct Source {
     pub bookmarks: usize,
     pub visits: usize,
     pub tabs: usize,
+    /// A vault exists; only the browser's explicit CSV export is imported.
+    pub passwords: bool,
+    pub settings: usize,
+    pub addresses: usize,
+    pub extensions: usize,
     /// The browser is open and lets nobody read its list of open tabs meanwhile.
     pub held: bool,
     folder: PathBuf,
@@ -55,6 +30,92 @@ pub struct Load {
     pub visits: Vec<PageEntry>,
     pub open: OpenTabs,
     pub held: bool,
+    pub preferences: Preferences,
+    pub addresses: Vec<Address>,
+    pub extensions: Vec<ExtensionSource>,
+    pub ready_extensions: Vec<crate::extensions::PreparedImport>,
+    pub warnings: Vec<String>,
+}
+
+#[derive(Debug)]
+pub struct ExtensionSource { pub id: String, pub path: PathBuf }
+
+impl Load {
+    /// Package copying happens on the import worker, never on the window thread.
+    pub fn prepare_extensions(&mut self, spare: &Path) {
+        for extension in std::mem::take(&mut self.extensions) {
+            match crate::extensions::prepare_import(spare, &extension.id, &extension.path) {
+                Ok(ready) => self.ready_extensions.push(ready),
+                Err(_) => self.warnings.push("An extension was skipped because its package is unreadable or incompatible.".into()),
+            }
+        }
+    }
+}
+
+fn text_file(path: &Path) -> String {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    if fs::File::open(path).and_then(|f| f.take(16 * 1024 * 1024 + 1).read_to_end(&mut bytes)).is_err() || bytes.len() > 16 * 1024 * 1024 { return String::new() }
+    String::from_utf8(bytes).unwrap_or_default()
+}
+
+fn chromium_extensions(folder: &Path) -> Vec<ExtensionSource> {
+    let root = folder.join("Extensions");
+    let Ok(base) = root.canonicalize() else { return Vec::new() };
+    let mut all = Vec::new();
+    for entry in fs::read_dir(&root).into_iter().flatten().flatten().take(200) {
+        let id = entry.file_name().to_string_lossy().into_owned();
+        if id.len() != 32 || !id.bytes().all(|c| (b'a'..=b'p').contains(&c)) { continue }
+        let mut versions: Vec<_> = fs::read_dir(entry.path()).into_iter().flatten().flatten().filter_map(|v| {
+            let path = v.path().canonicalize().ok()?;
+            (path.starts_with(&base) && path.join("manifest.json").is_file()).then(|| {
+                let version = v.file_name().to_string_lossy().split(['.', '_']).map(|p| p.parse::<u64>().unwrap_or(0)).collect::<Vec<_>>();
+                (version, path)
+            })
+        }).collect();
+        versions.sort_by(|a,b| a.0.cmp(&b.0));
+        if let Some((_, path)) = versions.pop() { all.push(ExtensionSource { id: format!("chromium:{id}"), path }); }
+        if all.len() == 100 { break }
+    }
+    all
+}
+
+fn firefox_extensions(folder: &Path) -> Vec<ExtensionSource> {
+    let Ok(base) = folder.canonicalize() else { return Vec::new() };
+    let data: serde_json::Value = serde_json::from_str(&text_file(&folder.join("extensions.json"))).unwrap_or_default();
+    data["addons"].as_array().into_iter().flatten().filter(|a| a["type"] == "extension" && a["isSystem"] != true && a["isBuiltin"] != true).take(100).filter_map(|a| {
+        let id = a["id"].as_str().filter(|s| !s.is_empty() && s.len() <= 150)?;
+        let path = PathBuf::from(a["path"].as_str()?).canonicalize().ok()?;
+        path.starts_with(base.join("extensions")).then(|| ExtensionSource { id: format!("firefox:{id}"), path })
+    }).collect()
+}
+
+fn chromium_addresses(folder: &Path, spare: &Path) -> (Vec<Address>, bool) {
+    let file = folder.join("Web Data");
+    if !file.exists() { return (Vec::new(), true) }
+    let tokens = with_copy(&file, spare, |db| {
+        let tables = db.rows("SELECT name, '', 0 FROM sqlite_master WHERE type='table'")?;
+        let has = |name| tables.iter().any(|t| t.0 == name);
+        let mut rows = Vec::new();
+        let mut supported = false;
+        for table in ["address_type_tokens", "local_addresses_type_tokens", "contact_info_type_tokens"] {
+            if has(table) {
+                supported = true;
+                rows.extend(db.rows(&format!("SELECT guid, value, type FROM {table} WHERE type IN (3,5,7,9,14,30,31,33,34,35,36,60,77,83) ORDER BY guid LIMIT 8000"))?);
+            }
+        }
+        if has("autofill_profiles") {
+            supported = true;
+            for (field, kind) in [("company_name",60),("street_address",77),("city",33),("state",34),("zipcode",35),("country_code",36)] {
+                rows.extend(db.rows(&format!("SELECT guid, {field}, {kind} FROM autofill_profiles LIMIT 500")).unwrap_or_default());
+            }
+            for (table, field, kind) in [("autofill_profile_names","full_name",7),("autofill_profile_emails","email",9),("autofill_profile_phones","number",14)] {
+                if has(table) { rows.extend(db.rows(&format!("SELECT guid, {field}, {kind} FROM {table} LIMIT 500")).unwrap_or_default()); }
+            }
+        }
+        supported.then_some(rows)
+    });
+    match tokens { Some(tokens) => (migration::chromium_addresses(tokens), true), None => (Vec::new(), false) }
 }
 
 fn homes(roaming: bool) -> Option<PathBuf> {
@@ -83,11 +144,13 @@ pub fn find(spare: &Path) -> Vec<Source> {
             }
         };
         for (folder, profile) in profiles {
-            let mut source = Source { browser, profile, bookmarks: 0, visits: 0, tabs: 0, held: false, folder, family: Some(family) };
+            let passwords = folder.join(if family == Family::Firefox { "logins.json" } else { "Login Data" }).is_file();
+            let mut source = Source { browser, profile, bookmarks: 0, visits: 0, tabs: 0, passwords, settings: 0, addresses: 0, extensions: 0, held: false, folder, family: Some(family) };
             let load = source.read(spare);
             (source.bookmarks, source.visits, source.tabs) = (load.bookmarks.len(), load.visits.len(), load.open.tabs.len());
             source.held = load.held;
-            if source.bookmarks + source.visits + source.tabs > 0 || source.held {
+            (source.settings, source.addresses, source.extensions) = (load.preferences.count(), load.addresses.len(), load.extensions.len());
+            if source.bookmarks + source.visits + source.tabs + source.settings + source.addresses + source.extensions > 0 || source.passwords || source.held {
                 found.push(source);
             }
         }
@@ -125,7 +188,8 @@ impl Source {
         for tab in open.tabs.iter_mut().filter(|t| t.title.is_empty()) {
             tab.title = visits.iter().find(|p| p.url == tab.url).map(|p| p.title.clone()).unwrap_or_default();
         }
-        Load { bookmarks, visits, open, held }
+        let (addresses, readable) = chromium_addresses(&self.folder, spare);
+        Load { bookmarks, visits, open, held, addresses, preferences: migration::chromium_preferences(&text_file(&self.folder.join("Preferences"))), extensions: chromium_extensions(&self.folder), warnings: if readable { Vec::new() } else { vec!["Address data was skipped because its format is unsupported or the file could not be read.".into()] }, ..Default::default() }
     }
 
     fn read_firefox(&self, spare: &Path) -> Load {
@@ -149,6 +213,10 @@ impl Source {
             visits: visits.into_iter().filter(|(url, ..)| bring::is_web(url)).map(|(url, title, at)| PageEntry { url, title, at: seconds(at), ..Default::default() }).collect(),
             open,
             held: false,
+            preferences: migration::firefox_preferences(&text_file(&self.folder.join("prefs.js"))),
+            addresses: migration::firefox_addresses(&text_file(&self.folder.join("autofill-profiles.json"))),
+            extensions: firefox_extensions(&self.folder),
+            ..Default::default()
         }
     }
 }

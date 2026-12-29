@@ -578,6 +578,13 @@ pub fn setup_site(
                     }
                     return args.SetCancel(true);
                 }
+                // The page of Dust's website that connects an account hands its key over this way. No other page is heard.
+                if let Some(given) = url.as_ref().filter(|u| u.scheme() == "dust-key") {
+                    if core.as_ref().and_then(|core| Url::parse(&text(|v| core.Source(v))).ok()).is_some_and(|page| crate::update::is_the_site(&page)) {
+                        post(Event::KeyGiven(tab, Secret(given.path().to_owned())));
+                    }
+                    return args.SetCancel(true);
+                }
                 let Some(url) = url else {
                     post(Event::Started { tab, id, url: None });
                     return Ok(());

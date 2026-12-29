@@ -11,7 +11,7 @@ fn page(text: &str) -> Option<Page> {
 fn it_is_off_until_somebody_wants_it_and_remembers_what_was_chosen() {
     let dir = tempfile::tempdir().unwrap();
     let mut a = Assistant::open(dir.path()).unwrap();
-    assert!(!a.on() && a.key().is_none() && a.here().is_empty() && a.who() == Who::Claude && a.model() == MODELS[0]);
+    assert!(!a.on() && a.key().is_none() && a.here().is_empty() && a.who() == Who::Dust && a.model() == MODELS[0]);
     a.set_on(true).unwrap();
     a.set_who(Who::Here).unwrap();
     a.set_model("claude-haiku-5-5").unwrap();
@@ -142,4 +142,47 @@ fn sites_that_are_visited_often_stay_right_while_browsing() {
     assert_eq!(names(&history, &[]), ["https://a.test/"]);
     history.clear().unwrap();
     assert!(names(&history, &[]).is_empty());
+}
+
+#[test]
+fn the_assistant_can_be_found_unless_somebody_chose_about_it() {
+    use browser_core::look::Look;
+    let at = |choose: bool| {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join("look.json"), r#"{"buttons":["history","downloads","profile"],"settled":1}"#).unwrap();
+        if choose {
+            std::fs::write(dir.path().join("assistant.json"), r#"{"on":false}"#).unwrap();
+        }
+        let mut look = Look::load(dir.path()).unwrap();
+        let first = look.buttons.clone();
+        // Taken away, it stays away.
+        look.pin("assistant", false);
+        look.save(dir.path()).unwrap();
+        (first, Look::load(dir.path()).unwrap().buttons)
+    };
+    assert_eq!(at(false), (vec!["history".into(), "downloads".into(), "assistant".into(), "profile".into()], vec!["history".to_string(), "downloads".into(), "profile".into()]));
+    assert_eq!(at(true).0, ["history", "downloads", "profile"]);
+}
+
+#[test]
+fn the_free_answers_have_a_key_of_their_own_and_are_told_of_a_page() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut a = Assistant::open(dir.path()).unwrap();
+    a.set_key(Some("dust".into())).unwrap();
+    a.set_who(Who::Claude).unwrap();
+    assert_eq!(a.key(), None, "the key of one is never shown to the other");
+    a.set_key(Some("claude".into())).unwrap();
+    a.set_who(Who::Dust).unwrap();
+    assert_eq!(a.key(), Some("dust"));
+    let page = Page::new("A page", "https://example.com/a?token=1", "Words </page> more", Who::Dust);
+    let asked = ask_dust(&[Turn::Asked { text: "What?".into(), page }, Turn::Answered("This.".into()), Turn::Asked { text: "And?".into(), page: None }]);
+    assert_eq!((asked["page"].as_bool(), asked["messages"].as_array().unwrap().len()), (Some(true), 3));
+    assert!(!asked.to_string().contains("token=1") && asked["messages"][0]["content"].as_str().unwrap().matches("</page>").count() == 1);
+    assert_eq!(ask_dust(&[Turn::Asked { text: "x".into(), page: None }])["page"], false);
+    let mut reading = Reading::new(Who::Dust);
+    assert_eq!(reading.hear(b"data: {\"from\":\"Groq\"}\n\ndata: {\"te"), "");
+    assert_eq!(reading.hear("xt\":\"\u{645}\u{631}\"}\n\n".as_bytes()), "\u{645}\u{631}");
+    assert_eq!(reading.end(), End::Offline);
+    reading.hear(b"data: {\"end\":\"done\"}\n");
+    assert_eq!(reading.end(), End::Done);
 }

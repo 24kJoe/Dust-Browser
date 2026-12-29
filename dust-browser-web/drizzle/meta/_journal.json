@@ -29,6 +29,20 @@
       "when": 1798283016389,
       "tag": "0003_next_nova",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798515235576,
+      "tag": "0004_accounts_and_answers",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1798516820819,
+      "tag": "0005_settings_and_feedback",
+      "breakpoints": true
     }
   ]
 }

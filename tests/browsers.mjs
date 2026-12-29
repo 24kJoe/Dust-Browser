@@ -40,3 +40,33 @@ export function makeBrowsers(home) {
   db.close();
   return { close: () => open.close(), files: () => { const all = {}; const walk = d => { for (const f of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, f.name); if (f.isDirectory()) walk(p); else all[p] = fs.readFileSync(p).toString("base64"); } }; walk(home); return all; } };
 }
+
+/** Portable settings, ordinary contact data and extension packages; no real profiles. */
+export function addPortableData(home) {
+  const chrome = path.join(home, "Google/Chrome/User Data"), main = path.join(chrome, "Default"), work = path.join(chrome, "Profile 1"), fox = path.join(home, "Mozilla/Firefox/Profiles/x.default");
+  const prefs = (theme, search, zoom) => ({browser:{theme:{color_scheme2:theme}},bookmark_bar:{show_on_all_tabs:false},partition:{default_zoom_level:zoom},session:{restore_on_startup:5},default_search_provider_data:{template_url_data:{url:search}},safebrowsing:{enabled:false},profile:{block_third_party_cookies:false}});
+  fs.writeFileSync(path.join(main,"Preferences"), JSON.stringify(prefs(2,"https://www.bing.com/search?q={searchTerms}&tracking=not-imported",1)));
+  fs.writeFileSync(path.join(work,"Preferences"), JSON.stringify(prefs(1,"https://duckduckgo.com/?q={searchTerms}",2)));
+  for (const [folder, table, name, email] of [[main,"address_type_tokens","Imported Ann","ann@import.test"],[work,"local_addresses_type_tokens","Imported Bob","bob@import.test"]]) {
+    const db = new DatabaseSync(path.join(folder,"Web Data"));
+    db.exec(`CREATE TABLE ${table}(guid TEXT,type INTEGER,value TEXT);`);
+    const put = db.prepare(`INSERT INTO ${table} VALUES(?,?,?)`);
+    for (const [type,value] of [[7,name],[9,email],[77,"Road 1\nFlat 2"],[36,"GB"],[51,"NOT-AN-ADDRESS-CARD"]]) put.run("contact",type,value);
+    db.close();
+  }
+  const extension = (folder,name,version,extra={}) => {
+    fs.mkdirSync(folder,{recursive:true});
+    fs.writeFileSync(path.join(folder,"manifest.json"),JSON.stringify({manifest_version:3,name,version,permissions:["storage"],content_scripts:[{matches:["http://127.0.0.1/*"],js:["c.js"]}],...extra}));
+    fs.writeFileSync(path.join(folder,"c.js"),"document.documentElement.dataset.portableExtension = 'approved'");
+  };
+  extension(path.join(main,"Extensions","a".repeat(32),"2.0_0"),"Older package","2.0");
+  extension(path.join(main,"Extensions","a".repeat(32),"10.0_0"),"Portable fixture","10.0");
+  extension(path.join(main,"Extensions","c".repeat(32),"1.0_0"),"Native helper","1.0",{permissions:["nativeMessaging"]});
+  extension(path.join(main,"Extensions","d".repeat(32),"1.0_0"),"Obsolete package","1.0",{manifest_version:2});
+  const account = path.join(main,"Local Extension Settings","a".repeat(32)); fs.mkdirSync(account,{recursive:true}); fs.writeFileSync(path.join(account,"state"),"ACCOUNT-DATA-MUST-NOT-MOVE");
+  fs.writeFileSync(path.join(fox,"prefs.js"),'user_pref("ui.systemUsesDarkTheme", 1);\nuser_pref("browser.startup.page", 3);\nuser_pref("browser.toolbars.bookmarks.visibility", "never");');
+  fs.writeFileSync(path.join(fox,"autofill-profiles.json"),JSON.stringify({version:1,addresses:[{guid:"fox-contact",name:"Imported Fox",email:"fox@import.test","street-address":"Fox Road",country:"ES","cc-number":"MUST-NOT-MOVE"}],creditCards:[{"cc-number":"ALSO-NOT-AN-ADDRESS"}]}));
+  const firefoxPackage = path.join(fox,"extensions","portable@example.test"); extension(firefoxPackage,"Firefox portable fixture","1.0");
+  fs.writeFileSync(path.join(fox,"extensions.json"),JSON.stringify({addons:[{id:"portable@example.test",type:"extension",path:firefoxPackage,isSystem:false,isBuiltin:false}]}));
+  return {main,work,fox};
+}

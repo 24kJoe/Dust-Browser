@@ -1,7 +1,7 @@
 //! The one window. What it shows is in `ui/setup.html`.
 
-use crate::{Wish, work::{self, Place}};
-use browser_core::words::{self, tr};
+use crate::{Wish, newest::Asked, work::{self, Place}};
+use browser_core::{bring, words::{self, tr}};
 use serde::Deserialize;
 use serde_json::json;
 use std::{cell::RefCell, ffi::c_void, path::{Path, PathBuf}, sync::{Arc, mpsc}};
@@ -25,6 +25,7 @@ use windows::{
 
 const SIZE: (i32, i32) = (820, 520);
 const WM_NEWS: u32 = WM_APP + 1;
+const WM_NEWEST: u32 = WM_APP + 2;
 const PAGE: &str = include_str!("../ui/setup.html");
 const LOGO: &str = include_str!("../../../design/logo/dust.svg");
 
@@ -38,7 +39,10 @@ enum Said {
     Look { folder: Option<String> },
     /// Dust goes into this folder.
     Place { folder: String },
-    Open,
+    /// The browsers whose things Dust should bring in when it opens.
+    Open { #[serde(default)] bring: Vec<String> },
+    /// The newer version comes too slowly, so the one in here will do.
+    Skip,
     Minimize,
     Close,
 }
@@ -46,12 +50,15 @@ enum Said {
 /// What the work says, from its own thread.
 enum News {
     Far(f64),
+    /// What is done now, and with which version.
+    Doing(&'static str, String),
     Done(std::result::Result<(), String>),
 }
 
 struct Setup {
     wish: Wish,
     place: Arc<Place>,
+    asked: Arc<Asked>,
     core: Option<ICoreWebView2>,
     controller: Option<ICoreWebView2Controller>,
     news: Option<mpsc::Receiver<News>>,
@@ -61,7 +68,7 @@ thread_local! {
     static SETUP: RefCell<Option<Setup>> = const { RefCell::new(None) };
 }
 
-fn in_background() -> bool {
+pub fn in_background() -> bool {
     cfg!(debug_assertions) && std::env::var_os("BROWSER_TEST_BACKGROUND").is_some()
 }
 
@@ -136,7 +143,7 @@ fn show(wish: Wish, place: Place, folder: &std::path::Path) -> webview2_com::Res
         let instance: HINSTANCE = GetModuleHandleW(None)?.into();
         RegisterClassExW(&WNDCLASSEXW {
             cbSize: size_of::<WNDCLASSEXW>() as u32, lpfnWndProc: Some(window_proc), hInstance: instance, hCursor: LoadCursorW(None, IDC_ARROW)?,
-            hIcon: LoadIconW(Some(instance), PCWSTR(1 as _)).unwrap_or_default(), hbrBackground: CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x0F1112)), lpszClassName: w!("DustSetup"), ..Default::default()
+            hIcon: LoadIconW(Some(instance), PCWSTR(1 as _)).unwrap_or_default(), hbrBackground: CreateSolidBrush(windows::Win32::Foundation::COLORREF(0x0D0C0C)), lpszClassName: w!("DustSetup"), ..Default::default()
         });
         let title = tr(if wish.remove { "Remove Dust" } else { "Install Dust" });
         let hwnd = CreateWindowExW(Default::default(), w!("DustSetup"), &HSTRING::from(title), WS_POPUP | WS_SYSMENU | WS_MINIMIZEBOX | WS_CLIPCHILDREN, 0, 0, SIZE.0, SIZE.1, None, None, Some(instance), None)?;
@@ -149,7 +156,7 @@ fn show(wish: Wish, place: Place, folder: &std::path::Path) -> webview2_com::Res
         let (round, dark) = (DWMWCP_ROUND, BOOL::from(true));
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &raw const round as *const c_void, 4);
         let _ = DwmSetWindowAttribute(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &raw const dark as *const c_void, 4);
-        SETUP.set(Some(Setup { wish, place: Arc::new(place), core: None, controller: None, news: None }));
+        SETUP.set(Some(Setup { wish, place: Arc::new(place), asked: Arc::default(), core: None, controller: None, news: None }));
 
         let controller = make_view(hwnd, folder)?;
         let core = controller.CoreWebView2()?;
@@ -160,7 +167,7 @@ fn show(wish: Wish, place: Place, folder: &std::path::Path) -> webview2_com::Res
         settings.SetIsZoomControlEnabled(false)?;
         settings.SetIsStatusBarEnabled(false)?;
         settings.SetIsNonClientRegionSupportEnabled(true)?;
-        controller.cast::<ICoreWebView2Controller2>()?.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: 0x12, G: 0x11, B: 0x0F })?;
+        controller.cast::<ICoreWebView2Controller2>()?.SetDefaultBackgroundColor(COREWEBVIEW2_COLOR { A: 255, R: 0x0C, G: 0x0C, B: 0x0D })?;
         controller.SetBounds(RECT { left: 0, top: 0, right: width, bottom: height })?;
         core.add_WebMessageReceived(
             &WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
@@ -219,7 +226,16 @@ fn hear(hwnd: HWND, said: Said) {
     let Some((wish, place, busy)) = SETUP.with_borrow(|s| s.as_ref().map(|s| (s.wish.clone(), s.place.clone(), s.news.is_some()))) else { return };
     match said {
         Said::Ready => {
-            say(json!({ "remove": wish.remove, "version": env!("CARGO_PKG_VERSION"), "had": place.version(), "desktop": place.on_desktop() || place.version().is_none(), "place": place.app, "others": place.others() }));
+            say(json!({ "remove": wish.remove, "version": env!("CARGO_PKG_VERSION"), "had": place.version(), "ahead": place.is_ahead(env!("CARGO_PKG_VERSION")), "desktop": place.on_desktop() || place.version().is_none(), "place": place.app, "others": place.others() }));
+            if !wish.remove && let Some(asked) = SETUP.with_borrow(|s| s.as_ref().map(|s| s.asked.clone())) {
+                let target = hwnd.0 as isize;
+                std::thread::spawn(move || {
+                    asked.ask();
+                    unsafe {
+                        let _ = PostMessageW(Some(HWND(target as _)), WM_NEWEST, WPARAM(0), LPARAM(0));
+                    }
+                });
+            }
             unsafe {
                 let _ = ShowWindow(hwnd, if in_background() { SW_SHOWNOACTIVATE } else { SW_SHOW });
                 if !in_background() {
@@ -248,6 +264,7 @@ fn hear(hwnd: HWND, said: Said) {
         Said::Start { desktop, data, .. } => {
             let (tx, rx) = mpsc::channel();
             SETUP.with_borrow_mut(|s| if let Some(s) = s { s.news = Some(rx) });
+            let Some(asked) = SETUP.with_borrow(|s| s.as_ref().map(|s| s.asked.clone())) else { return };
             let target = hwnd.0 as isize;
             std::thread::spawn(move || {
                 unsafe {
@@ -260,20 +277,47 @@ fn hear(hwnd: HWND, said: Said) {
                     }
                 };
                 let far = |far| tell(News::Far(far));
+                // First the newest one, while a Dust that is open can stay open. Without it, the one in here is as good as before.
+                let newer = if wish.remove { None } else {
+                    far(0.01);
+                    tell(News::Doing("look", String::new()));
+                    asked.load(|version, part| {
+                        if part == 0.0 {
+                            tell(News::Doing("load", version.to_owned()));
+                        }
+                        far(0.01 + part * 0.6);
+                    })
+                };
+                tell(News::Doing("install", String::new()));
                 let done = if !place.close_running() {
                     Err(tr("A part of Dust is still in use. Close all of its windows, then try again."))
                 } else if wish.remove {
                     work::remove(&place, data, far)
+                } else if newer.is_some_and(|n| n.install(&place, desktop, wish.trial.as_deref())) {
+                    Ok(())
+                } else if place.is_ahead(env!("CARGO_PKG_VERSION")) {
+                    // Never an older Dust over a newer one: it could not read what the newer one has written.
+                    Err(tr("The newest Dust couldn't be fetched, and the one on this computer is newer than this installer. It stays as it is."))
                 } else {
                     work::install(&place, desktop, far)
                 };
                 tell(News::Done(done));
             });
         }
-        Said::Open => {
-            let _ = std::process::Command::new(place.exe()).spawn();
+        Said::Open { bring } => {
+            let mut dust = std::process::Command::new(place.exe());
+            if wish.trial.is_some() {
+                dust.arg("--data-dir").arg(place.data());
+            }
+            let known = browsers();
+            let chosen: Vec<_> = known.into_iter().filter(|n| bring.iter().any(|b| b == n)).collect();
+            if !chosen.is_empty() {
+                dust.arg("--bring").arg(chosen.join("|"));
+            }
+            let _ = dust.spawn();
             close(hwnd);
         }
+        Said::Skip => SETUP.with_borrow(|s| if let Some(s) = s { s.asked.skip() }),
         Said::Minimize => unsafe {
             let _ = ShowWindow(hwnd, SW_MINIMIZE);
         },
@@ -290,6 +334,11 @@ fn look(place: &Place, folder: Option<PathBuf>) {
     say(json!({ "folder": folder, "parent": folder.parent(), "folders": folders, "drives": drives }));
 }
 
+/// The other browsers here. Only their folders are looked at; Dust itself reads what is in them, if it is asked to.
+fn browsers() -> Vec<&'static str> {
+    bring::browsers_here(|roaming| if in_background() { std::env::var_os("BROWSER_TEST_BROWSERS") } else { std::env::var_os(if roaming { "APPDATA" } else { "LOCALAPPDATA" }) }.map(PathBuf::from))
+}
+
 fn close(hwnd: HWND) {
     unsafe {
         let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
@@ -301,9 +350,12 @@ fn hear_news() {
     for one in news {
         match one {
             News::Far(far) => say(json!({ "far": far })),
+            News::Doing(what, version) => say(json!({ "doing": what, "newer": version })),
             News::Done(done) => {
                 SETUP.with_borrow_mut(|s| if let Some(s) = s { s.news = None });
-                say(json!({ "done": done.is_ok(), "trouble": done.err() }));
+                let here = SETUP.with_borrow(|s| s.as_ref().and_then(|s| s.place.version()));
+                let found: Vec<_> = if done.is_ok() { browsers().into_iter().map(|n| json!([n, tr(n)])).collect() } else { Vec::new() };
+                say(json!({ "done": done.is_ok(), "trouble": done.err(), "browsers": found, "now": here }));
             }
         }
     }
@@ -313,6 +365,11 @@ unsafe extern "system" fn window_proc(hwnd: HWND, message: u32, wparam: WPARAM, 
     unsafe {
         match message {
             WM_NEWS => hear_news(),
+            WM_NEWEST => {
+                if let Some((asked, place)) = SETUP.with_borrow(|s| s.as_ref().map(|s| (s.asked.clone(), s.place.clone()))) && let Some(version) = asked.version() {
+                    say(json!({ "newest": version, "ahead": place.is_ahead(&version) }));
+                }
+            }
             // Half an installation is worse than a moment of waiting.
             WM_CLOSE if SETUP.with_borrow(|s| s.as_ref().is_some_and(|s| s.news.is_some())) => {}
             WM_CLOSE => {
