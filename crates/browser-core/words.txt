@@ -802,7 +802,7 @@ Delete passwords | حذف كلمات المرور | Eliminar contraseñas
 Delete the names, addresses and other form entries Dust has saved? This can't be undone. | هل تريد حذف الأسماء والعناوين وبيانات النماذج الأخرى التي حفظها Dust؟ لا يمكن التراجع عن ذلك. | ¿Eliminar los nombres, direcciones y otros datos de formularios que Dust ha guardado? No se puede deshacer.
 Delete entries | حذف البيانات | Eliminar datos
 Clear all history? This can't be undone. | هل تريد مسح السجل بالكامل؟ لا يمكن التراجع عن ذلك. | ¿Borrar todo el historial? No se puede deshacer.
-Clear history, cookies and saved website files? You'll be signed out of websites. | هل تريد مسح السجل وملفات تعريف الارتباط وملفات المواقع المحفوظة؟ سيتم تسجيل خروجك من المواقع. | ¿Borrar el historial, las cookies y los archivos de sitios guardados? Se cerrará tu sesión en los sitios.
+Clear history, conversations, cookies and saved website files? You'll be signed out of websites. | هل تريد مسح السجل والمحادثات وملفات تعريف الارتباط وملفات المواقع المحفوظة؟ سيتم تسجيل خروجك من المواقع. | ¿Borrar el historial, las conversaciones, las cookies y los archivos de sitios guardados? Se cerrará tu sesión en los sitios.
 Clear data | مسح البيانات | Borrar datos
 Choose what to delete first. | اختر ما تريد حذفه أولًا. | Elige primero qué eliminar.
 history | السجل | el historial
@@ -1418,6 +1418,26 @@ Ask about this page, or anything else. Nothing is sent before you press Send. | 
 Ask something, or / for a skill | اسأل شيئًا، أو اكتب / لمهارة | Pregunta algo, o / para una habilidad
 Question | السؤال | Pregunta
 Send | إرسال | Enviar
+Conversations | المحادثات | Conversaciones
+Search conversations | البحث في المحادثات | Buscar en las conversaciones
+Your conversations appear here. | تظهر محادثاتك هنا. | Tus conversaciones aparecen aquí.
+Conversations aren't kept. You can switch that on in the settings. | لا تُحفظ المحادثات. يمكنك تشغيل ذلك من الإعدادات. | Las conversaciones no se guardan. Puedes activarlo en los ajustes.
+Private windows keep no conversations. | النوافذ الخاصة لا تحفظ المحادثات. | Las ventanas privadas no guardan conversaciones.
+Kept on this computer only. | محفوظة على هذا الجهاز فقط. | Solo se guardan en este equipo.
+Keep conversations | حفظ المحادثات | Guardar las conversaciones
+On this computer only, never in private windows. Clearing the history clears them too. | على هذا الجهاز فقط، وليس في النوافذ الخاصة أبدًا. مسح السجل يمسحها أيضًا. | Solo en este equipo, nunca en ventanas privadas. Al borrar el historial también se borran.
+Delete all conversations? This can't be undone. | هل تريد حذف كل المحادثات؟ لا يمكن التراجع عن ذلك. | ¿Eliminar todas las conversaciones? No se puede deshacer.
+Settings of the assistant | إعدادات المساعد | Ajustes del asistente
+Add this page | أضف هذه الصفحة | Añadir esta página
+{0} opens beside the page | يفتح {0} بجانب الصفحة | {0} se abre junto a la página
+Its conversations are in your own account there. | محادثاته محفوظة في حسابك هناك. | Sus conversaciones están en tu propia cuenta de allí.
+Hi {0}, what would you like to know? | أهلًا {0}، ماذا تريد أن تعرف؟ | Hola, {0}: ¿qué quieres saber?
+Help me write | ساعدني في الكتابة | Ayúdame a escribir
+Think a problem through | فكّر معي في مشكلة | Pensar un problema
+Explain something | اشرح لي شيئًا | Explicar algo
+Write for me: | اكتب لي: | Escríbeme:
+Help me think through this problem: | ساعدني في التفكير في هذه المشكلة: | Ayúdame a pensar en este problema:
+Explain in simple words: | اشرح بكلمات بسيطة: | Explica con palabras sencillas:
 New conversation | محادثة جديدة | Nueva conversación
 Skills | المهارات | Habilidades
 Two ways: Claude with a key of your own, or a model on this computer that sends nothing away. | طريقتان: Claude بمفتاح خاص بك، أو نموذج على هذا الكمبيوتر لا يرسل شيئًا إلى الخارج. | Dos maneras: Claude con una clave tuya, o un modelo en este equipo que no envía nada fuera.
@@ -1677,3 +1697,23 @@ Step {0} of {1} | الخطوة {0} من {1} | Paso {0} de {1}
 Next | التالي | Siguiente
 Skip | تخطٍّ | Omitir
 No, thanks | لا، شكرًا | No, gracias
+Something new is waiting for you. | هناك شيء جديد في انتظارك. | Hay algo nuevo para ti.
+{0} new things are waiting for you. | لديك {0} من الأشياء الجديدة في انتظارك. | Hay {0} cosas nuevas para ti.
+New on {0} | جديد على {0} | Novedades en {0}
+Should Dust tell you when something new comes on {0}? | هل تريد أن يخبرك Dust عندما يصل جديد على {0}؟ | ¿Quieres que Dust te avise cuando llegue algo nuevo a {0}?
+Tell me | أخبرني | Avísame
+Copy to {0} | نسخ إلى {0} | Copiar a {0}
+Move to another profile | نقل إلى ملف شخصي آخر | Mover a otro perfil
+Copy to another profile | نسخ إلى ملف شخصي آخر | Copiar a otro perfil
+This group has no pages that can go along. | لا توجد في هذه المجموعة صفحات يمكن نقلها. | Este grupo no tiene páginas que puedan ir.
+The group couldn't be taken there. | تعذّر نقل المجموعة إلى هناك. | No se pudo llevar el grupo allí.
+The group couldn't be opened. | تعذّر فتح المجموعة. | No se pudo abrir el grupo.
+This page didn't work with blocking, so Dust loaded it again and blocks less here. | لم تعمل هذه الصفحة مع الحجب، فأعاد Dust تحميلها وخفّف الحجب هنا. | Esta página no funcionaba con el bloqueo, así que Dust la cargó de nuevo y aquí bloquea menos.
+With a picture of "{0}" | مع صورة لصفحة "{0}" | Con una imagen de «{0}»
+"{0}" has no text that can be read | لا يوجد في "{0}" نص يمكن قراءته | «{0}» no tiene texto que se pueda leer
+Notifications of Windows | إشعارات ويندوز | Notificaciones de Windows
+While you use another program, Windows shows them, and its notification centre keeps them until you have seen them. | أثناء استخدامك برنامجًا آخر، يعرضها ويندوز ويحتفظ بها مركز الإشعارات حتى تراها. | Mientras usas otro programa, Windows las muestra y su centro de notificaciones las guarda hasta que las veas.
+Turn off for this site | إيقافها لهذا الموقع | Desactivar para este sitio
+Strength and brightness | قوة اللون وسطوعه | Intensidad y brillo
+Shade | درجة اللون | Tono
+Code of the color | رمز اللون | Código del color

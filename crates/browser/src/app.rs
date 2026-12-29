@@ -3,6 +3,7 @@
 mod account;
 mod assist;
 mod brought;
+mod carry;
 mod features;
 mod frame;
 mod home;
@@ -25,6 +26,7 @@ mod work;
 
 pub use account::AccountNews;
 pub use brought::Wanted;
+pub use carry::Which;
 pub use keeper::Typed;
 pub use page_menu::PageMenu;
 use crate::problems::{self, What};
@@ -302,6 +304,9 @@ pub struct App {
     leaving: Option<others::Leaving>,
     /// What this Dust was started with: the window whose place it takes, and a page to open.
     arriving: Option<Arrival>,
+    /// The sites whose news Dust offered to tell since it started.
+    asked_news: HashSet<String>,
+    mended: browser_core::mended::Mended,
     /// Since when every window of this profile waits behind another profile's.
     unused: Option<Instant>,
     /// Without a window, but ready to open one at once.
@@ -416,6 +421,8 @@ pub struct App {
     joined: account::Joined,
     /// What was said to the assistant in each window.
     talks: HashMap<WindowId, assist::Talk>,
+    /// The conversations from before, once somebody needed them.
+    kept_talks: Option<browser_core::talks::Talks>,
     busy: assist::Busy,
 }
 
@@ -430,6 +437,8 @@ impl App {
             opening,
             leaving: None,
             arriving,
+            asked_news: HashSet::new(),
+            mended: browser_core::mended::Mended::open(&data.dir).unwrap_or_default(),
             unused: None,
             waiting: None,
             unshown: None,
@@ -508,6 +517,7 @@ impl App {
             account: data.account,
             joined: Default::default(),
             talks: HashMap::new(),
+            kept_talks: None,
             busy: assist::Busy::default(),
             renewal: Default::default(),
             keeps_tabs: crate::update::brings_tabs_back(),
@@ -1089,6 +1099,7 @@ impl App {
                 self.finished(tab, id, ok, status);
                 if ok {
                     self.look_for_session(tab);
+                    self.hear_title(tab);
                 }
                 self.explain(tab, ok, status, http);
             }
@@ -1098,6 +1109,7 @@ impl App {
                 t.sync();
                 let (hidden, same) = (t.hidden.is_some(), t.playing == playing);
                 self.zoom_arrived(tab);
+                self.hear_title(tab);
                 // Many pages change their titles all the time. While nobody sees them, the row hears of all of them together.
                 if hidden && same {
                     return crate::events::wake_once(crate::events::STIR_TIMER, 250);
@@ -1130,6 +1142,7 @@ impl App {
             Event::Login { tab, site, user, secret } => self.signed_in(tab, site, user, secret),
             Event::LoginName {tab,site,user} => self.login_name(tab,site,user),
             Event::Calm(tab) => self.calmed(tab),
+            Event::Broken { tab, page, why } => self.mend(tab, &page, why),
             Event::Field { tab, context, site, place, fresh, key, query } => self.field_clicked(tab, context, site, place, fresh, key, query),
             Event::FormField {tab, context, site, key, query, place} => self.form_field(tab, context, site, key, query, place),
             Event::FormValues {tab, site, fields} => self.form_values(tab, &site, fields),
@@ -1269,6 +1282,8 @@ impl App {
             Event::Distant(Distant::Browsers(found)) => self.browsers_found(found),
             Event::Distant(Distant::Loads { loads, apart }) => self.loads_came(loads, apart),
             Event::Distant(Distant::MemoryLow) => self.nap(),
+            Event::Distant(Distant::Toast(id, done)) => self.toast_done(id, done),
+            Event::Distant(Distant::PdfRead { window, number, text, page }) => self.send_question(window, number, text, Some(page)),
             Event::Distant(Distant::Assist { window, number, part, end }) => self.assist_said(window, number, &part, end),
             Event::Distant(Distant::SharpIcons { host, pictures }) => self.heard_sharp(host, pictures),
             Event::Distant(Distant::Models { window, found }) => self.models_found(window, found),
@@ -1838,6 +1853,7 @@ impl App {
         let was_active = w.active == id;
         tab.set_upgrade(None);
         crate::guard::forget(id);
+        engine::forget_frames(id);
         Self::drop_tools(&mut tab);
         if let (false, Some(url)) = (private, tab.page()) {
             self.closed.push(url.to_string(), tab.label());
@@ -2298,8 +2314,9 @@ impl App {
                     Kind::Files { .. } => {}
                     Kind::Main(links) => self.menu_chosen(open.window, id, &links, open.anchor),
                     Kind::Tab(tab) => self.tab_menu_chosen(open.window, tab, id, open.anchor),
-                    Kind::Group(group) => self.group_menu_chosen(open.window, group, id),
-                    Kind::Kept(group) => self.kept_menu_chosen(open.window, group, id),
+                    Kind::Group(group) => self.group_menu_chosen(open.window, group, id, open.anchor),
+                    Kind::Carry(which, copy) => self.carry_chosen(open.window, which, (if copy { 30_000 } else { 20_000 }) + id, open.anchor),
+                    Kind::Kept(group) => self.kept_menu_chosen(open.window, group, id, open.anchor),
                     Kind::Peek(picks) | Kind::Groups(picks) => self.kept_chosen(open.window, &picks, id),
                     Kind::Bookmark(url) => self.favorite_menu_chosen(open.window, url, id),
                     Kind::More(names) => {
@@ -2424,6 +2441,7 @@ impl App {
 
     /// Puts tabs to sleep that nobody has used for a while. Pinned ones, and ones with sound or a download, stay awake.
     fn nap(&mut self) {
+        self.open_for_news();
         if !self.settings.sleep_tabs() {
             return;
         }
@@ -2603,6 +2621,9 @@ impl App {
                     self.select(id, active);
                     if let Some(a) = arrival {
                         self.open_arrived(id, a.url);
+                        if a.group {
+                            self.group_arrived(id);
+                        }
                         window::say_taken(a.from, a.beside.is_some());
                     }
                     self.show_news_once(id);
@@ -3084,6 +3105,10 @@ impl App {
                         w.focus_page();
                         self.permission_answered(id, tab, request, allow, always);
                     }
+                    Some(Prompt::News { site }) => {
+                        w.focus_page();
+                        self.news_answered(&site, allow);
+                    }
                     Some(Prompt::Popup { url, moved: false, .. }) if allow && always => {
                         if let (false, Some(site)) = (w.private, w.tab().and_then(|t| t.committed.as_ref()).and_then(browser_core::site_rules::site_of)) {
                             let saved = self.rules.set(&site, "Popups", Some(true));
@@ -3183,7 +3208,7 @@ impl App {
                 self.check(saved);
             }
             Command::ClearData => {
-                if self.ask(hwnd, "Clear history, cookies and saved website files? You'll be signed out of websites.", "Clear data") {
+                if self.ask(hwnd, "Clear history, conversations, cookies and saved website files? You'll be signed out of websites.", "Clear data") {
                     self.clear_data();
                 }
             }
@@ -3247,6 +3272,8 @@ impl App {
         self.check(saved);
         let saved = self.log.clear();
         self.check(saved);
+        self.clear_talks(0);
+        self.forget_mended();
         self.forget_icons();
         self.forget(Cleared::Browsing);
     }
@@ -3471,6 +3498,7 @@ impl App {
                     // A page that goes on asking can be silenced.
                     "always": (t.dialogs > 2 && d.kind != DialogKind::Leave).then(|| tr("No more messages from this page")) })
             }
+            Prompt::News { site } => json!({ "id": id, "text": say!("Should Dust tell you when something new comes on {0}?", Url::parse(site).map(|u| display_host(&u)).unwrap_or_default()), "allow": tr("Tell me"), "deny": tr("No, thanks") }),
             Prompt::SignIn(s) => json!({ "id": id, "kind": "sign_in", "text": say!("{0} asks for a name and a password.", s.from), "value": "", "secret": true, "allow": tr("Sign in"), "deny": tr("Cancel") }),
             Prompt::Password { typed, new } => json!({ "id": id, "kind": "password", "site": Url::parse(&typed.site).map(|u| display_host(&u)).unwrap_or_default(), "value": typed.user, "new": new, "allow": if *new { tr("Save") } else { tr("Update") }, "deny": tr("Not now"), "always": tr("Never here"),
                 "text": match (*new, typed.user.is_empty()) {
@@ -3505,6 +3533,7 @@ impl App {
             "profile": self.me(), "profiles": self.profiles.list, "row": self.row_of(w), "alone": w.alone, "light": motion != Motion::Full, "bare": motion == Motion::Bare, "paced": self.settings.power() == Power::Fitting && !window::in_background(), "start": self.profiles.start,
             "failed": match t.view { View::Failed { why, http } => Some(json!({ "why": why, "http": http, "name": t.error_name })), _ => None },
             "tools": w.tools.map(|r| json!({ "side": self.tools.side, "left": r.left, "top": r.top, "width": r.right - r.left, "height": r.bottom - r.top, "page": t.page_width })),
+            "helper": self.helper_tab(w),
             "split": (!w.parts.is_empty()).then(|| {
                 let top = if w.fullscreen.is_some() { 0 } else { window::top_strip(w.hwnd) };
                 json!({ "stacked": w.edge.filter(|_| w.split().is_none()).map_or_else(|| w.split().is_some_and(|s| s.stacked), |e| e.stacked), "shares": w.split().map(|s| &s.shares), "line": w.parts[0].page.top - w.parts[0].place.top,
@@ -3530,7 +3559,7 @@ impl App {
             "settings": { "engines": ENGINES.map(|(n, _)| n), "engine": search::engine_name(self.settings.search_prefix()), "used": engine, "live": self.settings.live_search(), "private_engine": self.settings.private_prefix().and_then(search::engine_name), "theme": self.settings.theme(),
                 "language": self.settings.language(), "restore": self.settings.restore_tabs(), "frequent": self.settings.show_frequent(), "sleep": self.settings.sleep_tabs(), "passwords": self.settings.save_passwords(), "fill_asks": self.settings.fill_asks(), "autofill": self.settings.autofill(),
                 "tracking": self.settings.tracking(), "folder": self.download_folder(), "own_folder": self.settings.download_folder().is_some(), "ask_download": self.settings.ask_download(),
-                "sleep_after": self.settings.sleep_after(), "notice_sound": self.settings.notice_sound(), "notice_tune": self.settings.notice_tune(), "tunes": browser_core::tunes::TUNES, "notice_top": self.settings.notice_top(), "notice_text": self.settings.notice_text(), "zoom": self.settings.zoom(), "focus_minutes": self.settings.focus_minutes(), "focus_stay": self.settings.focus_stay(), "focus_hush": self.settings.focus_hush(), "focus_plain": self.settings.focus_plain(), "focus_tell": self.settings.focus_tell(), "focus_rounds": self.settings.focus_rounds(), "focus_rest": self.settings.focus_rest(), "focus_sound": self.settings.focus_sound(), "count_time": self.settings.count_time(),
+                "sleep_after": self.settings.sleep_after(), "notice_sound": self.settings.notice_sound(), "notice_tune": self.settings.notice_tune(), "tunes": browser_core::tunes::TUNES, "notice_top": self.settings.notice_top(), "notice_text": self.settings.notice_text(), "notice_windows": self.settings.notice_windows(), "zoom": self.settings.zoom(), "focus_minutes": self.settings.focus_minutes(), "focus_stay": self.settings.focus_stay(), "focus_hush": self.settings.focus_hush(), "focus_plain": self.settings.focus_plain(), "focus_tell": self.settings.focus_tell(), "focus_rounds": self.settings.focus_rounds(), "focus_rest": self.settings.focus_rest(), "focus_sound": self.settings.focus_sound(), "count_time": self.settings.count_time(),
                 "block_ads": self.settings.block_ads(), "ads_level": self.settings.ads_level(), "skip_between": self.settings.skip_between(), "films": self.settings.films(), "films_left_out": self.settings.films_left_out(), "power": self.settings.power(), "smooth": self.settings.smooth_scroll(), "ask_privacy": self.settings.ask_privacy(), "foreign_cookies": self.settings.foreign_cookies(), "graphics": self.settings.graphics(), "dark_sites": self.settings.dark_sites(), "on_close": self.settings.on_close(), "next_start": { "foreign_cookies": self.settings.foreign_cookies() != self.engine_has.foreign_cookies, "graphics": self.settings.graphics() != self.engine_has.graphics }, "site_font": self.settings.site_font().unwrap_or_default(), "search_ai": self.settings.search_ai(), "assistant": self.assistant_state(), "account": self.account_state(), "stay_ready": self.settings.stay_ready(), "with_windows": self.with_windows, "ads_on": self.settings.ads_on(), "shield_at": self.shield_at, "shield_busy": self.shield_busy,
                 "swatches": SWATCHES, "buttons": BUTTONS, "version": env!("CARGO_PKG_VERSION"), "engine_version": self.engine_version },
         });

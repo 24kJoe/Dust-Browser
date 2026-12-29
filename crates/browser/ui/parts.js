@@ -10,7 +10,7 @@ function showParts() {
   // Our own pages, such as the homepage, stand in their part like any website.
   for (const [side, value] of Object.entries(own ? { left: own.left, top: own.top + split.line, width: own.width, height: own.height - split.line } : { left: null, top: null, width: null, height: null })) view.style[side] = value === null ? "" : px(value);
   if (!split) { shownParts = ""; return layer.replaceChildren(); }
-  const key = JSON.stringify([split.stacked, split.parts.map(p => p.id)]);
+  const key = JSON.stringify([split.stacked, split.parts.map(p => p.id), state.helper]);
   if (key !== shownParts) {
     shownParts = key;
     layer.replaceChildren(...split.parts.map(p => part(p.id)), ...split.parts.slice(1).map((_, i) => gap(i)));
@@ -28,6 +28,7 @@ function showParts() {
     const icon = (tab.web && tabIcons.get(tab.id)) || (tab.web ? "\uE774" : "\uE80F"), sign = node.querySelector(".sign");
     sign.classList.toggle("icon", !icon.startsWith("data:"));
     if (sign.dataset.shown !== icon) { sign.dataset.shown = icon; sign.replaceChildren(icon.startsWith("data:") ? el("img", { src: icon, alt: "" }) : icon); }
+    node.querySelector(".who-row")?.mark();
     node.querySelector(".waits").hidden = tab.web || p.id === state.active;
   });
   [...layer.querySelectorAll(".gap")].forEach((node, i) => {
@@ -42,9 +43,11 @@ function part(id) {
   // Nothing is there yet: it shows where the tab in the hand would go.
   if (id === 0) return el("section", { className: "part free" }, el("p", { textContent: tr("Let go to show it here") }));
   const small = (glyph, label, does) => { const b = el("button", { className: "icon", textContent: glyph, title: label, onclick: does }); b.ariaLabel = label; return b; };
-  const line = el("div", { className: "part-line" }, el("span", { className: "sign icon", ariaHidden: "true" }), el("span", { className: "name", dir: "auto" }),
-    small("\uE7A0", tr("Side by side, or one below the other"), () => { send("select_tab", { id }); send("parts", { do: "turn" }); }),
-    small("\uE8A7", tr("Take out of split view"), () => send("parts", { do: "leave", tab: id })),
+  // Above an assistant stand the others, so that one press changes to them.
+  const helper = id === state.helper;
+  const line = el("div", { className: `part-line${helper ? " helper" : ""}` }, el("span", { className: "sign icon", ariaHidden: "true" }), el("span", { className: "name", dir: "auto", hidden: helper }),
+    ...(helper ? [whoRow()] : [small("\uE7A0", tr("Side by side, or one below the other"), () => { send("select_tab", { id }); send("parts", { do: "turn" }); }),
+    small("\uE8A7", tr("Take out of split view"), () => send("parts", { do: "leave", tab: id }))]),
     small("\uE711", tr("Close tab"), () => send("close_tab", { id })));
   line.onpointerdown = e => {
     if (e.button !== 0 || e.target.closest("button")) return;

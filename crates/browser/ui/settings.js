@@ -171,6 +171,7 @@ const sections = {
       option(tr("Sites may ask"), tr("Otherwise no new site can. Those you allowed go on."), noticeAsk, "notifications block all"),
       option(tr("Where they appear"), tr("In a corner of the screen, also while you use another program. A full screen is never disturbed: they come afterwards."), segments(tr("Where they appear"), [[false, tr("At the bottom")], [true, tr("At the top")]], s => s.notice_top, v => choose("notice_top", v)), "notifications corner position"),
       option(tr("Sound"), tr("For every site that has none of its own below. Choosing one plays it."), [tunePick(tr("Sound of notifications"), "", s => s.notice_tune || "Windows", v => choose("notice_tune", v)), onOff(tr("Notification sound"), s => s.notice_sound, on => choose("notice_sound", on))], "notifications sound quiet"),
+      option(tr("Notifications of Windows"), tr("While you use another program, Windows shows them, and its notification centre keeps them until you have seen them."), onOff(tr("Notifications of Windows"), s => s.notice_windows, on => choose("notice_windows", on)), "windows toast action center message whatsapp instagram"),
       option(tr("Show what they say"), tr("Otherwise only which site has something new."), onOff(tr("Show what they say"), s => s.notice_text, on => choose("notice_text", on)), "notifications privacy text"),
       option(tr("See how they look"), "", button(tr("Show one"), () => send("notice_try")), "notifications test try"),
       noticeRows];

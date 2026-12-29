@@ -220,6 +220,10 @@ impl App {
             }
             Some(false) => {}
             None => if let Some(t) = self.find_tab(tab) {
+                // The site asks by itself now.
+                if request.kind == "Notifications" {
+                    t.prompts.retain(|(_, p)| !matches!(p, Prompt::News { .. }));
+                }
                 t.prompts.push_back((id, Prompt::Permission(request)));
             },
         }

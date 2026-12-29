@@ -24,3 +24,31 @@ fn steps_there_and_back_end_at_the_usual_size() {
     assert_eq!([step(1.0, 1.1, 100), step(1.1, 1.0 / 1.1, 100), step(1.21, 1.0 / 1.1, 100), step(1.3, 0.0, 100)], [Some(110), None, Some(110), None]);
     assert_eq!([step(1.1, 1.0 / 1.1, 125), step(5.0, 1.1, 100), step(0.25, 1.0 / 1.1, 100)], [Some(100), Some(500), Some(25)]);
 }
+
+#[test]
+fn conversations_are_kept_newest_first_and_without_the_text_of_pages() {
+    use browser_core::{assistant::{Turn, Who}, talks::{Line, Note, Talks}};
+    let ask = |t: &str| Line { mine: true, text: t.into(), page: Some(Note { title: "A page".into(), words: 3, ..Note::default() }) };
+    let say = |t: &str| Line { mine: false, text: t.into(), page: None };
+    let mut talks = Talks::default();
+    let first = talks.say(None, Who::Dust, ask("\nWhat is this?\nAnd that?"), say("This."));
+    let second = talks.say(None, Who::Here, ask("Other"), say("Yes."));
+    assert_ne!(first, second);
+    assert_eq!(talks.say(Some(first), Who::Dust, ask("More"), say("More.")), first);
+    assert_eq!(talks.all().iter().map(|t| t.id).collect::<Vec<_>>(), [first, second]);
+    let read = Talks::from_text(&talks.to_text()).unwrap();
+    let talk = read.get(first).unwrap();
+    assert_eq!((talk.title().as_str(), talk.page(), talk.lines.len()), ("What is this?", Some("A page"), 4));
+    // The page would have to go along anew.
+    assert_eq!(talk.turns()[2], Turn::Asked { text: "More".into(), page: None });
+    assert!(talks.remove(second) && !talks.remove(second));
+    // One that was deleted while it was open begins again, under a number of its own.
+    assert_ne!(talks.say(Some(second), Who::Here, ask("Again"), say("Yes.")), first);
+    assert!(Talks::from_text("not from here").is_none());
+    for n in 0..300 { talks.say(None, Who::Dust, ask(&n.to_string()), say("ok")); }
+    assert_eq!((talks.all().len(), talks.all()[0].title().as_str()), (200, "299"));
+    let long = talks.all()[0].id;
+    for _ in 0..250 { talks.say(Some(long), Who::Dust, ask("again"), say("ok")); }
+    let lines = &talks.get(long).unwrap().lines;
+    assert!(lines.len() == 400 && lines[0].mine);
+}

@@ -13,12 +13,14 @@ mod guard;
 mod guesses;
 mod jump;
 mod lists;
+mod pdf;
 mod popup;
 mod problems;
 mod seal;
 mod shortcuts;
 mod store;
 mod tab;
+mod toast;
 mod tools;
 mod update;
 mod window;
@@ -74,6 +76,7 @@ fn run() -> std::result::Result<(), String> {
     let local = std::env::var_os("LOCALAPPDATA").map(PathBuf::from);
     let (mut data_dir, mut person) = (None, None);
     let mut beside: Option<(i32, i32)> = None;
+    let mut group = false;
     let (mut restarted, mut launch) = (false, Launch::Show);
     let mut begin = Begin::Shown;
     let (mut from, mut url) = (None, None);
@@ -92,6 +95,8 @@ fn run() -> std::result::Result<(), String> {
             beside = args.next().and_then(|a| { let (x, y) = a.to_str()?.split_once(',')?; Some((x.parse().ok()?, y.parse().ok()?)) });
         } else if arg == "--open" {
             url = args.next().and_then(|a| a.into_string().ok());
+        } else if arg == "--with-group" {
+            group = true;
         } else if arg == "--bring" {
             // From the installer: names of browsers, with a line between them.
             bring = args.next().and_then(|a| a.into_string().ok()).unwrap_or_default().split('|').filter(|n| !n.is_empty()).map(str::to_owned).collect();
@@ -148,11 +153,11 @@ fn run() -> std::result::Result<(), String> {
             _ if begin != Begin::Shown => {}
             Some(from) => {
                 // The other one may just be starting.
-                let arrival = Arrival { from, url, beside };
+                let arrival = Arrival { from, url, beside, group };
                 (0..100).any(|_| { let heard = call(&data_dir, &arrival); if !heard { sleep(Duration::from_millis(50)) } heard });
             }
             None if url.is_some() => {
-                call(&data_dir, &Arrival { from: 0, url, beside: None });
+                call(&data_dir, &Arrival { from: 0, url, beside: None, group: false });
             }
             None => wake_existing(&name, launch),
         }
@@ -176,7 +181,7 @@ fn run() -> std::result::Result<(), String> {
     let place = root.clone();
     let data = Data::open(&data_dir, root.clone(), person)
         .map_err(|e| failed("Your saved data couldn't be read, so Dust stopped to keep it safe. Try again in a moment.", &e))?;
-    let ended = start(&name, data, begin, launch == Launch::Private, (from.is_some() || url.is_some()).then(|| Arrival { from: from.unwrap_or(0), url, beside }), bring, began).map_err(|e| {
+    let ended = start(&name, data, begin, launch == Launch::Private, (from.is_some() || url.is_some()).then(|| Arrival { from: from.unwrap_or(0), url, beside, group }), bring, began).map_err(|e| {
         problems::note_start(&e);
         failed("Dust couldn't start. The part of Windows 11 that shows pages (WebView2) is missing.", &e)
     });

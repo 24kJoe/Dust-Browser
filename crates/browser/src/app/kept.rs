@@ -50,7 +50,7 @@ impl App {
     }
 
     /// The window in which this group is open, and its number there. One that is put away counts too.
-    fn place_of(&self, kept: usize) -> Option<(WindowId, usize)> {
+    pub(super) fn place_of(&self, kept: usize) -> Option<(WindowId, usize)> {
         self.windows.iter().filter(|w| !w.private).find_map(|w| w.groups.iter().find(|(_, g)| g.saved == Some(kept)).map(|(id, _)| (w.id, *id)))
     }
 
@@ -199,6 +199,7 @@ impl App {
     }
 
     pub(super) fn kept_menu(&mut self, window: WindowId, kept: usize, anchor: Anchor) {
+        self.reload_profiles();
         let all = self.saved_groups.all();
         let Some(at) = all.iter().position(|g| g.id == kept) else { return };
         let (g, last) = (&all[at], at + 1 == all.len());
@@ -210,11 +211,14 @@ impl App {
         if !last {
             first.push(line(4, "forward", "Move right"));
         }
-        let content = json!({ "type": "form", "label": tr("Name of the group"), "name": g.name, "color": g.color, "palette": GROUP_COLORS, "groups": [first, [line(5, "remove", "Delete group")]] });
+        let mut groups = vec![first];
+        groups.extend(self.carry_lines(self.windows.iter().any(|w| w.id == window && (w.private || w.only.is_some()))));
+        groups.push(vec![line(5, "remove", "Delete group")]);
+        let content = json!({ "type": "form", "label": tr("Name of the group"), "name": g.name, "color": g.color, "palette": GROUP_COLORS, "groups": groups });
         self.open_popup(window, anchor, Kind::Kept(kept), content);
     }
 
-    pub(super) fn kept_menu_chosen(&mut self, window: WindowId, kept: usize, id: usize) {
+    pub(super) fn kept_menu_chosen(&mut self, window: WindowId, kept: usize, id: usize, anchor: Anchor) {
         let at = self.saved_groups.all().iter().position(|g| g.id == kept).unwrap_or(0);
         let saved = match id {
             1 => return self.show_group(window, kept),
@@ -236,6 +240,7 @@ impl App {
                 }
                 self.saved_groups.remove(kept)
             }
+            20_000.. => return self.carry_chosen(window, Which::Kept(kept), id, anchor),
             _ => return,
         };
         self.check(saved);

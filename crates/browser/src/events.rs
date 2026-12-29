@@ -33,6 +33,9 @@ pub struct Arrival {
     /// Where on the screen its own window goes, when it should not take the other's place.
     #[serde(default)]
     pub beside: Option<(i32, i32)>,
+    /// A group of tabs comes along. It waits in a file of the profile.
+    #[serde(default)]
+    pub group: bool,
 }
 
 #[derive(Debug)]
@@ -97,6 +100,8 @@ pub enum Event {
     LoginName { tab: TabId, site: String, user: String },
     /// The page has no box for a password.
     Calm(TabId),
+    /// Nothing works on this page, perhaps because of what was stopped there.
+    Broken { tab: TabId, page: String, why: browser_core::mended::Broken },
     /// A box for a name or a password was clicked, at this place inside the page's view.
     /// `fresh` when the page wants a new password there.
     Field { tab: TabId, context: i64, site: String, place: [i32; 4], fresh: bool, key: String, query: String },
@@ -265,6 +270,10 @@ pub enum Distant {
     Loads { loads: Vec<(crate::bring::Source, crate::bring::Load)>, apart: bool },
     /// Part of an answer of the assistant, or how it ended.
     Assist { window: WindowId, number: u64, part: String, end: Option<browser_core::assistant::End> },
+    /// The words of a PDF that a question is about.
+    PdfRead { window: WindowId, number: u64, text: String, page: browser_core::assistant::Page },
+    /// Something was done with a notification of Windows.
+    Toast(usize, crate::toast::Done),
     /// The models that Ollama has on this computer. None if it doesn't run.
     Models { window: WindowId, found: Option<Vec<String>> },
     /// Windows says that little memory is left.
@@ -398,7 +407,8 @@ pub enum NoticeCommand {
     Ready,
     Size { width: i32, height: i32 },
     Open { id: usize },
-    Close { id: usize },
+    /// `late` when nobody closed it and its time was over.
+    Close { id: usize, #[serde(default)] late: bool },
     CloseAll,
     /// Nothing more from the site this one came from.
     Off { id: usize },
@@ -959,6 +969,14 @@ pub enum AssistCommand {
     Ask { text: String, page: bool },
     Stop,
     Forget,
+    /// The conversations from before: which there are, one to go on with, and away with one or all.
+    Talks,
+    OpenTalk { talk: u64 },
+    DropTalk { talk: u64 },
+    DropTalks,
+    Keep { on: bool },
+    /// Answers in the panel again, in place of the one beside the page.
+    Panel { who: browser_core::assistant::Who },
 }
 
 /// Neither the key nor a question may end up in a message about a mistake.

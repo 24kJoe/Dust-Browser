@@ -1,0 +1,12 @@
+{
+ "version": "0.15.2",
+ "notes": "Messages from Instagram, WhatsApp and other sites arrive as notifications of Windows while their tab is open, and wait in its notification centre.\nA right click on a group moves or copies it to another profile. Groups and profiles can have any color.\nThe assistant reads papers in PDF, frames and more kinds of pages, and keeps your conversations on this computer.\nPlayers that stayed dead behind a hidden link start, and a page that blocking broke repairs itself.\nThe address shows the whole path before you click it.",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 8943104,
+   "sha256": "6e9b86fc2130171bde5953061092059ea7b75696516d3630a6acd6d3e0b7af00"
+  }
+ ]
+}

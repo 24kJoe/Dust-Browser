@@ -52,6 +52,8 @@ pub enum Prompt {
     Password { typed: Typed, new: bool },
     Dialog(DialogRequest),
     SignIn(SignInRequest),
+    /// Whether the person wants to hear of what is new on this site. Asked by Dust itself.
+    News { site: String },
 }
 
 pub struct Tab {
@@ -126,6 +128,9 @@ pub struct Tab {
     pub dialogs: usize,
     pub quiet: bool,
     pub decisions: HashMap<(String, &'static str), bool>,
+    /// What its title said about messages that wait, and whether the site tells them by itself.
+    pub news: browser_core::news::News,
+    pub tells: bool,
     pub find: Option<ICoreWebView2Find>,
     pub tools: Option<Tools>,
     /// How wide its developer tools make the page.
@@ -153,7 +158,7 @@ impl Tab {
             id, view: if url.is_some() { View::Web } else { View::Start }, controller: None, core: None, creating: false,
             opener: None, from_page: false, opened_by: None, came_from: None, typed: None, closes_when_answered: false, pending: url, committed: None, error_page: false, connection: None, policy: Rc::new(RefCell::new(policy)), title: String::new(),
             site_icon: None, pinned: false, group: None, heard: false, media: None, playing: false, muted: false, hushed: false, cookies: None, stale: false, zoomed: None, loading: false, readable: false, article: None, looked_at: 0, hidden: None, asleep: false, can_go: None, freed: 0, trail: Trail::default(), put_away: None, upgrade: None,
-            prompts: VecDeque::new(), error_name: String::new(), dialogs: 0, quiet: false, decisions: HashMap::new(), find: None, tools: None, page_width: None,
+            prompts: VecDeque::new(), error_name: String::new(), dialogs: 0, quiet: false, decisions: HashMap::new(), news: Default::default(), tells: false, find: None, tools: None, page_width: None,
         }
     }
 

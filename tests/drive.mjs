@@ -36,7 +36,7 @@ const pages = {
   "/bright": `<title>Bright</title><body style="background:#fff;color:#000">bright</body>`,
   "/holder": `<title>Holder</title><iframe src="http://localhost:PORT/leaves-cookie"></iframe>`,
   "/letters": `<title>Letters</title><style>.icon { font-family: Signs }</style><p>Words</p><code>code</code><span class="icon">x</span>`,
-  "/typed-secrets?secret=1": `<title>Typed secrets</title><p>Seen words</p><p style="display:none">hidden words</p><input value="typed-in name"><input type="password" value="typed-in password"><textarea>typed-in text</textarea>`,
+  "/typed-secrets?secret=1": `<title>Typed secrets</title><p>Seen words, ${"which go on for long enough to need no picture. ".repeat(8)}</p><p style="display:none">hidden words</p><input value="typed-in name"><input type="password" value="typed-in password"><textarea>typed-in text</textarea>`,
   "/busy": `<title>Busy</title><script>window.n = 0; setInterval(() => n++, 50)</script>`,
   "/full-own": `<title>Full own</title><body style="margin:0"><div id="box" style="position:relative;width:500px;height:280px"><video id="film" src="/tone.wav" loop style="width:500px;height:280px;background:#123"></video><button class="ytp-fullscreen-button" onclick="box.requestFullscreen()" style="position:absolute;right:0;bottom:0">x</button></div>`,
   "/full-bare": `<title>Full bare</title><body style="margin:0"><video id="film" src="/tone.wav" loop style="width:500px;height:280px;background:#123"></video>`,
@@ -74,6 +74,15 @@ const pages = {
     for (const [name, html] of Object.entries({ bait: '<div class="adsbox" style="position:absolute;left:-9999px;width:50px;height:50px">&nbsp;</div>', point: '<div class="advert2 banner_ad" style="position:absolute;height:1px;width:1px"></div>', box: '<div class="adsbox">&nbsp;</div>' })) { const d = document.createElement("div"); d.innerHTML = html; document.body.append(d); later.push(new Promise(done => setTimeout(() => { const n = d.firstChild; said[name] = n.offsetHeight === 0 || n.offsetParent === null || getComputedStyle(n).display === "none" ? "caught" : "came"; done(); }, 500))); }
     said.open = window.open.toString() === "function open() { [native code]" + " }" && window.open.name === "open" ? "came" : "caught";
     Promise.all(later).then(() => { finished = true; });</script>`,
+  // The picture of a player whose see-through link leads to the real one, and one that opens beside the page while the film lies beneath.
+  "/drawn": `<title>Drawn</title><body style="margin:0"><div class="player" style="position:relative;width:400px;height:220px;background:#234"><span id="wave">play</span><script>document.write('<a id="way" href="http://localhost:' + location.port + '/second" style="position:absolute;inset:0;z-index:5"></a>')</script></div>`,
+  "/drawn-beside": `<title>Drawn beside</title><body style="margin:0"><div class="player" style="position:relative;width:400px;height:220px;background:#234"><script>document.write('<a id="way" target="_blank" href="http://localhost:' + location.port + '/second" style="position:absolute;inset:0;z-index:5"></a>')</script></div>`,
+  // Sites that are broken by blocking: one that needs a stopped script, and one that shows nothing for a reason of its own.
+  "/needs": `<title>Needs</title><body><script src="http://ads.test/start.js"></script><script>start()</script>`,
+  "/bare": `<title>Bare</title><body><script>nothing()</script>`,
+  "/inbox-test": `<title>Chats</title><p>chats</p>`,
+  "/deep": `<title>Deep</title><p>outer words</p><div id="own"></div><script>own.attachShadow({ mode: "open" }).innerHTML = "<p>words in a tree of their own</p>"; document.write('<iframe style="width:400px;height:200px" src="http://localhost:' + location.port + '/deep-in"></iframe>')</script>`,
+  "/deep-in": `<title>Deep in</title><p>words of another site, which are long enough to be worth reading</p>`,
   "/cards": `<title>Cards</title><body style="margin:0"><div class="display playful" style="position:relative;width:400px;height:220px">A card<a id="card" href="http://other.test/card" target="_blank" style="position:absolute;inset:0"></a></div><div id="tool" style="width:400px;height:200px">A tool</div><script>tool.onclick = e => { e.preventDefault(); took = (window.took ?? 0) + 1; };</script>`,
   "/wall": `<title>Wall</title><body style="overflow:hidden;height:3000px"><p>the story</p><div id="dark" style="position:fixed;inset:0;background:#000a;z-index:99"></div><div id="wall" style="position:fixed;left:20%;top:20%;width:60%;height:50%;background:#fff;z-index:100"><h2>Ad Blocker Detected</h2>Please disable your ad blocker to continue using this site.</div>`,
   "/paywall": `<title>Paywall</title><body style="overflow:hidden;height:3000px"><p>the story</p><div id="wall" style="position:fixed;left:20%;top:20%;width:60%;height:50%;background:#fff;z-index:100"><h2>Subscribe to read on</h2>Sign in, or subscribe. Ad blocker detected? Turn it off.</div>`,
@@ -104,6 +113,12 @@ const pages = {
 };
 // Twenty seconds of a very quiet tone.
 const tone = (n => { const b = Buffer.alloc(44 + n * 2); b.write("RIFF", 0); b.writeUInt32LE(36 + n * 2, 4); b.write("WAVEfmt ", 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22); b.writeUInt32LE(8000, 24); b.writeUInt32LE(16000, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write("data", 36); b.writeUInt32LE(n * 2, 40); for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(40 * Math.sin(i / 4)), 44 + i * 2); return b; })(160000);
+// A small paper with one line on it.
+const paper = (() => {
+  const words = "BT /F1 24 Tf 40 100 Td (Printed words of the paper) Tj ET", parts = ["<</Type/Catalog/Pages 2 0 R>>", "<</Type/Pages/Kids[3 0 R]/Count 1>>", "<</Type/Page/Parent 2 0 R/MediaBox[0 0 400 200]/Contents 4 0 R/Resources<</Font<</F1 5 0 R>>>>>>", `<</Length ${words.length}>>stream\n${words}\nendstream`, "<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"];
+  let out = "%PDF-1.4\n"; const at = parts.map((p, i) => { const from = out.length; out += `${i + 1} 0 obj${p}endobj\n`; return from; }), start = out.length;
+  return Buffer.from(`${out}xref\n0 6\n0000000000 65535 f \n${at.map(n => String(n).padStart(10, "0") + " 00000 n \n").join("")}trailer<</Size 6/Root 1 0 R>>\nstartxref\n${start}\n%%EOF`);
+})();
 // A store on this computer, whose files are signed like those of Chrome's store.
 const crxFiles = new Map(), storeRequests = [];
 function makeCrx(files, { spoil = false } = {}) {
@@ -209,6 +224,8 @@ const server = createServer((req, res) => {
   if (req.headers.host.startsWith("ads.")) adRequests.push(req.url);
   if (req.url === "/dot.png") { res.writeHead(200, { "Content-Type": "image/png" }); return res.end(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YSNCEmIY1TCqYfhqAACQMxgQN89sbgAAAABJRU5ErkJggg==", "base64")); }
   if (req.url === "/tone.wav") { res.writeHead(200, { "Content-Type": "audio/wav", "Accept-Ranges": "none" }); return res.end(tone); }
+  if (req.url === "/start.js") { res.writeHead(200, { "Content-Type": "text/javascript" }); return res.end(`window.start = () => { document.body.append("the whole page is here at last"); }`); }
+  if (req.url === "/paper.pdf") { res.writeHead(200, { "Content-Type": "application/pdf", "Content-Security-Policy": "default-src 'none'" }); return res.end(paper); }
   if (req.url === "/fine.js") { res.writeHead(200, { "Content-Type": "text/javascript" }); return res.end("window.fine = 1"); }
   if (req.url === "/ad.wav") { const from = Number(/bytes=(\d+)/.exec(req.headers.range ?? "")?.[1] ?? 0); res.writeHead(206, { "Content-Type": "audio/wav", "Accept-Ranges": "bytes", "Content-Range": `bytes ${from}-${tone.length - 1}/${tone.length}`, "Content-Length": tone.length - from }); return res.end(tone.subarray(from)); }
   if (req.url === "/broken") return req.socket.destroy();
@@ -2002,6 +2019,21 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
     await at(300); await sleep(400); same(await run(t, "took"), 1, "the tool"); await at(110); await sleep(900); const s = await state(); same(s.tabs.length > n || !!s.prompt?.text.includes("other.test"), true, "opened or asked about");
     if (s.prompt) { await click("#deny"); await until("answered", async () => !(await state()).prompt); } else { await send("close_tab", { id: s.active }); await until("closed", async () => await count() === n); }
   });
+  await test("a drawn player whose link leads to the real one works, and one that seemed dead is mended", async () => {
+    const at = async t => { for (const type of ["mousePressed", "mouseReleased"]) await cdp(t, "Input.dispatchMouseEvent", { type, x: 200, y: 110, button: "left", clickCount: 1 }); };
+    await go(base + "/drawn", "Drawn"); await at(await site("/drawn")); await until("the real one", async () => (await state()).address === `http://localhost:${port}/second`);
+    await go(base + "/drawn-beside", "Drawn beside"); const n = await count(); await at(await site("/drawn-beside")); await sleep(500); same([await count(), (await state()).prompt ?? null], [n, null], "held back at first");
+    await until("goes on after all", async () => { const s = await state(); return s.tabs.length > n || s.prompt?.text.includes("localhost"); });
+    if ((await state()).prompt) { await click("#deny"); await until("answered", async () => !(await state()).prompt); } else { await send("close_tab", { id: (await state()).active }); await until("closed", async () => await count() === n); }
+  });
+  await test("a page that blocking broke is loaded again with less of it, once, and other sites keep all of it", async () => {
+    const kept = () => { try { return JSON.parse(fs.readFileSync(path.join(dir, "mended.json"), "utf8")); } catch { return {}; } };
+    await go(base + "/bare", "Bare"); await sleep(7500); same(kept(), {}, "nothing was stopped, so blocking is not the reason");
+    // A name of its own, so that the tests after this one find their site as usual.
+    await go(`http://needs.localhost:${port}/needs`, "Needs"); same(await run(await site("/needs"), "document.body.innerText.trim()"), "", "empty at first");
+    await until("whole", async () => (await run(await site("/needs"), "document.body.innerText")).includes("here at last"), 50000).catch(async e => { throw new Error(`${e.message} ${JSON.stringify([kept(), (await state()).address, await run(await site("/needs"), "[document.body.innerText, document.documentElement.outerHTML]")])}`); }); same(kept()["needs.localhost"].ease, "Loose", "how gently"); await shot("mended");
+    adRequests.length = 0; await go(base + "/needs", "Needs"); await sleep(500); same(adRequests, [], "another site");
+  });
   await test("a page that looks for a blocker finds none, and nothing of the advertisements is asked for", async () => {
     adRequests.length = 0; await go(base + "/detect", "Detect"); const t = await site("/detect"); await until("tried", async () => run(t, "typeof finished === 'boolean'")); const said = await run(t, "said");
     same(Object.entries(said).filter(([, v]) => v !== "came").map(([k]) => k), [], "noticed by"); same(Object.keys(said).length, 12, "tried"); same(adRequests, [], "asked for");
@@ -2145,8 +2177,9 @@ if (!withKeys && (!wantedPart || wantedPart === 11)) {
   await test("a profile shows a pencil, and is changed only after pressing it", async () => {
     await send("show_view", { name: "profiles" }); await seen("cards", `document.querySelectorAll(".who .pencil").length >= 1`); same(await run(await ui(), `document.querySelectorAll(".people input").length`), 0, "boxes at first"); same(await css(".who .pencil", "opacity"), "0.75", "pencil at rest");
     await run(await ui(), `document.querySelector(".pencil").focus()`); await until("seen", async () => await css(".who .pencil", "opacity") === "1"); await click(".pencil"); await seen("box", `document.activeElement.matches(".editing input")`);
-    await run(await ui(), `(i => { i.value = "Home base"; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector(".editing input")); document.querySelector('.editing [title="Color green"]').click()`); await click(".editing > .primary");
-    await until("changed", async () => { const p = (await state()).profile; return p.name === "Home base" && p.color === "green"; }); same(await run(await ui(), `document.querySelectorAll(".people input").length`), 0, "boxes afterwards");
+    await run(await ui(), `(i => { i.value = "Home base"; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector(".editing input")); document.querySelector('.editing [aria-label="Color green"]').click()`); await click(".editing .any"); await seen("the field", `!!document.querySelector(".editing .any-color")`); same(await run(await ui(), `(card => [...card.querySelectorAll("*")].filter(n => n.getBoundingClientRect().right > card.getBoundingClientRect().right - 12).length)(document.querySelector(".editing"))`), 0, "nothing touches the edge"); await shot("profile-any-color");
+    await run(await ui(), `(i => { i.focus(); i.value = "3FAE5A"; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector(".editing .code"))`); await seen("its face", `document.querySelector(".editing .person").dataset.color === "#3fae5a"`); await click(".editing > .primary");
+    await until("changed", async () => { const p = (await state()).profile; return p.name === "Home base" && p.color === "#3fae5a"; }); same(await run(await ui(), `document.querySelectorAll(".people input").length`), 0, "boxes afterwards");
     await send("profile_menu", { x: 300, y: 60 }); await popupOpen("Put on the desktop"); await pick("Put on the desktop"); await popupGone(); await until("on the desktop", async () => (await state()).notice.includes("desktop")); const made = fs.readdirSync(dir, { recursive: true }).filter(f => f.endsWith(".lnk")); same(made.length, 1, `shortcut (${made})`);
     const icon = fs.readdirSync(path.join(dir, "Shortcuts")).filter(f => f.endsWith(".ico")); same(icon.length, 1, "icon"); const ico = path.join(dir, "Shortcuts", icon[0]); if (process.env.DUST_SHOTS) fs.copyFileSync(ico, path.join(process.env.DUST_SHOTS, "profile.ico"));
     // The way Windows reads it, in the sizes it asks for.
@@ -2487,8 +2520,25 @@ if (!withKeys && (!wantedPart || wantedPart === 14)) {
     await until("gone here", async () => (await state()).tabs.length === 1); debugPort = other;
     await until("there", async () => (await state()).tabs.some(t => t.title === "Link")); same(await hidden(await ui()), false, "shows"); debugPort = own; same(await hidden(await ui()), true, "aside");
   });
+  await test("a group goes to another profile whole, or as a copy that leaves it here", async () => {
+    const own = debugPort, other = own + 50, menu = async () => { await send("group_menu", { group: (await state()).groups.find(g => g.name === "Trip").id, x: 90, y: 30 }); await popupOpen("Copy to Dev"); }, choose = what => inMenu(`[...document.querySelectorAll(".item")].find(b => b.textContent.includes("${what}")).click()`);
+    await until("aside", async () => hidden(await ui())); debugPort = other; await run(await ui(), `document.querySelector('#people [data-person="first"]').click()`); debugPort = own; await until("here again", async () => !await hidden(await ui()));
+    const theirs = async () => { const s = await state(); return s.groups.filter(g => g.name === "Trip").map(g => [g.color, s.tabs.filter(t => t.group === g.id).length]); };
+    await send("go", { text: base + "/link", new_tab: true }); await until("two", async () => (await state()).tabs.some(t => t.title === "Link")); const link = (await state()).tabs.find(t => t.title === "Link").id;
+    await send("tab_menu", { id: link, x: 50, y: 30 }); await popupOpen("Add to new group"); await pick("Add to new group"); await popupOpen("Ungroup");
+    await run(await popup(), `(i => { i.value = "Trip"; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector("input")); document.querySelector('[data-color="green"]').click()`); await until("named", async () => (await state()).groups.some(g => g.name === "Trip" && g.color === "green"));
+    // Any other color: from the field at the end of the row, or as its code.
+    await run(await popup(), `document.querySelector(".dots .any").click()`); await until("the field", async () => run(await popup(), `(n => !!n && n.getBoundingClientRect().bottom <= innerHeight)(document.querySelector(".any-color"))`));
+    await run(await popup(), `(i => { i.focus(); i.value = "#ffd9a0"; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector(".any-color .code"))`); await until("its own color", async () => (await state()).groups.some(g => g.name === "Trip" && g.color === "#ffd9a0")); await shotPopup("group-any-color");
+    same(await run(await ui(), `(c => [getComputedStyle(c).backgroundColor, /oklch\\(0 |rgb\\(0, 0, 0/.test(getComputedStyle(c).color)])([...document.querySelectorAll(".chip")].find(c => c.textContent === "Trip"))`), ["rgb(255, 217, 160)", true], "drawn, with dark words"); await shot("group-any-color-tabs");
+    await run(await popup(), `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`).catch(() => {}); await menu(); await shotPopup("group-carry"); await choose("Copy to Dev");
+    debugPort = other; await until("a copy", async () => (await theirs()).length === 1); same(await theirs(), [["#ffd9a0", 1]], "there"); same(fs.existsSync(path.join(dir, "Profiles", (await state()).profile.id ?? "", "arriving-group.json")), false, "nothing waits");
+    debugPort = own; same((await theirs()).length, 1, "still here"); debugPort = other; await run(await ui(), `document.querySelector('#people [data-person="first"]').click()`); debugPort = own; await until("back", async () => !await hidden(await ui()));
+    await menu(); await choose("Move to Dev"); await until("gone here", async () => !(await theirs()).length && !(await state()).tabs.some(t => t.title === "Link"));
+    debugPort = other; await until("both", async () => (await theirs()).length === 2); debugPort = own; same((await state()).saved.some(g => g.name === "Trip"), false, "not kept here either");
+  });
   await test("closing the window that shows closes the ones behind it, and their tabs come back", async () => {
-    const own = debugPort, mine = child; debugPort = own + 50;
+    const own = debugPort, mine = child; debugPort = own + 50; await until("in front", async () => !await hidden(await ui()));
     mine.stopping = true; await send("shortcut", { name: "close_window" }); await until("all closed", () => mine.exitCode !== null, 15000); debugPort = own; sockets.clear(); await released();
     await launch(); same((await state()).profile.name, "Me", "starts as before"); await until("its tab", async () => (await state()).tabs.some(t => t.title === "Second" || (t.url ?? "").includes("second")));
   });
@@ -2574,6 +2624,9 @@ if (!withKeys && (!wantedPart || wantedPart === 15)) {
   await test("the whole address is shown, or only the site when that is chosen", async () => {
     const long = `${base}/second#${"part-of-a-long-address/".repeat(12)}`; await go(long, "Second"); await until("there", async () => (await state()).address === long); const shown = async () => run(await ui(), `[$("address").value, $("address").scrollLeft]`);
     same(await shown(), [long, 0], "all of it, from its start"); await shot("address-full");
+    const cover = async () => run(await ui(), `(n => [n.checkVisibility(), ...[...n.children].map(c => c.textContent)])($("address-shown"))`); same((await cover()).slice(0, 2), [true, base.slice(7)], "the site first, without what every address begins with");
+    await go(`${base}/second#%D9%85%D8%B1%D8%AD%D8%A8%D8%A7%20%E2%80%AEx`, "Second"); await until("readable", async () => (await cover())[2] === "/second#مرحبا%20%E2%80%AEx"); await shot("address-readable");
+    await cdp(await ui(), "Emulation.setFocusEmulationEnabled", { enabled: true }); await run(await ui(), `$("address").focus()`); same((await cover())[0], false, "the real one while it is changed"); await run(await ui(), `$("address").blur()`); await cdp(await ui(), "Emulation.setFocusEmulationEnabled", { enabled: false }); await until("and back", async () => (await cover())[0]); await go(long, "Second"); await until("there again", async () => (await state()).address === long);
     await send("shortcut", { name: "settings" }); await seen("its switch", `!!document.querySelector('[aria-label="Full address"]')`);
     await run(await ui(), `document.querySelector('[aria-label="Full address"]').click()`); await until("off", async () => !(await state()).look.full_address); await send("close_view");
     await until("only the site", async () => (await shown())[0] === base.slice(7)); await shot("address-site");
@@ -2628,6 +2681,16 @@ if (!withKeys && (!wantedPart || wantedPart === 16)) {
     // Off and on again, or something else chosen, and it is still there.
     await run(await ui(), `document.querySelector(".notice-site input").click()`); await seen("blocked", `document.querySelector(".notice-site .tune").hidden`); await run(await ui(), `document.querySelector(".notice-site input").click()`); await seen("allowed", `!document.querySelector(".notice-site .tune").hidden`); same(await own(), "Harp", "kept");
     await ring("With a sound"); await until("card", async () => (await read()).length === 1); await press(".does [aria-label=Close]"); await gone(); await pick(".notice-site .tune select", ""); await send("choose", { choice: { notice_tune: "" } }); await until("usual", async () => (await state()).settings.notice_tune === "");
+  });
+  await test("a site for messages that cannot send notifications is asked about, and its title tells what is new", async () => {
+    const at = `http://localhost:${port}/inbox-test`, name = `localhost:${port}`, says = async title => run(await site(at), `document.title = ${JSON.stringify(title)}`);
+    await go(at, "Chats"); const q = await until("question", async () => (await state()).prompt); same(q.text, `Should Dust tell you when something new comes on ${name}?`, "asked"); await shot("news-question");
+    await send("answer", { id: q.id, allow: true, always: true }); await until("answered", async () => !(await state()).prompt);
+    const mine = (await state()).active; await send("new_tab"); await until("another tab", async () => (await state()).active !== mine);
+    await says("(1) Chats"); await until("card", async () => (await read()).length === 1); same(await read(), [[name, `New on ${name}`, "Something new is waiting for you."]], "what it says"); await sleep(400); await shot("news-card");
+    await says("(3) Chats"); await until("the newer one", async () => (await read())[0]?.[2] === "3 new things are waiting for you."); same((await read()).length, 1, "one card"); await sleep(400);
+    await press(".notice:not(.leaves)"); await until("its tab", async () => (await state()).active === mine); await gone();
+    await send("close_tab", { id: mine }); await until("closed", async () => !(await state()).tabs.some(t => t.id === mine)); await go(base, "Home"); await send("shortcut", { name: "settings" }); await seen("settings", `!!document.querySelector('[data-section="notices"]')`); await run(await ui(), `document.querySelector('[data-section="notices"]').click()`);
   });
   await test("the bell on a card turns the site off, and settings turn it on again", async () => {
     await ring("One too many"); await until("card", async () => (await read()).length === 1); await press(".does button"); await gone(); await until("denied", async () => await run(await site(base + "/"), "Notification.permission") === "denied");
@@ -3158,7 +3221,7 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
   const answered = async (what, text) => until(what, async () => (await talk()).includes(text) && await run(await ui(), "!answering"));
   await test("there is no AI in Dust before it is switched on, and none is left when it is switched off", async () => {
     same([(await its()).on, await run(await ui(), `!!document.querySelector('#buttons [data-button="assistant"]')`)], [false, true], "at first: off, and its button is there to find it");
-    await send("panel", { name: "assistant" }); await seen("says that it is off", `!state.settings.assistant.on && $("ask").offsetHeight && $("ask-who").value === "Dust" && !$("asking").innerText.includes("Turn on")`); await shot("ai-start"); await send("panel", { name: null });
+    await send("panel", { name: "assistant" }); await seen("says that it is off", `!state.settings.assistant.on && $("ask").offsetHeight && document.querySelector('#panel .who-row [aria-pressed=true]').dataset.who === "Dust" && !$("asking").innerText.includes("Turn on")`); await shot("ai-start"); await send("panel", { name: null });
     await settingsAt("ai"); await seen("section", `$("options").textContent.includes("AI in Dust")`); await shot("ai-off");
     same(await run(await ui(), `[...document.querySelectorAll("#options .option")].filter(n => n.offsetHeight).length`), 3, "only the switch and what belongs to Google");
     await assist("ask", { text: "hello", page: false }); await sleep(500); same(asked.length, 0, "nobody was asked");
@@ -3171,10 +3234,17 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
     const kept = fs.readFileSync(path.join(dir, "assistant.json"), "utf8"); same([kept.includes(key), JSON.stringify(await state()).includes(key)], [false, false], "the key can be read nowhere");
     await question("What is it about?"); await answered("answer", "Plain <b>answer</b>, second half."); await shot("ai-answer");
     const [{ headers, body, path: at }] = asked; same([at, headers["x-api-key"], headers["anthropic-version"], headers["anthropic-beta"]], ["/v1/messages", key, "2026-10-21", "server-side-fallback-2026-07-01"], "how it is asked");
-    same([body.model, body.stream, body.fallbacks, body.messages.length, body.messages[0].content[1].text], ["claude-opus-5-6", true, "default", 1, "What is it about?"], "what is asked");
-    const page = body.messages[0].content[0]; same([page.type, page.context.includes("secret="), page.source.data.includes("Seen words"), page.source.data.includes("typed-in"), page.source.data.includes("hidden words")], ["document", false, true, false, false], "what goes along");
+    same([body.model, body.stream, body.fallbacks, body.messages.length, body.messages[0].content.at(-1).text], ["claude-opus-5-6", true, "default", 1, "What is it about?"], "what is asked");
+    const page = body.messages[0].content.find(c => c.type === "document"); same([page.type, page.context.includes("secret="), page.source.data.includes("Seen words"), page.source.data.includes("typed-in"), page.source.data.includes("hidden words")], ["document", false, true, false, false], "what goes along");
     await question("And then?"); await until("second", () => asked.length === 2); await answered("second answer", "And then?"); const next = asked[1].body.messages;
     same([next.length, typeof next[2].content, next[1].content], [3, "string", "Plain <b>answer</b>, second half."], "the page goes along once"); same(next[0], body.messages[0], "nothing before is changed");
+  });
+  await test("the assistant reads papers, frames of other sites and parts with a tree of their own", async () => {
+    const sent = async (at, title) => { await run(await ui(), "forgetTalk()"); await go(base + at, title); await sleep(600); const n = asked.length; await question("What is here?"); await until("asked", () => asked.length > n, 30000); await answered("answered", "second half"); return JSON.stringify(asked.at(-1).body.messages[0].content); };
+    const deep = await sent("/deep", "Deep"); same(["outer words", "words in a tree of their own", "words of another site"].filter(w => !deep.includes(w)), [], "missing");
+    await run(await ui(), "forgetTalk()"); await send("go", { text: base + "/paper.pdf" }); await until("the paper", async () => (await state()).address.endsWith("/paper.pdf") && !(await state()).loading); await sleep(1500);
+    const n = asked.length; await question("What is printed?"); await until("asked", () => asked.length > n, 30000); await answered("answered", "second half"); same(JSON.stringify(asked.at(-1).body.messages[0].content).includes("Printed words of the paper"), true, "its words"); await shot("ai-paper");
+    await run(await ui(), "forgetTalk()"); await go(base + "/typed-secrets?secret=1", "Typed secrets");
   });
   await test("the assistant says why there is no answer, can be stopped, and forgets", async () => {
     await run(await ui(), "forgetTalk()");
@@ -3182,12 +3252,31 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
     const before = asked.length; await question("slowly"); await until("begins", async () => (await talk()).includes("word ")); await run(await ui(), `document.querySelector("#asking .go").click()`); await answered("stopped", "Stopped."); same(asked.length, before + 1, "once");
     await run(await ui(), "forgetTalk()"); await question("fresh"); await answered("fresh", "second half"); same(asked.at(-1).body.messages.length, 1, "nothing from before");
   });
+  await test("conversations are kept sealed, can be found, gone on with and deleted, and go with the history", async () => {
+    const file = path.join(dir, "talks.dat"), rows = `[...document.querySelectorAll("#talks .row .open")].map(n => n.title)`, click = async what => run(await ui(), `(() => { ${what}.click(); })()`), clock = `[...document.querySelectorAll("#panel-tools .icon")].find(b => b.title === "Conversations")`;
+    await run(await ui(), "forgetTalk()"); await question("Which bread?"); await answered("first", "second half"); await run(await ui(), "forgetTalk()"); await question("Which cheese?"); await answered("second", "second half");
+    const kept = fs.readFileSync(file, "utf8"); same([kept.includes("bread"), kept.includes("cheese")], [false, false], "nothing can be read in the file");
+    await click(clock); await seen("both", `${rows}.slice(0, 2).join() === "Which cheese?,Which bread?"`); await shot("ai-talks");
+    await click(`[...document.querySelectorAll("#talks .row .open")][1]`); await seen("opened", `$("talk").offsetHeight && $("talk").innerText.includes("Which bread?") && !$("talk").innerText.includes("cheese")`);
+    await question("And butter?"); await answered("goes on", "And butter?"); const sent = asked.at(-1).body.messages; same([sent.length, JSON.stringify(sent).includes("Which bread?"), JSON.stringify(sent).includes("cheese")], [3, true, false], "what goes along");
+    await click(clock); await seen("newest first", `${rows}.slice(0, 2).join() === "Which bread?,Which cheese?"`);
+    await click(`document.querySelector("#talks .row .quiet")`); await seen("one less", `!${rows}.includes("Which bread?") && !talk.length`);
+    await assist("keep", { on: false }); await until("keeps none", async () => (await its()).keeps === false); await click(clock); await question("Not this one"); await answered("answer", "second half"); await click(clock); await seen("not kept", `${rows}.includes("Which cheese?") && !${rows}.includes("Not this one")`);
+    await assist("keep", { on: true }); await click(clock);
+    await stop(); await launch(); await seen("interface", `typeof send === "function" && typeof state === "object" && !!state?.tabs`); await send("panel", { name: "assistant" }); await seen("ready", `!!$("ask")?.offsetHeight`); await click(clock); await seen("still there", `${rows}.includes("Which cheese?")`);
+    await click(`[...document.querySelectorAll("#panel-tools .icon")].find(b => b.title === "New conversation")`); await seen("a new one", `$("ask").offsetHeight && !talk.length`); await send("panel", { name: null });
+    await send("new_tab"); await until("homepage", async () => (await state()).view === "start"); const speak = async language => { await run(await ui(), "window.old = 1"); await send("choose", { choice: { language } }); await until(language, async () => run(await ui(), `!window.old && document.readyState === "complete" && document.documentElement.lang === "${language}" && !!state?.tabs`)); }; await send("set_theme", { theme: "Light" }); await speak("ar"); await send("panel", { name: "assistant" });
+    await seen("beginnings that ask nothing", `(() => { const b = [...document.querySelectorAll("#asking .skills button")]; if (b.length !== 3) return false; b[0].click(); return $("ask").value.length > 3 && !talk.length; })()`); await run(await ui(), `(() => { $("ask").value = ""; $("ask").oninput(); })()`); await shot("ai-arabic");
+    same(await run(await ui(), `(() => { const p = $("panel").getBoundingClientRect(); return [...document.querySelectorAll("#panel .who-row button")].every(b => { const r = b.getBoundingClientRect(); return r.left >= p.left && r.right <= p.right; }); })()`), true, "all of them fit"); await run(await ui(), `document.querySelectorAll("#panel-tools .icon")[1].click()`); await seen("the list", `document.querySelectorAll("#talks .row").length > 0`); await shot("ai-arabic-talks");
+    await send("panel", { name: null }); await speak("en"); await send("set_theme", { theme: "Dark" }); await send("close_tab", { id: (await state()).active }); await send("panel", { name: "assistant" }); await seen("open again", `!!$("ask")?.offsetHeight`);
+  });
   await test("Claude is never asked from a private window, but a model on this computer is", async () => {
-    const old = (await uis()).map(t => t.id), before = asked.length; await send("shortcut", { name: "private_window" });
+    const wasKept = fs.statSync(path.join(dir, "talks.dat"), { throwIfNoEntry: false })?.mtimeMs, old = (await uis()).map(t => t.id), before = asked.length; await send("shortcut", { name: "private_window" });
     const added = await until("private window", async () => (await uis()).find(t => !old.includes(t.id))); await until("ready", async () => run(added, "!!state?.private")); front = (await uis()).findIndex(t => t.id === added.id);
     try {
       await assist("ask", { text: "hidden", page: false }); await sleep(700); same(asked.length, before, "nothing left the computer");
       await assist("who", { who: "Here" }); await assist("look"); await until("model", async () => (await its()).here === "tiny:latest"); await assist("ask", { text: "hidden", page: false }); await until("asked here", () => asked.length === before + 1); same([asked.at(-1).path, asked.at(-1).headers["x-api-key"]], ["/api/chat", undefined], "here only");
+      await send("panel", { name: "assistant" }); await seen("panel", `!!$("ask")`); await until("answered", async () => run(await ui(), "!answering")); await run(await ui(), `[...document.querySelectorAll("#panel-tools .icon")].find(b => b.title === "Conversations").click()`); await sleep(300); same(await run(await ui(), `[before.length, $("talks").innerText.includes("Private windows keep no conversations")]`), [0, true], "neither kept nor shown"); same(fs.statSync(path.join(dir, "talks.dat"), { throwIfNoEntry: false })?.mtimeMs, wasKept, "nothing was written");
       await assist("who", { who: "Claude" });
     } finally { await send("shortcut", { name: "close_window" }).catch(() => {}); front = 0; await until("closed", async () => (await uis()).length === old.length); }
   });
@@ -3209,7 +3298,7 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
   await test("the free answers of Dust come with a key of the account, which Claude's place never sees", async () => {
     await assist("on", { on: true }); await assist("who", { who: "Dust" }); await until("Dust", async () => (await its()).who === "Dust"); same([(await its()).key, (await its()).trial], [false, true], "no key yet"); await settingsAt("ai"); await seen("way to an account", `$("options").textContent.includes("The first question is free")`); await shot("ai-dust");
     await run(await ui(), "forgetTalk()"); await send("panel", { name: "assistant" }); await seen("ready at once", `!!$("ask") && !$("ask").disabled`); await question("The first?"); await answered("the free one", "From Dust."); same(asked.at(-1).headers.authorization, "Bearer trial", "without an account");
-    await until("used", async () => !(await its()).trial); await seen("then an account", `$("asking").innerText.includes("That was your free question") && [...$("asking").querySelectorAll("button")].some(b => b.offsetHeight && b.textContent === "Make an account") && $("ask").disabled && !$("ask-who").disabled`); same((await talk()).includes("From Dust."), true, "the answer stays"); await shot("ai-trial-over");
+    await until("used", async () => !(await its()).trial); await seen("then an account", `$("asking").innerText.includes("That was your free question") && [...$("asking").querySelectorAll("button")].some(b => b.offsetHeight && b.textContent === "Make an account") && $("ask").disabled && !!document.querySelector('#panel .who-row button:enabled')`); same((await talk()).includes("From Dust."), true, "the answer stays"); await shot("ai-trial-over");
     const before = asked.length; await assist("ask", { text: "again", page: false }); await sleep(500); same(asked.length, before, "only one"); await send("panel", { name: null });
     const key = "dust_" + "k".repeat(43); await assist("key", { key }); await until("key", async () => (await its()).key); await send("panel", { name: "assistant" }); await seen("ready", `!!$("ask") && !$("ask").disabled`); await question("Free?"); await answered("free", "From Dust."); const last = asked.at(-1);
     same([last.path, last.headers.authorization, last.headers["x-api-key"], last.body.messages.at(-1).content, last.body.page], ["/api/v1/ai/chat", "Bearer " + key, undefined, "Free?", false], "how it is asked");
@@ -3281,8 +3370,9 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
     await go(base + "/letters", "Letters"); await run(await site("/letters"), `document.cookie = "kept=1; max-age=9999"; localStorage.setItem("kept", "1")`); const leave = async () => { const mine = child; mine.stopping = true; await send("shortcut", { name: "close_window" }).catch(() => {}); await until("left", () => mine.exitCode !== null, 15000); await released(); sockets.clear(); await launch(); };
     const has = async () => { await go(base + "/letters", "Letters"); return run(await site("/letters"), `document.cookie.includes("kept=1") && localStorage.getItem("kept") === "1"`); }, visits = () => JSON.parse(fs.readFileSync(path.join(dir, "history.json"), "utf8")).length;
     await leave(); same([await has(), visits() > 1], [true, true], "nothing is chosen");
+    await assist("on", { on: true }); await assist("who", { who: "Here" }); await assist("look"); await until("model", async () => (await its()).here === "tiny:latest"); await send("panel", { name: "assistant" }); await seen("ready", `!!$("ask") && !$("ask").disabled`); await question("Until the end"); await answered("local", "From here."); await until("kept", async () => fs.existsSync(path.join(dir, "talks.dat"))); await assist("who", { who: "Dust" }); await assist("on", { on: false });
     await settingsAt("clear"); await seen("the choices", `$("options").textContent.includes("When the last window is closed")`); await shot("clear-at-end");
-    await send("choose", { choice: { on_close: { history: true, cookies: false, cache: false } } }); await until("kept", async () => (await state()).settings.on_close.history); await leave(); same(visits() <= 1, true, "history"); same(await has(), true, "still signed in");
+    await send("choose", { choice: { on_close: { history: true, cookies: false, cache: false } } }); await until("kept", async () => (await state()).settings.on_close.history); await leave(); same([visits() <= 1, fs.existsSync(path.join(dir, "talks.dat"))], [true, false], "history, and the conversations with it"); same(await has(), true, "still signed in");
     await send("choose", { choice: { on_close: { history: false, cookies: true, cache: true } } }); await until("kept", async () => (await state()).settings.on_close.cookies); await leave(); same(await has(), false, "cookies and storage");
     await send("choose", { choice: { on_close: { history: false, cookies: false, cache: false } } });
   });
@@ -3304,18 +3394,20 @@ if (!withKeys && (!wantedPart || wantedPart === 23)) {
 if (!withKeys && (!wantedPart || wantedPart === 25)) {
   part = 25;
   const assist = (what, more = {}) => send("assist", { ask: { do: what, ...more } }), its = async () => (await state()).settings.assistant, seen = async (what, expression) => until(what, async () => run(await ui(), expression));
-  const pick = async v => (await until("the chooser", async () => run(await ui(), `!!$("ask-who")?.offsetHeight`)), run)(await ui(), `(() => { const s = $("ask-who"); s.value = ${JSON.stringify(v)}; s.onchange(); })()`);
+  const chosen = `document.querySelector('#panel .who-row [aria-pressed=true]')?.dataset.who`, pick = async (v, where = "#panel") => { const at = `document.querySelector('${where} .who-row [data-who="${v}"]')`; await until("the row", async () => run(await ui(), `!!${at}?.offsetHeight`)); await run(await ui(), `${at}.click()`); };
   const press = async label => run(await ui(), `(() => { const b = [...document.querySelectorAll("#view button, #panel button")].find(b => b.offsetHeight && b.textContent === ${JSON.stringify(label)}); if (!b) throw Error("no button " + ${JSON.stringify(label)}); b.click(); })()`);
   const shares = async () => (await state()).split?.shares?.map(s => Math.round(s * 100)) ?? null, tool = async (kind = "click") => run(await ui(), `(() => { const b = document.querySelector('#buttons [data-button="assistant"]'); ${kind === "click" ? "b.click()" : `b.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true }))`}; })()`);
   await stop(); process.env.BROWSER_TEST_BESIDE = String(port); await launch();
   await test("Gemini, Copilot and the others open beside the page without a key, and close with the same button", async () => {
-    await go(base + "/letters", "Letters"); const page = (await state()).active; await send("panel", { name: "assistant" }); await seen("all of them", `["Dust", "Gemini", "Copilot", "ChatGPT", "Claude"].every(n => [...$("ask-who").options].some(o => o.textContent === n))`); await shot("helpers"); await run(await ui(), `$("ask-who").showPicker(); 0`, { userGesture: true }); await seen("above the box", `$("ask-who").matches(":open") && [...$("ask-who").options].every(o => { const r = o.getBoundingClientRect(); const p = $("panel").getBoundingClientRect(); return r.height && r.top >= p.top && r.bottom <= p.bottom && r.left >= p.left && r.right <= p.right; })`); await sleep(300); await shot("helpers-open"); await run(await ui(), `$("ask").focus()`); await send("panel", { name: null }); await send("panel", { name: "assistant" }); await sleep(200);
+    await go(base + "/letters", "Letters"); const page = (await state()).active; await send("panel", { name: "assistant" }); await seen("all of them", `["Dust", "Gemini", "Copilot", "ChatGPT", "Claude", "Here"].every(n => { const b = document.querySelector('#panel .who-row [data-who="' + n + '"]'), r = b?.getBoundingClientRect(), p = $("panel").getBoundingClientRect(); return r?.height && r.left >= p.left && r.right <= p.right; })`); await shot("helpers"); await send("panel", { name: null }); await send("panel", { name: "assistant" }); await sleep(200);
     await pick("Gemini"); await until("beside the page", async () => (await state()).address.endsWith("/second?Gemini")); await until("shares", async () => (await shares())?.join() === "64,36"); const first = await state(); same([first.split.parts[0].id, first.panel ?? null, first.settings.assistant.on, first.settings.assistant.beside], [page, null, true, "Gemini"], "the page stays, and nothing was asked for"); await shot("beside");
     await tool(); await until("closed", async () => { const s = await state(); return !s.split && s.active === page && !s.tabs.some(t => t.title === "Second"); });
-    await tool(); await until("again", async () => (await state()).address.endsWith("?Gemini")); await tool("other"); await seen("the others", `state.panel === "assistant" && $("ask-who").value === "Gemini" && [...document.querySelectorAll("#asking button")].some(b => b.offsetHeight && b.textContent === "Open Gemini")`);
+    await tool(); await until("again", async () => (await state()).address.endsWith("?Gemini")); await tool("other"); await seen("the others", `state.panel === "assistant" && ${chosen} === "Gemini" && [...document.querySelectorAll("#asking button")].some(b => b.offsetHeight && b.textContent === "Open Gemini")`);
     await pick("Copilot"); await until("another one in its place", async () => { const s = await state(); return s.address.endsWith("?Copilot") && s.split?.parts.length === 2 && s.tabs.length === 2; });
     await stop(); await launch(); await until("back", async () => (await state()).split?.parts.length === 2); await tool(); await until("known after a restart", async () => !(await state()).split && (await state()).tabs.length === 1);
-    await tool("other"); await pick("Dust"); await until("Dust again", async () => { const a = await its(); return a.beside === null && a.who === "Dust"; }); await seen("its own panel", `!!$("ask")?.offsetHeight`); await send("panel", { name: null });
+    await go(base + "/letters", "Letters"); await tool(); await until("open", async () => (await state()).address.endsWith("?Copilot")); await seen("the others above it", `!!document.querySelector('.part-line .who-row [data-who=Copilot][aria-pressed=true]')`); await shot("beside-row");
+    await pick("ChatGPT", ".part-line"); await until("changed from above it", async () => { const s = await state(); return s.address.endsWith("?ChatGPT") && s.split?.parts.length === 2 && s.tabs.length === 2; }); await pick("Dust", ".part-line"); await until("back in the panel", async () => { const s = await state(); return s.panel === "assistant" && !s.split && s.tabs.length === 1 && s.settings.assistant.beside === null; });
+    await tool("other"); await until("Dust again", async () => { const a = await its(); return a.beside === null && a.who === "Dust"; }); await seen("its own panel", `!!$("ask")?.offsetHeight`); await send("panel", { name: null });
   });
   await test("nobody is asked for a key, and one from before goes on working until it is forgotten", async () => {
     const at = async name => { await send("shortcut", { name: "settings" }); await seen("settings", `!!$("options")`); await run(await ui(), `openSection("${name}")`); };

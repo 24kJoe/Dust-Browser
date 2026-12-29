@@ -368,6 +368,8 @@ fn offer_as_browser(place: &Place, exe: &Path, icon: &Path) -> io::Result<()> {
 
 fn offer_no_more(place: &Place) {
     forget(&format!(r"{}\Classes\DustURL", place.software));
+    // The name under which Dust shows notifications.
+    forget(&format!(r"{}\Classes\AppUserModelId\DustBrowser", place.software));
     forget(&format!(r"{}\Clients\StartMenuInternet\Dust", place.software));
     unsafe {
         let _ = RegDeleteKeyValueW(HKEY_CURRENT_USER, &HSTRING::from(format!(r"{}\RegisteredApplications", place.software)), w!("Dust"));

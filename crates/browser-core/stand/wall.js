@@ -12,11 +12,12 @@ const shields = hide => {
   eye.observe(document, { childList: true, subtree: true });
   addEventListener("load", () => setTimeout(() => eye.disconnect(), 10000), { once: true });
 };
+// Words by which such a demand is known, and those of an honest door.
+const blocker = /ad[\s-]?block|ublock|adguard|(?:مانع|حاجب|حظر|مانعات)\s*(?:ال)?[إا]?علان|bloqueador(?:es)? de (?:anuncios|publicidad)|bloqueur de pub|werbeblocker|blocco (?:degli )?annunci|блокировщик/i;
+const demand = /disabl|turn(?:ed|ing)? off|deactivat|detect|whitelist|allow ads|pause|remove|switch off|عط[ّ]?ل|تعطيل|[إا]يقاف|[أا]وقف|[إا]غلاق|اكتش|desactiv|deshabilit|détect|désactiv|deaktivier|disattiv|отключ/i;
+const paid = /subscri|sign[\s-]?in|log[\s-]?(?:ged )?(?:in|out)|password|اشترك|اشتراك|تسجيل\s+(?:ال)?(?:دخول|خروج)|سجل\s+(?:ال)?دخول|كلمة (?:المرور|السر)|suscr|abonn|iniciar? sesi|contraseña/i;
 const walls = (hurt, wonder = () => {}) => {
-  const blocker = /ad[\s-]?block|ublock|adguard|(?:مانع|حاجب|حظر|مانعات)\s*(?:ال)?[إا]?علان|bloqueador(?:es)? de (?:anuncios|publicidad)|bloqueur de pub|werbeblocker|blocco (?:degli )?annunci|блокировщик/i;
-  const demand = /disabl|turn(?:ed|ing)? off|deactivat|detect|whitelist|allow ads|pause|remove|switch off|عط[ّ]?ل|تعطيل|[إا]يقاف|[أا]وقف|[إا]غلاق|اكتش|desactiv|deshabilit|détect|désactiv|deaktivier|disattiv|отключ/i;
   const ended = /(?:session|stream|playback)\s+(?:has\s+|is\s+|was\s+)?(?:been\s+)?(?:ended|expired|over(?!\s+\d)|terminated|timed?[\s-]?out|closed|interrupted)|(?:[إا]?نتهت|انقضت)\s+(?:صلاحي[ةه]\s+|مد[ةه]\s+)?(?:هذه\s+)?(?:ال)?جلس[ةه]|(?:[إا]نهاء|[إا]نتهاء)\s+(?:صلاحي[ةه]\s+)?(?:هذه\s+)?الجلس[ةه]|الجلس[ةه]\s+(?:منتهي[ةه]|[إا]?نتهت)|sesi[oó]n\s+(?:ha\s+)?(?:terminad|expirad|caducad|finalizad)|(?:dev(?:eloper)?\s?tools?|أدوات المطور\S*)\s+(?:\S+\s+)?(?:detect|open|مفتوح)/i;
-  const paid = /subscri|sign[\s-]?in|log[\s-]?(?:ged )?(?:in|out)|password|اشترك|اشتراك|تسجيل\s+(?:ال)?(?:دخول|خروج)|سجل\s+(?:ال)?دخول|كلمة (?:المرور|السر)|suscr|abonn|iniciar? sesi|contraseña/i;
   const start = performance.now();
   // Not there yet when a script runs before the page.
   let root = document.documentElement;
@@ -102,4 +103,23 @@ const walls = (hurt, wonder = () => {}) => {
   };
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", begin, { once: true }); else begin();
   return () => { restore([]); soon(); };
+};
+// Notices a page that blocking has broken, and says so once: it stays empty (Dust itself knows whether anything was stopped), its film has an error, or nothing is left but the demand.
+// Whoever has begun to use the page would lose what they did, so from then on nothing is said.
+const broken = say => {
+  let used = false, last = "", done = false;
+  for (const n of ["pointerdown", "keydown"]) addEventListener(n, e => { if (e.isTrusted) used = true; }, { capture: true, passive: true });
+  const seen = n => { const r = n.getBoundingClientRect(); return r.width > 40 && r.height > 40 && getComputedStyle(n).visibility !== "hidden"; };
+  const state = () => {
+    const body = document.body;
+    if (!body) return "";
+    const said = body.innerText.trim();
+    if (said && said.length < 1500 && blocker.test(said) && demand.test(said) && !paid.test(said)) return "wall";
+    if ([...document.querySelectorAll("video")].some(v => v.error && v.clientWidth >= 280)) return "film";
+    return said.length < 20 && document.querySelector("script") && ![...document.querySelectorAll("img, video, canvas, iframe, svg, input, embed, object")].some(seen) && ![...document.querySelectorAll("*")].some(n => n.shadowRoot) ? "empty" : "";
+  };
+  // Twice in a row, as many pages take a moment.
+  const look = () => { if (used || done) return; const now = state(); if (now && now === last) { done = true; say(now); } last = now; };
+  const start = () => { for (const after of [3000, 6000, 9000, 14000, 20000]) setTimeout(look, after); };
+  if (document.readyState === "complete") start(); else addEventListener("load", start, { once: true });
 };

@@ -46,7 +46,7 @@ impl App {
             Choice::Language(_) => self.speak(),
             Choice::FocusSound(_) => self.settle_calm(),
             Choice::CountTime(_) => self.count_time(),
-            Choice::SmoothScroll(_) | Choice::ForeignCookies(_) | Choice::Graphics(_) | Choice::OnClose(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTune(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
+            Choice::SmoothScroll(_) | Choice::ForeignCookies(_) | Choice::Graphics(_) | Choice::OnClose(_) | Choice::SearchAi(_) | Choice::StayReady(_) | Choice::Power(_) | Choice::DefaultAfter(_) | Choice::FocusPlain(_) | Choice::FocusTell(_) | Choice::FocusRounds(_) | Choice::FocusRest(_) | Choice::NoticeSound(_) | Choice::NoticeTune(_) | Choice::NoticeTop(_) | Choice::NoticeText(_) | Choice::NoticeWindows(_) | Choice::SleepAfter(_) | Choice::FocusMinutes(_) | Choice::FocusStay(_) => {}
         }
     }
 
@@ -140,6 +140,8 @@ impl App {
             self.closed = ClosedTabs::default();
             self.forget_guesses();
             self.check(saved);
+            self.clear_talks(since);
+            self.forget_mended();
             if since == 0 {
                 self.forget_icons();
             }
