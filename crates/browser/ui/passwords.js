@@ -85,6 +85,16 @@ function editLogin(l) {
   return form;
 }
 
+function googlePasswords() {
+  const card = el("div", { className: "card options", id: "google-password-import" },
+    option(tr("1. Check your Google Account"), tr("Open Google Password Manager and check that you are signed in to the account containing your passwords. Signing in to Google in Dust does not sync its password vault."), button(tr("Open Google Password Manager"), () => send("open", { url: "https://passwords.google.com/" }))),
+    option(tr("2. Export from Chrome"), tr("In Chrome, use the same Google Account. Paste the address below into Chrome's address bar. Under Export passwords, choose Download file, confirm your identity if asked, and save the CSV in Downloads. Keep the file name shown by Chrome."), button(tr("Copy Chrome settings address"), () => send("passwords_chrome_path"))),
+    el("p", {}, el("code", { dir: "ltr", textContent: "chrome://password-manager/settings" })),
+    option(tr("3. Choose your exported file"), tr("Choose file opens your Windows Downloads folder. Select the CSV you just saved and click Open. If you saved it elsewhere, browse to that folder in the same window. No file is read until you choose it."), button(tr("Choose file"), () => send("passwords_import"))),
+    el("p", { textContent: tr("Imported passwords stay in this Dust profile on this computer. Existing passwords are kept. This is a one-time copy, not Google sync. A CSV contains readable passwords: delete it after importing and do not send it to anyone.") }));
+  return card;
+}
+
 function vaultList() {
   const find = el("input", { id: "vault-find", className: "box", type: "search", placeholder: tr("Search passwords"), ariaLabel: tr("Search passwords"), value: vaultWords, autocomplete: "off", spellcheck: false });
   const add = button(tr("Add"), () => { vaultEdit = "new"; drawVault(); document.querySelector(".login-edit input")?.focus(); }, "primary");
@@ -95,7 +105,7 @@ function vaultList() {
   };
   find.oninput = () => { vaultWords = find.value; fill(); };
   fill();
-  return [el("div", { className: "vault-tools" }, find, add), ...(vaultEdit === "new" ? [editLogin(null)] : []), rows, el("h2", { textContent: tr("Passkeys") }),
+  return [googlePasswords(), el("div", { className: "vault-tools" }, find, add), ...(vaultEdit === "new" ? [editLogin(null)] : []), rows, el("h2", { textContent: tr("Passkeys") }),
     el("div", { className: "card options" }, option(tr("Passkeys are kept by Windows"), tr("Sites can use them in Dust with your face, finger or PIN. Windows makes and keeps them, so they are listed and deleted there."), button(tr("Open in Windows"), () => send("passkeys_open"))))];
 }
 
@@ -121,7 +131,7 @@ function vaultSettings() {
   const out = button(tr("Export"), () => { send("passwords_export", { secret: lock.value }); lock.value = ""; out.disabled = true; });
   out.disabled = true;
   lock.oninput = () => { out.disabled = [...lock.value].length < 8; };
-  const parts = [el("div", { className: "card options" },
+  const parts = [googlePasswords(), el("div", { className: "card options" },
     on(tr("Offer to save passwords"), tr("Dust asks after you have signed in. Click the box on a site to choose a saved account."), s => s.passwords, "set_passwords"),
     on(tr("Ask Windows before filling in"), tr("With your face, finger or PIN. It asks again after three minutes."), s => s.fill_asks, "set_fill_asks"),
     option(tr("Bring in passwords"), tr("A CSV file from another browser, or a locked file from Dust."), button(tr("Choose file"), () => send("passwords_import"))),

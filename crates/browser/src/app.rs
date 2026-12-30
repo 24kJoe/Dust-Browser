@@ -2736,6 +2736,11 @@ impl App {
             Command::PasswordCopy { id: login } => self.wish(id, keeper::Wish::Copy(login)),
             Command::PasswordRemove { id: login } => self.forget_password(id, login),
             Command::PasswordsImport => self.import_passwords(id),
+            Command::PasswordsChromePath => if let Some(hwnd) = self.window(id).map(|w| w.hwnd) {
+                if window::copy_text(hwnd, "chrome://password-manager/settings") {
+                    self.notice(id, "Address copied. Paste it into Chrome's address bar, not Dust's.");
+                }
+            },
             Command::BringLook => self.bring_look(),
             Command::Bring(wanted) => self.bring_in_from(wanted),
             Command::BringFile => self.bring_file(id),

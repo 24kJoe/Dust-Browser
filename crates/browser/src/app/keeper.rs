@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{guard, seal};
-use browser_core::{passwords::{self, read_csv}, site_rules::site_of};
+use browser_core::{passwords::{self, read_csv_report}, site_rules::site_of};
 
 const MANAGE: usize = 1_000_000;
 const SUGGEST: usize = 1_000_001;
@@ -293,7 +293,7 @@ impl App {
     pub(super) fn unlock_passwords(&mut self, window: WindowId, password: &str) {
         let Some(file) = self.locked.take() else { return };
         match seal::unlock(&file, password).and_then(|text| serde_json::from_str::<Vec<(String, String, String)>>(&text).ok()) {
-            Some(list) => self.bring_in(window, list),
+            Some(list) => self.bring_in(window, list, 0),
             None => {
                 self.locked = Some(file);
                 self.notice(window, "That password doesn't open the file.");
@@ -304,8 +304,16 @@ impl App {
     /// Reads a file that another browser wrote.
     pub(super) fn import_passwords(&mut self, window: WindowId) {
         let Some(hwnd) = self.window(window).map(|w| w.hwnd) else { return };
-        let Some(file) = window::choose(hwnd, "Choose the file with your passwords", Some(("Passwords (*.csv)", "*.csv"))) else { return };
-        let text = std::fs::read(&file).map(|bytes| String::from_utf8_lossy(&bytes).into_owned()).unwrap_or_default();
+        let downloads = window::downloads_folder();
+        let Some(file) = window::choose_in(hwnd, "Choose the password file you exported", Some(("Password files (*.csv; *.dustkeys)", "*.csv;*.dustkeys")), downloads.as_deref()) else { return };
+        // Do not alter a secret by replacing invalid text, or let an accidental huge file hold the UI.
+        use std::io::Read;
+        const MAX: u64 = 16 * 1024 * 1024;
+        let mut bytes = Vec::new();
+        let read = std::fs::File::open(&file).and_then(|f| f.take(MAX + 1).read_to_end(&mut bytes));
+        if read.is_err() { return self.notice(window, "The password file couldn't be read. Choose the exported file again.") }
+        if bytes.len() as u64 > MAX { return self.notice(window, "This password file is too large. Choose an export smaller than 16 MB.") }
+        let Ok(text) = String::from_utf8(bytes) else { return self.notice(window, "This file isn't UTF-8 text. Export a new CSV from Google Password Manager and choose that file.") };
         if seal::is_locked(&text) {
             self.locked = Some(text);
             if let Some(w) = self.window(window) {
@@ -313,16 +321,18 @@ impl App {
             }
             return;
         }
-        self.bring_in(window, read_csv(&text));
+        let (found, skipped) = read_csv_report(&text);
+        self.bring_in(window, found, skipped);
     }
 
-    fn bring_in(&mut self, window: WindowId, found: Vec<(String, String, String)>) {
+    fn bring_in(&mut self, window: WindowId, found: Vec<(String, String, String)>, unsupported: usize) {
         if found.is_empty() {
             return self.notice(window, "No passwords were found in that file. It should be the CSV file that your other browser exports.");
         }
-        let sealed = found.into_iter().filter_map(|(site, user, secret)| Some((site, user, seal::seal(&secret)?))).collect();
-        match self.passwords.put_all(sealed, site::now()) {
-            Ok(count) => self.notice(window, &if count == 1 { tr("1 password was brought in. Delete the file now, as anyone can read it.") } else { say!("{0} passwords were brought in. Delete the file now, as anyone can read it.", count) }),
+        let sealed: Option<Vec<_>> = found.into_iter().map(|(site, user, secret)| Some((site, user, seal::seal(&secret)?))).collect();
+        let Some(sealed) = sealed else { return self.notice(window, "Windows couldn't protect these passwords. Nothing was imported.") };
+        match self.passwords.bring_all(sealed, site::now()) {
+            Ok((added, skipped)) => self.notice(window, &say!("Imported {0} passwords. Skipped {1} duplicate, unsupported or excess entries. Existing passwords were kept. Delete your exported CSV after importing.", added, skipped + unsupported)),
             failed => self.check(failed.map(|_| ())),
         }
         self.send_passwords(window);

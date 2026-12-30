@@ -1,18 +1,25 @@
 [
  {
-  "version": "0.15.4",
+  "version": "0.15.5",
   "channel": "stable",
-  "publishedAt": "2026-12-30T03:11:18.518Z",
-  "notes": "Extension actions now open in a floating popup above the current page, sized to their content. Click outside or press Escape to dismiss. Extension options still open in their own tab.",
+  "publishedAt": "2026-12-30T03:40:54.499Z",
+  "notes": "Google password import now has step-by-step guidance at dust://passwords/list, the exact Chrome export address, and a file picker starting in Windows Downloads. CSV and locked Dust files are visible. Imports preserve existing passwords, report skipped entries, and reject unreadable, oversized or incorrectly encoded files. Google passwords are copied locally, not continuously synced.",
   "files": [
    {
     "name": "DustSetup-x64.exe",
     "platform": "windows",
     "arch": "x64",
-    "size": 8942853,
-    "sha256": "a2b2fe21db03cd48c6a07828cd5a95196b0b0b167dc3c19545965e6c11e4bce4"
+    "size": 8963165,
+    "sha256": "a7eeaaf7db2f648396717d019f2d147032d96f7ea091940fd81c5e516ce737b0"
    }
   ]
+ },
+ {
+  "version": "0.15.4",
+  "channel": "stable",
+  "publishedAt": "2026-12-30T03:11:18.518Z",
+  "notes": "Extension actions now open in a floating popup above the current page, sized to their content. Click outside or press Escape to dismiss. Extension options still open in their own tab.",
+  "files": []
  },
  {
   "version": "0.15.3",

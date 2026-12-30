@@ -661,6 +661,7 @@ pub enum Command {
     PasswordCopy { id: usize },
     PasswordRemove { id: usize },
     PasswordsImport,
+    PasswordsChromePath,
     /// Looks which other browsers are here.
     BringLook,
     Bring(crate::app::Wanted),

@@ -1,0 +1,12 @@
+{
+ "version": "0.15.5",
+ "notes": "Google password import now has step-by-step guidance at dust://passwords/list, the exact Chrome export address, and a file picker starting in Windows Downloads. CSV and locked Dust files are visible. Imports preserve existing passwords, report skipped entries, and reject unreadable, oversized or incorrectly encoded files. Google passwords are copied locally, not continuously synced.",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 8963165,
+   "sha256": "a7eeaaf7db2f648396717d019f2d147032d96f7ea091940fd81c5e516ce737b0"
+  }
+ ]
+}

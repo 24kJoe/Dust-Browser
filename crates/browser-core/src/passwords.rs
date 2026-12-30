@@ -230,15 +230,26 @@ pub fn is_leaked(list: &str, rest: &str) -> bool {
 
 /// Reads the file that other browsers write their passwords to: site, name and password of each line.
 pub fn read_csv(text: &str) -> Vec<(String, String, String)> {
+    read_csv_report(text).0
+}
+
+/// Counts unsupported or incomplete records as well, so an import never reports them as saved.
+pub fn read_csv_report(text: &str) -> (Vec<(String, String, String)>, usize) {
     let mut rows = table(text.trim_start_matches('\u{feff}')).into_iter();
-    let Some(head) = rows.next() else { return Vec::new() };
+    let Some(head) = rows.next() else { return (Vec::new(), 0) };
     let column = |names: &[&str]| head.iter().position(|h| names.contains(&h.trim().trim_start_matches('\u{feff}').to_lowercase().as_str()));
-    let (Some(url), Some(user), Some(password)) = (column(&["url", "login_uri", "website"]), column(&["username", "login_username", "user"]), column(&["password", "login_password"])) else { return Vec::new() };
-    rows.filter_map(|row| {
-        let site = site_of(&Url::parse(row.get(url)?).ok()?)?;
-        let password = row.get(password).filter(|p| !p.is_empty())?;
-        may_keep(&site).then(|| (site, row.get(user).cloned().unwrap_or_default(), password.clone()))
-    }).collect()
+    let (Some(url), Some(user), Some(password)) = (column(&["url", "login_uri", "website"]), column(&["username", "login_username", "user"]), column(&["password", "login_password"])) else { return (Vec::new(), 0) };
+    let (mut found, mut skipped) = (Vec::new(), 0);
+    for row in rows {
+        if row.iter().all(String::is_empty) { continue }
+        let entry = (|| {
+            let site = site_of(&Url::parse(row.get(url)?).ok()?)?;
+            let password = row.get(password).filter(|p| !p.is_empty())?;
+            may_keep(&site).then(|| (site, row.get(user).cloned().unwrap_or_default(), password.clone()))
+        })();
+        if let Some(entry) = entry { found.push(entry) } else { skipped += 1 }
+    }
+    (found, skipped)
 }
 
 /// Lines of cells between commas. A cell in quotes may hold commas, line ends and doubled quotes.
@@ -370,4 +381,26 @@ mod tests {
         assert_eq!(read_csv("\u{feff}\"url\",\"username\",\"password\"\r\nhttps://a.example/login,ann,\"a,\"\"b\"\"\""), vec![("https://a.example".into(), "ann".into(), "a,\"b\"".into())]);
         assert_eq!(read_csv("url,username,password,httpRealm,formActionOrigin\nhttps://firefox.example,ann,fox,,https://firefox.example"), vec![("https://firefox.example".into(), "ann".into(), "fox".into())]);
     }
+    #[test]
+    fn google_exports_keep_unicode_spaces_quotes_and_line_endings_and_count_skips() {
+        let text = "\u{feff}name,url,username,password,note\r\nGoogle,https://accounts.google.com/login,أحمد,\"  p,\"\"quoted\"\"\r\nكلمة  \",ignored\r\nEmpty,https://empty.example,,secret,\r\nHTTP,http://plain.example,x,skip,\r\nApp,android://app,x,skip,\r\nMissing,https://missing.example,x,,\r\nBad,invalid,x,skip,\r\n\r\n";
+        let (rows, skipped) = read_csv_report(text);
+        assert_eq!(skipped, 4);
+        assert_eq!(rows, vec![("https://accounts.google.com".into(), "أحمد".into(), "  p,\"quoted\"\r\nكلمة  ".into()), ("https://empty.example".into(), "".into(), "secret".into())]);
+        assert_eq!(read_csv_report("password,username,url,name\npass,user,https://reordered.example,path"), (vec![("https://reordered.example".into(),"user".into(),"pass".into())],0));
+        assert_eq!(read_csv_report("url,username,password\nhttps://a.example,x,valid\nhttps://b.example,y,\"broken"), (vec![],0));
+    }
+
+    #[test]
+    fn bulk_import_reports_capacity_without_replacing_existing_accounts() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = Passwords::open(dir.path()).unwrap();
+        let rows = (0..LIMIT + 5).map(|n| ("https://accounts.example".into(), format!("user{n}"), format!("sealed-{n}"))).collect::<Vec<_>>();
+        assert_eq!(vault.bring_all(rows.clone(), 1).unwrap(), (LIMIT, 5));
+        assert_eq!(vault.bring_all(rows, 2).unwrap(), (0, LIMIT + 5));
+        assert_eq!(vault.all().len(), LIMIT);
+        assert_eq!(vault.all()[0].sealed, "sealed-0");
+        assert_eq!(Passwords::open(dir.path()).unwrap().all().len(), LIMIT);
+    }
+
 }

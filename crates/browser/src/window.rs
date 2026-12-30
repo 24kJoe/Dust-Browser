@@ -14,7 +14,7 @@ use windows::Win32::{
         },
     },
     System::{DataExchange::{CloseClipboard, RegisterClipboardFormatW, EmptyClipboard, GetClipboardData, GetClipboardOwner, OpenClipboard, SetClipboardData}, Memory::{GMEM_MOVEABLE, GlobalAlloc, GlobalLock, GlobalSize, GlobalUnlock}, Com::{CLSCTX_INPROC_SERVER, CoCreateInstance, CoTaskMemFree}, LibraryLoader::GetModuleHandleW, Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RRF_RT_REG_SZ, REG_SZ, RegDeleteKeyValueW, RegGetValueW, RegSetKeyValueW}},
-    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{AL_EFFECTIVE, AT_URLPROTOCOL, ApplicationAssociationRegistration, IApplicationAssociationRegistration, Common::COMDLG_FILTERSPEC, FOLDERID_Downloads, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
+    UI::{HiDpi::{GetDpiForWindow, GetSystemMetricsForDpi}, Input::KeyboardAndMouse::{GetAsyncKeyState, ReleaseCapture, VK_ESCAPE, VK_LBUTTON, VK_RBUTTON}, Shell::{AL_EFFECTIVE, AT_URLPROTOCOL, ApplicationAssociationRegistration, IApplicationAssociationRegistration, Common::COMDLG_FILTERSPEC, FOLDERID_Downloads, FOS_PICKFOLDERS, FileOpenDialog, FileSaveDialog, IFileOpenDialog, IFileSaveDialog, KF_FLAG_DEFAULT, SHGetKnownFolderPath, SHCreateItemFromParsingName, IShellItem, SIGDN_FILESYSPATH, ShellExecuteW}, WindowsAndMessaging::*},
 };
 use windows::core::{BOOL, HSTRING, PCWSTR, Result, w};
 
@@ -357,11 +357,22 @@ pub fn save_dialog(hwnd: HWND, suggested: &Path, html: bool) -> Option<(String, 
 
 /// Lets the person choose a file of these kinds, or a folder.
 pub fn choose(hwnd: HWND, title: &str, kinds: Option<(&str, &str)>) -> Option<PathBuf> {
+    choose_in(hwnd, title, kinds, None)
+}
+
+/// Starts at an explicit folder without guessing its name or drive.
+pub fn choose_in(hwnd: HWND, title: &str, kinds: Option<(&str, &str)>, folder: Option<&Path>) -> Option<PathBuf> {
     if in_background() {
         return std::env::var_os("BROWSER_TEST_PICK").map(PathBuf::from);
     }
     unsafe {
         let dialog: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
+        if let Some(folder) = folder {
+            let path = HSTRING::from(folder.as_os_str());
+            if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&path, None) {
+                let _ = dialog.SetFolder(&item);
+            }
+        }
         dialog.SetTitle(&HSTRING::from(tr(title))).ok()?;
         match kinds {
             Some((name, pattern)) => {

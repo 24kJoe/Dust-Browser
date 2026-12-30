@@ -2114,6 +2114,70 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
     await go(base + "/robot", "Robot"); const t = await site("/robot"); for (const type of ["mousePressed", "mouseReleased"]) await cdp(t, "Input.dispatchMouseEvent", { type, x: 60, y: 80, button: "left", clickCount: 1 });
     await sleep(400); await send("test_copied", { text: plain }); await until("warned again", async () => run(await ui(), bar)); await click("#trap-leave"); await until("left", async () => (await state()).tabs.some(t => t.title === "Home")); same(await run(await ui(), bar), false, "afterwards");
   });
+  await test("Google password CSV imports from the exact passwords route without replacing saved accounts", async () => {
+    const csv = path.join(dir, "Google Passwords - كلمات المرور.csv");
+    process.env.BROWSER_TEST_PICK = csv;
+    await stop(); await launch();
+    const openList = async () => {
+      await go("dust://passwords/list");
+      await until("exact passwords list route", async () => run(await ui(), `$("address").value === "dust://passwords/list" && !!$("google-password-import") && !!$("vault-find")`));
+    };
+    await openList();
+    same(await run(await ui(), `document.querySelector("#google-password-import code").textContent`), "chrome://password-manager/settings", "exact Chrome export route");
+    const guide = await run(await ui(), `$("google-password-import").textContent`);
+    for (const text of ["same Google Account", "Downloads", "No file is read until you choose it", "one-time copy"]) same(guide.includes(text), true, "guidance: " + text);
+    await send("password_put", {id:null,site:"https://google-keep.test",user:"keeper",secret:"existing-fixture-only!"});
+    await until("existing account", async () => run(await ui(), `logins.some(l => l.host === "google-keep.test")`));
+    const store = path.join(dir, "passwords.json");
+    const entries = () => JSON.parse(fs.readFileSync(store,"utf8")).logins;
+    const existing = entries().find(l => l.site === "https://google-keep.test");
+    const before = entries().length;
+    const user = "أحمد, مستخدم", secret = '  Google-fixture,"كلمة\nnext\r\nline!  '.replaceAll("\\n","\n").replaceAll("\\r","\r");
+    const quote = value => '"' + value.replaceAll('"','""') + '"';
+    const records = [
+      ["existing","https://google-keep.test/login","keeper","replacement-must-not-win",""],
+      ["Arabic","https://google-import.test/login",user,secret,"a note, not a password"],
+      ["duplicate","https://google-import.test/another",user,"duplicate-must-not-win",""],
+      ["no user","https://google-empty.test/path","","  empty-user-fixture!  ",""],
+      ["unsafe","http://google-unsafe.test","unsafe","skipped-http-fixture",""],
+      ["app","android://example.app","app","skipped-app-fixture",""],
+      ["empty","https://google-missing.test","none","",""],
+      ["broken","not a URL","none","skipped-url-fixture",""]
+    ];
+    const source = Buffer.from("\ufeffname,url,username,password,note\r\n" + records.map(r => r.map(quote).join(",")).join("\r\n") + "\r\n\r\n");
+    fs.writeFileSync(csv, source); await sleep(200);
+    same(entries().length,before,"export is not imported before choosing it");
+    await run(await ui(), `[...$("google-password-import").querySelectorAll("button")].find(b => b.textContent === "Choose file").click()`);
+    await until("Google records imported", async () => (await state()).notice.includes("Imported 2 passwords. Skipped 6"));
+    await until("listed", async () => run(await ui(), `logins.length === ${before+2}`));
+    same(fs.readFileSync(csv).equals(source),true,"source export is unchanged");
+    same(entries().find(l=>l.id===existing.id).sealed,existing.sealed,"existing password not replaced");
+    const imported = await run(await ui(), `logins.find(l => l.user === ${JSON.stringify(user)}).id`);
+    await send("password_show",{id:imported});
+    await until("exact Unicode and quoted password",async()=>run(await ui(),`document.querySelector('.login[data-id="${imported}"] .secret').textContent === ${JSON.stringify(secret)}`));
+    const raw = fs.readFileSync(store,"utf8");
+    for(const password of [secret,"replacement-must-not-win","duplicate-must-not-win","  empty-user-fixture!  "]) same(raw.includes(password),false,"no plain password in store");
+    const saved = raw;
+    await send("passwords_import"); await until("reimport skips all",async()=>(await state()).notice.includes("Imported 0 passwords. Skipped 8"));
+    same(fs.readFileSync(store,"utf8"),saved,"repeat import leaves stored passwords unchanged");
+    const reject = async (bytes,notice) => {
+      fs.writeFileSync(csv,bytes); await send("notice_done"); await send("passwords_import");
+      await until("rejects "+notice,async()=>(await state()).notice.includes(notice));
+      same(fs.readFileSync(store,"utf8"),saved,"rejected export cannot change saved passwords");
+    };
+    await reject("name,url,username,password\r\nvalid,https://partial.test,x,y\r\nbroken,https://partial2.test,x,\"unfinished", "No passwords were found");
+    await reject("name,url,username\r\nx,https://missing-header.test,x", "No passwords were found");
+    await reject("", "No passwords were found");
+    await reject(Buffer.from([0xff,0xfe,0x61]), "isn't UTF-8");
+    await reject(Buffer.alloc(16*1024*1024+1,0x61), "too large");
+    fs.rmSync(csv); await send("passwords_import"); await until("missing file explained",async()=>(await state()).notice.includes("couldn't be read"));
+    same(fs.readFileSync(store,"utf8"),saved,"unreadable export cannot change store");
+    delete process.env.BROWSER_TEST_PICK; await stop(); await launch(); await openList();
+    await until("survives restart",async()=>run(await ui(),`logins.length === ${before+2}`));
+    await send("passwords_import"); await sleep(200);
+    same(fs.readFileSync(store,"utf8"),saved,"canceling the file picker changes nothing");
+    await shot("google-password-import");
+  });
 }
 part = 11;
 if (!withKeys && (!wantedPart || wantedPart === 11)) {
