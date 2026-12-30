@@ -22,6 +22,7 @@ const pages = {
   "/inner": `<script>parent.postMessage(${bridge}, "*")</script>`,
   "/link": `<title>Link</title><body style="margin:0"><a href="/second" target="_blank" style="display:block;height:100vh">link</a>`,
   "/pops": `<title>Pops</title><script>opened = window.open("/second")</script>`,
+  "/form": `<title>Form</title><body style="margin:0"><input id="box" autofocus style="width:300px;height:200px">`,
   "/film": `<title>Film</title><body style="margin:0"><button id="b" style="width:300px;height:200px" onclick="note('click'); document.documentElement.requestFullscreen().then(() => note('granted'), e => note(String(e)))">all</button><script>notes = []; const from = Date.now(), note = what => notes.push(Date.now() - from + ' ' + what); onfullscreenchange = () => note('now ' + !!document.fullscreenElement); onresize = () => note(innerWidth + 'x' + innerHeight);</script>`,
 };
 const server = createServer((request, response) => {
@@ -95,11 +96,14 @@ const mac = script => execFileSync("osascript", ["-l", "JavaScript", "-e", `ObjC
 const seen = () => JSON.parse(mac(`JSON.stringify(ObjC.deepUnwrap(ObjC.castRefToObject($.CGWindowListCopyWindowInfo(17, 0))).filter(w => w.kCGWindowOwnerPID === ${child.pid}).map(w => ({ id: w.kCGWindowNumber, ...w.kCGWindowBounds })))`));
 const windows = () => seen().map(w => w.id);
 /** A click of the Mac's own mouse. Unlike those of the debugging port it also gives the keyboard to what is clicked. */
-const hand = async (part, x, y) => {
-  const [width, height] = await run(await drawn(part), "[innerWidth, innerHeight]"), all = seen(), its = all.find(w => Math.abs(w.Width - width) < 2 && Math.abs(w.Height - height) < 2);
+const hand = async (part, x, y) => reach(await drawn(part), x, y);
+const reach = async (target, x, y) => {
+  const [width, height] = await run(target, "[innerWidth, innerHeight]"), all = seen(), its = all.find(w => Math.abs(w.Width - width) < 2 && Math.abs(w.Height - height) < 2);
   if (!its) throw new Error(`no window has the size of the page, ${width}x${height}: ${JSON.stringify(all)}`);
   mac(`for (const kind of [5, 1, 2]) { $.CGEventPost(0, $.CGEventCreateMouseEvent($(), kind, $.CGPointMake(${its.X + x}, ${its.Y + y}), 0)); delay(0.1); }`);
 };
+/** Presses the keys d, u, s and t of the Mac's own keyboard, for whoever has it. */
+const type = () => mac(`for (const key of [2, 32, 1, 17]) for (const down of [true, false]) { $.CGEventPost(0, $.CGEventCreateKeyboardEvent($(), key, down)); delay(0.05); }`);
 const picture = name => { if (shots) try { execFileSync("screencapture", ["-x", path.join(shots, `${name}.png`)]); } catch { console.log("      (no picture of the screen)"); } };
 
 let failed = 0;
@@ -179,6 +183,22 @@ await test("the menu opens, and its line works", async () => {
   await until("the menu gone", () => !windows().includes(its));
   await sleep(500); same(windows().includes(its), false, "the menu, a while later");
   await run(await ui(), `send("close_tab", { id: state.active })`); await until("one tab", async () => (await state()).tabs.length === 1);
+});
+await test("people can type into a website, and into the address bar again", async () => {
+  await go(`${base}/form`, "Form");
+  const box = async () => run(await site("/form"), "document.getElementById('box').value"), address = async () => run(await ui(), "document.getElementById('address').value"), keyboard = async () => [await run(await site("/form"), "document.hasFocus()"), await run(await ui(), "document.hasFocus()")];
+  await hand("/form", 100, 100);
+  await sleep(500); type(); await sleep(500);
+  same([await box(), await keyboard()], ["dust", [true, false]], "what a click and the keys did, and who has the keyboard: the website, Dust");
+  const [x, y] = await run(await ui(), "(r => [r.x + r.width / 2, r.y + r.height / 2])(document.getElementById('address').getBoundingClientRect())");
+  await reach(await ui(), x, y);
+  await sleep(500); type(); await sleep(500);
+  same([await box(), (await address()).endsWith("dust"), await keyboard()], ["dust", true, [false, true]], "after a click on the address bar");
+  // Opened from the address bar, a website with a box to write in gets the keys without a click.
+  await go(`${base}/second`, "Second"); await go(`${base}/form`, "Form"); await drawn("/form");
+  await sleep(500); type(); await sleep(500);
+  same([await box(), await keyboard()], ["dust", [true, false]], "without a click");
+  picture("typing");
 });
 await test("a page can take the whole screen and gives it back", async () => {
   await go(`${base}/film`, "Film");

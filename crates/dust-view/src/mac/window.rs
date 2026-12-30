@@ -3,6 +3,7 @@
 use super::{Own, OwnPages, bridge, host, later, own::OwnClient, page::PageClient};
 use crate::{PageId, Place};
 use cef::*;
+use objc2_app_kit::NSView;
 use std::{cell::RefCell, collections::HashMap};
 
 const FIRST_SIZE: Size = Size { width: 1200, height: 800 };
@@ -372,6 +373,18 @@ pub fn focus(id: Option<PageId>) {
     };
     if let Some(view) = view {
         view.request_focus();
+        // The engine does that a moment later, and only inside of the window that the view is in. This has to follow it.
+        later(move || take_keyboard(&view));
+    }
+}
+
+/// Makes the window that this view is in the one that gets the keys. It doesn't bring Dust before other programs.
+fn take_keyboard(view: &BrowserView) {
+    let Some(host) = view.browser().and_then(|b| b.host()) else { return };
+    // SAFETY: On the Mac this is the NSView that the browser is in, or nothing. This is the main thread, and nothing closes the window meanwhile.
+    let Some(inside) = (unsafe { host.window_handle().cast::<NSView>().as_ref() }) else { return };
+    if let Some(window) = inside.window().filter(|w| w.isVisible()) {
+        window.makeKeyWindow();
     }
 }
 

@@ -113,6 +113,8 @@ pub fn later(work: impl FnOnce() + 'static) {
     post_task(ThreadId::UI, Some(&mut Later::new(Rc::new(RefCell::new(Some(Box::new(work)))))));
 }
 
+const KEYBOARD_RULE: &str = "MacActivateWidgetOnFocusRequest";
+
 wrap_app! {
     struct Main {
         pages: OwnPages,
@@ -122,9 +124,18 @@ wrap_app! {
 
     impl App {
         fn on_before_command_line_processing(&self, _process_type: Option<&CefString>, command_line: Option<&mut CommandLine>) {
-            if let (true, Some(line)) = (self.mock_keychain, command_line) {
+            let Some(line) = command_line else { return };
+            if self.mock_keychain {
                 line.append_switch(Some(&"use-mock-keychain".into()));
             }
+            // Each website lies in a window of its own over the main one, and both share what Chromium remembers about the keyboard.
+            // With this, Chromium sees that a website got the keyboard while the main window has it not, and gives it back to that one.
+            // Then nobody can type into a website. `window::focus` does what this was for.
+            let name = "disable-features".into();
+            let before = text(&line.switch_value(Some(&name)));
+            let all = if before.is_empty() { KEYBOARD_RULE.to_owned() } else { format!("{before},{KEYBOARD_RULE}") };
+            line.remove_switch(Some(&name));
+            line.append_switch_with_value(Some(&name), Some(&all.as_str().into()));
         }
 
         fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {

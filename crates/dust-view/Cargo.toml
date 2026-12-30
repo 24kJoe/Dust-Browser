@@ -18,5 +18,5 @@ windows = { version = "0.62", features = ["Win32_Foundation"] }
 # The engine itself is part of this version: CEF 158.0.7, Chromium 158.
 cef = { version = "=158.1.1", default-features = false, features = ["sandbox"] }
 objc2 = "0.6.3"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSMenu", "NSMenuItem", "NSResponder", "NSRunningApplication", "NSView", "NSWindow"] }
 objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSNotification", "NSObject", "NSString", "NSThread", "NSUserDefaults"] }
