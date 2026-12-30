@@ -125,6 +125,10 @@ pub enum Event {
     NothingToEdit { tab: TabId, advice: &'static str },
     /// What a page looks like now, as PNG. Empty when that didn't work.
     Picture { tab: TabId, png: Vec<u8> },
+    ExtensionPopupReady { turn: usize, url: String, result: Result<ICoreWebView2Controller> },
+    ExtensionPopupClose { turn: usize },
+    ExtensionPopupSize { turn: usize, width: i32, height: i32 },
+    ExtensionPopupLink { turn: usize, url: String },
     PopupReady(Result<ICoreWebView2Controller>),
     Popup(PopupCommand),
     /// A site has something to tell.
@@ -705,7 +709,7 @@ pub enum Command {
     ExtensionOn { id: String, on: bool },
     ExtensionSites { id: String, sites: Vec<String> },
     ExtensionRemove { id: String },
-    ExtensionOpen { id: String, page: ExtensionPage },
+    ExtensionOpen { id: String, page: ExtensionPage, x: Option<i32>, y: Option<i32> },
     ProfileMenu { x: i32, y: i32 },
     ProfileAdd { name: String, color: String, open: bool },
     ProfileEdit { id: String, name: String, color: String },

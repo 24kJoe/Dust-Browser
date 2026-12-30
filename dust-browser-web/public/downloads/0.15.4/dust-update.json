@@ -1,0 +1,12 @@
+{
+ "version": "0.15.4",
+ "notes": "Extension actions now open in a floating popup above the current page, sized to their content. Click outside or press Escape to dismiss. Extension options still open in their own tab.",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 8942853,
+   "sha256": "a2b2fe21db03cd48c6a07828cd5a95196b0b0b167dc3c19545965e6c11e4bce4"
+  }
+ ]
+}

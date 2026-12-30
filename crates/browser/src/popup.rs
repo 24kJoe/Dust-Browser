@@ -4,9 +4,9 @@ use crate::{app::PageMenu, engine::{self, OwnPage, Profile}, events::*, window};
 use browser_core::{menu_watch::Watch, suggest::Found, words::{self, Language}};
 use serde_json::{Value, json};
 use std::{cell::RefCell, collections::VecDeque, time::{Duration, Instant}};
-use webview2_com::Microsoft::Web::WebView2::Win32::*;
+use webview2_com::{Microsoft::Web::WebView2::Win32::*, *};
 use windows::Win32::{Foundation::HWND, UI::{Input::KeyboardAndMouse::EnableWindow, WindowsAndMessaging::*}};
-use windows::core::{HSTRING, Result};
+use windows::core::{HSTRING, Interface, Result};
 
 /// A page that the main menu offers.
 pub enum Link {
@@ -66,6 +66,7 @@ pub enum Kind {
     SavePassword { tab: TabId, prompt: usize, typed: crate::app::Typed },
     /// The list of extensions, each with a pin.
     Extensions(Vec<String>),
+    Extension,
     /// One button of the toolbar.
     Button(String),
     /// Every button the toolbar can have.
@@ -111,6 +112,7 @@ pub struct Open {
 pub struct Popup {
     hwnd: HWND,
     view: Option<(ICoreWebView2Controller, ICoreWebView2)>,
+    extension_view: Option<(ICoreWebView2Controller, ICoreWebView2)>,
     ready: bool,
     creating: bool,
     open: Option<Open>,
@@ -141,7 +143,7 @@ impl Popup {
     /// Without its page, which `prepare` makes once the first window has its own. Until then it would only be in the way.
     pub fn new() -> Result<Self> {
         let hwnd = window::create_popup()?;
-        Ok(Self { hwnd, view: None, ready: false, creating: false, open: None, turn: 0, shape: Vec::new(), left: None, gave_back: None, started: Instant::now() })
+        Ok(Self { hwnd, view: None, extension_view: None, ready: false, creating: false, open: None, turn: 0, shape: Vec::new(), left: None, gave_back: None, started: Instant::now() })
     }
 
     /// Initialize a controller also for --ready, which has no visible interface yet.
@@ -243,6 +245,106 @@ impl Popup {
         true
     }
 
+    /// Uses the browsing profile so the action shares its extension's login and storage.
+    pub fn show_extension(&mut self, environment: &ICoreWebView2Environment, window: WindowId, owner: HWND, anchor: Anchor, url: &str) {
+        self.close();
+        self.turn += 1;
+        let turn = self.turn;
+        window::own_popup(self.hwnd, Some(owner));
+        if let Some((controller, _)) = &self.view {
+            unsafe { let _ = controller.SetIsVisible(false); }
+        }
+        self.open = Some(Open { window, anchor, kind: Kind::Extension, owner, shown: false, placed: None, keyed: true, watch: Watch::new(false) });
+        let url = url.to_owned();
+        if engine::create_view(environment, self.hwnd, Profile::Normal, move |result| {
+            post(Event::ExtensionPopupReady { turn, url: url.clone(), result });
+        }).is_err() { self.close(); }
+    }
+
+    pub fn extension_ready(&mut self, turn: usize, url: &str, result: Result<ICoreWebView2Controller>) {
+        let Ok(controller) = result else { if turn == self.turn { self.close(); } return };
+        if self.current(turn).is_none() {
+            unsafe { let _ = controller.Close(); }
+            return;
+        }
+        let configured = (|| -> Result<ICoreWebView2> { unsafe {
+            let core = controller.CoreWebView2()?;
+            // Extension content never receives the interface's command bridge.
+            core.Settings()?.SetAreDevToolsEnabled(false)?;
+            let origin = browser_core::Url::parse(url).ok().map(|u| (u.scheme().to_owned(), u.host_str().unwrap_or_default().to_owned()));
+            core.add_NavigationStarting(&NavigationStartingEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let url = engine::text(|v| args.Uri(v));
+                    if browser_core::Url::parse(&url).ok().map(|u| (u.scheme().to_owned(), u.host_str().unwrap_or_default().to_owned())) != origin {
+                        args.SetCancel(true)?;
+                        post(Event::ExtensionPopupLink { turn, url });
+                    }
+                }
+                Ok(())
+            })), &mut 0)?;
+            core.add_NewWindowRequested(&NewWindowRequestedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    args.SetHandled(true)?;
+                    post(Event::ExtensionPopupLink { turn, url: engine::text(|v| args.Uri(v)) });
+                }
+                Ok(())
+            })), &mut 0)?;
+            controller.add_AcceleratorKeyPressed(&AcceleratorKeyPressedEventHandler::create(Box::new(move |_, args| {
+                if let Some(args) = args {
+                    let mut key = 0;
+                    args.VirtualKey(&mut key)?;
+                    if key == 27 { args.SetHandled(true)?; post(Event::ExtensionPopupClose { turn }); }
+                }
+                Ok(())
+            })), &mut 0)?;
+            let expected = browser_core::Url::parse(url).ok().map(|u| (u.scheme().to_owned(), u.host_str().unwrap_or_default().to_owned()));
+            core.add_WebMessageReceived(&WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
+                let Some(args) = args else { return Ok(()) };
+                let source = engine::text(|v| args.Source(v));
+                if browser_core::Url::parse(&source).ok().map(|u| (u.scheme().to_owned(), u.host_str().unwrap_or_default().to_owned())) != expected { return Ok(()) }
+                let text = engine::text(|v| args.WebMessageAsJson(v));
+                if text == "\"close\"" { post(Event::ExtensionPopupClose { turn }); }
+                if let Ok(size) = serde_json::from_str::<[i32; 2]>(&text) {
+                    post(Event::ExtensionPopupSize { turn, width: size[0], height: size[1] });
+                }
+                Ok(())
+            })), &mut 0)?;
+            core.cast::<ICoreWebView2_2>()?.add_DOMContentLoaded(&DOMContentLoadedEventHandler::create(Box::new(move |core, _| {
+                if let Some(core) = core { core.ExecuteScript(&HSTRING::from(include_str!("extension-popup.js")), None)?; }
+                Ok(())
+            })), &mut 0)?;
+            core.add_NavigationCompleted(&NavigationCompletedEventHandler::create(Box::new(move |_, args| {
+                if args.is_some_and(|a| !engine::flag(|v| a.IsSuccess(v))) {
+                    post(Event::ExtensionPopupClose { turn });
+                }
+                Ok(())
+            })), &mut 0)?;
+            controller.SetBounds(windows::Win32::Foundation::RECT { left: 0, top: 0, right: window::scaled(self.hwnd, 400), bottom: window::scaled(self.hwnd, 600) })?;
+            controller.SetIsVisible(true)?;
+            core.Navigate(&HSTRING::from(url))?;
+            Ok(core)
+        }})();
+        match configured {
+            Ok(core) => {
+                self.extension_view = Some((controller, core));
+
+            }
+            Err(_) => { unsafe { let _ = controller.Close(); } self.close(); }
+        }
+    }
+
+    pub fn extension_size(&mut self, turn: usize, width: i32, height: i32) {
+        let Some(open) = self.current(turn).filter(|o| matches!(o.kind, Kind::Extension)) else { return };
+        let (space_x, space_y) = window::popup_space(open.owner);
+        let width = window::scaled(self.hwnd, width.clamp(160, 800)).min(space_x);
+        let height = window::scaled(self.hwnd, height.clamp(80, 600)).min(space_y);
+        if let Some((controller, _)) = &self.extension_view {
+            unsafe { let _ = controller.SetBounds(windows::Win32::Foundation::RECT { left: 0, top: 0, right: width, bottom: height }); }
+        }
+        self.measured(turn, width, height, Vec::new());
+        self.drawn(turn);
+    }
+
     pub fn send(&self, message: &Value) {
         if let Some((_, core)) = &self.view {
             unsafe {
@@ -281,7 +383,7 @@ impl Popup {
         if takes_keyboard && !window::in_background() {
             window::take_keyboard(self.hwnd);
         }
-        if takes_keyboard && !window::in_background() && let Some((controller, _)) = &self.view {
+        if takes_keyboard && !window::in_background() && let Some((controller, _)) = self.extension_view.as_ref().or(self.view.as_ref()) {
             unsafe {
                 let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
@@ -296,7 +398,7 @@ impl Popup {
             return;
         }
         window::take_keyboard(self.hwnd);
-        if let Some((controller, _)) = &self.view {
+        if let Some((controller, _)) = self.extension_view.as_ref().or(self.view.as_ref()) {
             unsafe {
                 let _ = controller.MoveFocus(COREWEBVIEW2_MOVE_FOCUS_REASON_PROGRAMMATIC);
             }
@@ -371,6 +473,12 @@ impl Popup {
     pub fn close(&mut self) -> Option<Open> {
         let open = self.open.take()?;
         self.turn += 1;
+        if let Some((controller, _)) = self.extension_view.take() {
+            unsafe { let _ = controller.Close(); }
+        }
+        if let Some((controller, _)) = &self.view {
+            unsafe { let _ = controller.SetIsVisible(true); }
+        }
         watch_menu(false);
         window::hide(self.hwnd);
         // Windows destroys a popup together with its owner, and this one is used again.

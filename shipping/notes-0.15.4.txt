@@ -1,0 +1,1 @@
+Extension actions now open in a floating popup above the current page, sized to their content. Click outside or press Escape to dismiss. Extension options still open in their own tab.

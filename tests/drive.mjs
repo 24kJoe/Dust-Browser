@@ -1550,9 +1550,9 @@ const setLook = async change => run(await ui(), `setLook(look => { ${change} })`
     await send("tools_side", { side: "right" }); await until("back", async () => (await state()).tools);
     await send("tools_close"); await until("closed", async () => !(await toolsPage()));
   });
-  const manifest = more => JSON.stringify({ manifest_version: 3, name: "From the store", version: "1.0", content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["c.js"] }], action: { default_popup: "p.html" }, icons: { 48: "i.png" }, ...more });
+  const manifest = more => JSON.stringify({ manifest_version: 3, name: "From the store", version: "1.0", content_scripts: [{ matches: ["http://127.0.0.1/*"], js: ["c.js"] }], action: { default_popup: "p.html" }, options_page: "o.html", icons: { 48: "i.png" }, ...more });
   const dot = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAIAAACQkWg2AAAAFklEQVR4nGM4YSNCEmIY1TCqYfhqAACQMxgQN89sbgAAAABJRU5ErkJggg==", "base64");
-  const files = { "manifest.json": manifest(), "c.js": "document.documentElement.dataset.store = 'here'", "p.html": "<title>Its popup</title>popup", "i.png": dot, "_metadata/verified_contents.json": "[]" };
+  const files = { "manifest.json": manifest(), "c.js": "document.documentElement.dataset.store = 'here'", "p.html": "<title>Its popup</title><style>body{margin:0;width:440px;height:500px}</style>popup", "o.html": "<title>Extension options</title>options", "i.png": dot, "_metadata/verified_contents.json": "[]" };
   await test("an extension is added straight from its page in Chrome's store, and keeps its number", async () => {
     const good = makeCrx(files); crxFiles.set(good.id, good.file);
     await go(base, "Home"); await seen("no offer elsewhere", `$("store").hidden`);
@@ -1564,8 +1564,22 @@ const setLook = async change => run(await ui(), `setLook(look => { ${change} })`
     await seen("its button, with its picture", `!!document.querySelector('#buttons [data-button="ext:${good.id}"] img')`);
     const runs = async () => { await go(base + "/second", "Second"); await go(base, "Home"); return await run(await site(base + "/"), "document.documentElement.dataset.store ?? null") === "here"; };
     await until("runs", runs); await stop(); await launch(); await go(base, "Home"); await until("still runs after a restart", runs);
-    await click(`[data-button="ext:${good.id}"]`); await until("its popup", async () => { const s = await state(); return s.tabs.find(t => t.id === s.active).title === "Its popup"; });
-    await send("close_tab", { id: (await state()).active });
+    const before = await state();
+    await click(`[data-button="ext:${good.id}"]`);
+    const action = await until("floating extension action", async () => (await targets()).find(t => t.url === `chrome-extension://${good.id}/p.html`));
+    await until("extension content", async () => await run(action, "document.title") === "Its popup");
+    same([(await state()).active, (await state()).tabs.length], [before.active, before.tabs.length], "page and tabs stay in place");
+    await until("content sized", async () => (await run(action, "[innerWidth,innerHeight]")).join() === "440,500");
+    await run(action, "document.body.style.height = '300px'");
+    await until("action resizes", async () => await run(action, "innerHeight") === 300);
+    await run(action, "window.chrome.webview.postMessage({cmd:'open',url:'https://example.com/'})");
+    same((await state()).active, before.active, "extension has no interface command bridge");
+    for (const type of ["keyDown", "keyUp"]) await cdp(action, "Input.dispatchKeyEvent", {type,key:"Escape",windowsVirtualKeyCode:27});
+    await until("action closes", async () => !(await targets()).some(t => t.id === action.id));
+    same((await state()).active, before.active, "same page after dismissing");
+    await send("extension_open", {id:good.id,page:"options"});
+    await until("options keep their tab", async () => { const s = await state(); return s.tabs.length === before.tabs.length + 1 && s.tabs.find(t => t.id === s.active).title === "Extension options"; });
+    await send("close_tab", {id:(await state()).active});
     await send("extension_update", { id: good.id }); await until("nothing newer", async () => (await state()).notice.includes("already the newest"));
     same(fs.readdirSync(path.join(dir, "Extensions")).length, 1, "copies");
   });
@@ -1587,7 +1601,13 @@ const setLook = async change => run(await ui(), `setLook(look => { ${change} })`
     await click('[data-button="extensions"]'); const text = await popupOpen("Allow extensions"); for (const part of ["From the store", "On some websites", "Discover more extensions", "Manage extensions"]) if (!text.includes(part)) throw new Error(text);
     const press = async selector => run(await popup(), `document.querySelector(${JSON.stringify(selector)}).click()`);
     await press(".extension .flip"); await until("off", async () => !await on()); await popupOpen("Off"); await press(".allow .flip"); await until("all on", on); await popupOpen("On some websites"); await press(".allow .flip"); await until("all off", async () => !await on()); await press(".extension .flip"); await until("on", on);
-    await popupOpen("On some websites"); await press(".extension .open"); await until("its popup", async () => { const s = await state(); return s.tabs.find(t => t.id === s.active).title === "Its popup"; }); await popupGone(); await send("close_tab", { id: (await state()).active });
+    await popupOpen("On some websites"); await press(".extension .open"); const action = await until("floating action from menu", async () => (await targets()).find(t => t.url === `chrome-extension://${e.id}/p.html`));
+    await until("menu action ready", async () => (await run(action, "[innerWidth,innerHeight]")).join() === "440,500");
+    fs.writeFileSync(path.join(dir, "mouse"), "20 20 0");
+    await sleep(200);
+    fs.writeFileSync(path.join(dir, "mouse"), "900 900 1");
+    await until("outside click closes action", async () => !(await targets()).some(t => t.id === action.id));
+    fs.rmSync(path.join(dir, "mouse"));
     await click('[data-button="extensions"]'); await popupOpen(e.name); await press(".extensions .head .icon"); await popupGone();
   });
   await test("toolbar buttons are pinned, unpinned and moved by hand", async () => {

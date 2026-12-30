@@ -374,7 +374,7 @@ impl App {
             }
             EXTENSIONS..1000 => {
                 if let Some(extension) = self.extensions.get(choice - EXTENSIONS).map(|e| e.id.clone()) {
-                    self.press_extension(id, &extension);
+                    self.press_extension(id, &extension, anchor);
                 }
             }
             _ => {}

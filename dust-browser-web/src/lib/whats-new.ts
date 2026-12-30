@@ -3,6 +3,11 @@ export type Words=readonly [en:string,ar:string,es:string];
 export type Scene="themes"|"frame"|"address"|"profiles"|"updates";
 export type Story={version:string;lead:Words;parts:readonly {scene:Scene;title:Words;text:Words}[];more:readonly Words[]};
 export const stories:readonly Story[]=[{
+ version:"0.15.4",
+ lead:["Extensions open above your page.","الإضافات تفتح فوق الصفحة.","Las extensiones se abren sobre tu página."],
+ parts:[{scene:"frame",title:["A floating popup for extensions","نافذة عائمة للإضافات","Una ventana flotante para las extensiones"],text:["Open an extension from the toolbar or the extensions menu and its popup appears above the current page, sized to its content. Click outside it or press Escape to close it. Extension options keep their own tab.","افتح إضافة من شريط الأدوات أو قائمة الإضافات، فتظهر نافذتها فوق الصفحة الحالية بحجم يناسب محتواها. اضغط خارجها أو اضغط Escape لإغلاقها. وتبقى إعدادات الإضافة في علامة تبويب مستقلة.","Abre una extensión desde la barra o el menú de extensiones y su ventana aparece sobre la página actual, con un tamaño ajustado al contenido. Haz clic fuera o pulsa Escape para cerrarla. Las opciones conservan su propia pestaña."]}],
+ more:[],
+},{
  version:"0.15.3",
  lead:["The size you give a website is kept, also from a new tab.","يبقى الحجم الذي تختاره للموقع، حتى من علامة تبويب جديدة.","El tamaño que das a un sitio se conserva, también desde una pestaña nueva."],
  parts:[

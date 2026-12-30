@@ -667,14 +667,22 @@ impl App {
         }
     }
 
-    /// Opens a page of the extension's own in a tab, which no website can do.
-    pub(super) fn open_extension(&mut self, window: WindowId, id: &str, page: ExtensionPage) {
+    /// Opens the action above the page; options keep their own tab.
+    pub(super) fn open_extension(&mut self, window: WindowId, id: &str, page: ExtensionPage, anchor: Option<Anchor>) {
         if self.window(window).is_none_or(|w| w.private) || self.refuses(window) {
             return;
         }
         let Some(e) = self.extensions.iter().find(|e| e.id == id && e.on) else { return };
         let Some(path) = (if page == ExtensionPage::Options { &e.options } else { &e.popup }) else { return };
         let Ok(url) = Url::parse(&format!("chrome-extension://{id}/{path}")) else { return };
+        if page == ExtensionPage::Popup {
+            let environment = self.environment.clone();
+            let Some(w) = self.window(window) else { return };
+            let hwnd = w.hwnd;
+            let anchor = anchor.unwrap_or(Anchor { x: window::client_size(hwnd).0 - window::scaled(hwnd, 16), y: window::scaled(hwnd, 86), side: Side::End });
+            self.popup.show_extension(&environment, window, hwnd, anchor, url.as_str());
+            return;
+        }
         let tab = self.id();
         engine::allow_extension(tab, id.to_owned());
         if let Some(w) = self.window(window) {
@@ -741,25 +749,25 @@ impl App {
         self.open_popup(window, anchor, Kind::Extensions(list), json!({ "type": "extensions", "rows": rows, "all": 4000 }));
     }
 
-    pub(super) fn extensions_menu_chosen(&mut self, window: WindowId, list: &[String], id: usize) {
+    pub(super) fn extensions_menu_chosen(&mut self, window: WindowId, list: &[String], id: usize, anchor: Anchor) {
         match id {
             1 => self.command(window, Command::OpenStore),
             2 => self.show(window, View::Extensions),
             _ => if let Some(extension) = id.checked_sub(100).and_then(|i| list.get(i)) {
-                self.press_extension(window, extension);
+                self.press_extension(window, extension, anchor);
             },
         }
     }
 
     /// Opens what the extension has to show.
-    pub(super) fn press_extension(&mut self, window: WindowId, id: &str) {
+    pub(super) fn press_extension(&mut self, window: WindowId, id: &str, anchor: Anchor) {
         let Some(e) = self.extensions.iter().find(|e| e.id == id) else { return };
         let page = if e.popup.is_some() { ExtensionPage::Popup } else { ExtensionPage::Options };
         if e.popup.is_none() && e.options.is_none() {
             let text = say!("\"{0}\" works by itself and has nothing to open.", e.name);
             return self.notice(window, &text);
         }
-        self.open_extension(window, id, page);
+        self.open_extension(window, id, page, Some(anchor));
     }
 
     pub(super) fn button_menu(&mut self, window: WindowId, name: String, anchor: Anchor) {
@@ -802,7 +810,7 @@ impl App {
             (8, None) => return self.place_tools(window, ToolsSide::Right),
             (9, None) => return self.place_tools(window, ToolsSide::Bottom),
             (10, None) => return self.place_tools(window, ToolsSide::Window),
-            (6, Some(e)) => return self.open_extension(window, &e, ExtensionPage::Options),
+            (6, Some(e)) => return self.open_extension(window, &e, ExtensionPage::Options, None),
             (7, Some(e)) => return self.remove_extension(window, e),
             _ => return,
         }

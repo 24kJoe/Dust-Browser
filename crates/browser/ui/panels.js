@@ -247,7 +247,7 @@ function showButtons() {
 function extensionButton(name) {
   const id = name.slice(4), x = state.extensions.find(x => x.id === id);
   if (!x?.on) return [];
-  const node = icon("", x.name, () => send("extension_open", { id, page: x.popup || !x.options ? "popup" : "options" }));
+  const node = icon("", x.name, () => { const r = node.getBoundingClientRect(); send("extension_open", { id, page: x.popup || !x.options ? "popup" : "options", x: Math.round(r.right * devicePixelRatio), y: Math.round(r.bottom * devicePixelRatio) }); });
   node.append(pictureOf(extensionPictures[id], "\uEA86"));
   node.dataset.button = name;
   return [node];

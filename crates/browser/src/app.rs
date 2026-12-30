@@ -886,6 +886,17 @@ impl App {
                 let environment = self.environment.clone();
                 self.popup.view_ready(&environment, result);
             }
+            Event::ExtensionPopupReady { turn, url, result } => self.popup.extension_ready(turn, &url, result),
+            Event::ExtensionPopupClose { turn } => { if self.popup.current(turn).is_some() { self.popup.close(); } }
+            Event::ExtensionPopupSize { turn, width, height } => self.popup.extension_size(turn, width, height),
+            Event::ExtensionPopupLink { turn, url } => {
+                if let Some(window) = self.popup.current(turn).map(|o| o.window)
+                    && let Ok(url) = Url::parse(&url)
+                    && matches!(url.scheme(), "https" | "http") {
+                    self.popup.close();
+                    self.new_tab(window, Some(url));
+                }
+            }
             Event::Popup(command) => self.popup(command),
             Event::PageMenu { tab, request, items, under, x, y } => self.page_menu(tab, request, &items, under, x, y),
             Event::Article { tab, article, show } => self.article(tab, article, show),
@@ -2324,9 +2335,9 @@ impl App {
                     Kind::Person => self.menu_chosen(open.window, id, &[], open.anchor),
                     Kind::Page(menu) => self.page_menu_chosen(open.window, *menu, id),
                     Kind::Code(url) => self.copy_link(open.window, Some(url)),
-                    Kind::Extensions(list) => self.extensions_menu_chosen(open.window, &list, id),
+                    Kind::Extensions(list) => self.extensions_menu_chosen(open.window, &list, id, open.anchor),
                     Kind::Button(name) => self.button_menu_chosen(open.window, &name, id, open.anchor),
-                    Kind::Buttons => {}
+                    Kind::Buttons | Kind::Extension => {}
                     Kind::Site(tab, site) => self.site_chosen(open.window, tab, &site, id),
                     Kind::Focus => if id == 1 {
                         self.leave_focus(open.window);
@@ -2818,7 +2829,10 @@ impl App {
             Command::ExtensionSites { id: extension, sites } => self.limit_extension(id, &extension, &sites),
             Command::ExtensionOn { id: extension, on } => self.switch_extension(extension, on),
             Command::ExtensionRemove { id: extension } => self.remove_extension(id, extension),
-            Command::ExtensionOpen { id: extension, page } => self.open_extension(id, &extension, page),
+            Command::ExtensionOpen { id: extension, page, x, y } => {
+                let anchor = x.zip(y).map(|(x, y)| Anchor { x, y, side: Side::End });
+                self.open_extension(id, &extension, page, anchor);
+            },
             Command::ProfileMenu { x, y } => {
                 if !self.popup.just_left() {
                     self.profile_menu(id, Anchor { x, y: y + window::top_strip(hwnd), side: Side::End });
