@@ -946,7 +946,9 @@ if (withKeys) {
   });
   await test("a group pulled out of the window can be carried back into it, with its name, colour and pages", async () => {
     const carry = (what, x = 0, y = 0) => same(execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "carry.ps1"), "-ProcessId", child.pid, "-What", what, "-X", Math.round(x), "-Y", Math.round(y)]).toString().trim(), "done", what);
-    await go(base, "Home"); for (const p of ["/link", "/second", "/box"]) { const n = (await state()).tabs.length; await send("go", { text: base + p, new_tab: true }); await until(p, async () => (await state()).tabs.length === n + 1 && !(await state()).loading); }
+    await go(base, "Home"); for (const p of ["/link", "/second", "/box"]) { const n = (await state()).tabs.length; await send("go", { text: base + p, new_tab: true }); await until(p, async () => (await state()).tabs.length === n + 1); }
+    // One after the other without waiting: each goes on loading behind the next.
+    for (const p of ["/link", "/second", "/box"]) await until(`${p} loaded`, async () => await site(p) && await run(await site(p), `location.pathname === "${p}" && document.readyState === "complete"`));
     const { tabs } = await state(), dpr = await run(await ui(), "devicePixelRatio"), old = (await uis()).map(t => t.id); await run(await site("/box"), "window.mark = 7");
     await send("tab_menu", { id: tabs[2].id, x: 50, y: 30 }); await popupOpen("Add to new group"); await pick("Add to new group"); await popupOpen("Ungroup"); await popupKey("Escape", 27); await popupGone(); await until("a group", async () => (await state()).groups.length === 1); const g = (await state()).groups[0]; await send("move_tab", { id: tabs[3].id, to: 3, group: g.id }); await until("both in it", async () => (await state()).tabs.filter(t => t.group === g.id).length === 2);
     await send("tear_group", { group: g.id, x: 60, y: 20 }); const added = await until("window", async () => (await uis()).find(t => !old.includes(t.id))); await until("both there", async () => run(added, "state?.tabs.length === 2 && state.groups.length === 1"));
@@ -977,7 +979,7 @@ if (withKeys) {
     await go(other + "/link", "Link"); for (let i = 0; i < 2; i++) await send("shortcut", { name: "zoom_in" }); await near("larger", other, 1.21);
     await go(base + "/second", "Second"); await near("another site is not", base + "/second", 1); await go(other + "/link", "Link"); await near("again", other, 1.21);
     const id = (await state()).active; await send("go", { text: other + "/second", new_tab: true }); await until("second tab", async () => (await state()).active !== id && await site(other + "/second")); await near("a new tab too", other + "/second", 1.21);
-    await send("shortcut", { name: "zoom_out" }); await near("smaller", other + "/second", 1.1); await near("the other tab follows", other + "/link", 1.1);
+    await send("shortcut", { name: "zoom_out" }); await near("smaller", other + "/second", 1.1); await send("select_tab", { id }); await near("the other tab follows", other + "/link", 1.1);
     await send("close_tab", { id }); await go(base, "Home"); await sleep(300); await stop(); await launch(); await go(other + "/second", "Second"); await near("after a restart", other, 1.1);
     await send("shortcut", { name: "zoom_reset" }); await near("usual", other, 1); await go(base, "Home"); await go(other + "/second", "Second"); await sleep(300); await near("stays usual", other, 1); await go(base, "Home");
   });
@@ -2502,12 +2504,14 @@ if (!withKeys && (!wantedPart || wantedPart === 14)) {
     const own = debugPort, other = own + 50;
     await send("go", { text: base + "/link", new_tab: true }); await until("two", async () => (await state()).tabs.some(t => t.title === "Link"));
     await send("tab_menu", { id: (await state()).active, x: 90, y: 30 }); await popupOpen("Move to Dev"); await inMenu(`[...document.querySelectorAll(".item")].find(b => b.textContent.includes("Move to Dev")).click()`);
-    await until("gone here", async () => (await state()).tabs.length === 1); debugPort = other;
+    await until("gone here", async () => await hidden(await ui()) && !await site("/link")); debugPort = other; // what is behind hears of its tabs when it comes back
     await until("there", async () => (await state()).tabs.some(t => t.title === "Link")); same(await hidden(await ui()), false, "shows"); debugPort = own; same(await hidden(await ui()), true, "aside");
   });
   await test("a group goes to another profile whole, or as a copy that leaves it here", async () => {
     const own = debugPort, other = own + 50, menu = async () => { await send("group_menu", { group: (await state()).groups.find(g => g.name === "Trip").id, x: 90, y: 30 }); await popupOpen("Copy to Dev"); }, choose = what => inMenu(`[...document.querySelectorAll(".item")].find(b => b.textContent.includes("${what}")).click()`);
-    await until("aside", async () => hidden(await ui())); debugPort = other; await run(await ui(), `document.querySelector('#people [data-person="first"]').click()`); debugPort = own; await until("here again", async () => !await hidden(await ui()));
+    // Nobody presses before one window has gone and the other shows the profiles again.
+    const back = async () => { await until("back", async () => !await hidden(await ui()) && await run(await ui(), `document.querySelectorAll("#people [data-person]").length > 1`)); debugPort = other; await until("the other one behind", async () => hidden(await ui())); debugPort = own; };
+    await until("aside", async () => hidden(await ui())); debugPort = other; await run(await ui(), `document.querySelector('#people [data-person="first"]').click()`); debugPort = own; await back(); await until("without the tab that went", async () => (await state()).tabs.length === 1);
     const theirs = async () => { const s = await state(); return s.groups.filter(g => g.name === "Trip").map(g => [g.color, s.tabs.filter(t => t.group === g.id).length]); };
     await send("go", { text: base + "/link", new_tab: true }); await until("two", async () => (await state()).tabs.some(t => t.title === "Link")); const link = (await state()).tabs.find(t => t.title === "Link").id;
     await send("tab_menu", { id: link, x: 50, y: 30 }); await popupOpen("Add to new group"); await pick("Add to new group"); await popupOpen("Ungroup");
@@ -2515,12 +2519,14 @@ if (!withKeys && (!wantedPart || wantedPart === 14)) {
     // Any other color: from the field at the end of the row, or as its code.
     await run(await popup(), `document.querySelector(".dots .any").click()`); await until("the field", async () => run(await popup(), `(n => !!n && n.getBoundingClientRect().bottom <= innerHeight)(document.querySelector(".any-color"))`));
     await run(await popup(), `(i => { i.focus(); i.value = "#ffd9a0"; i.dispatchEvent(new Event("input", { bubbles: true })); })(document.querySelector(".any-color .code"))`); await until("its own color", async () => (await state()).groups.some(g => g.name === "Trip" && g.color === "#ffd9a0")); await shotPopup("group-any-color");
-    same(await run(await ui(), `(c => [getComputedStyle(c).backgroundColor, /oklch\\(0 |rgb\\(0, 0, 0/.test(getComputedStyle(c).color)])([...document.querySelectorAll(".chip")].find(c => c.textContent === "Trip"))`), ["rgb(255, 217, 160)", true], "drawn, with dark words"); await shot("group-any-color-tabs");
+    await until("drawn, with dark words", async () => JSON.stringify(await run(await ui(), `(c => [getComputedStyle(c).backgroundColor, /oklch\\(0 |rgb\\(0, 0, 0/.test(getComputedStyle(c).color)])([...document.querySelectorAll(".chip")].find(c => c.textContent === "Trip"))`)) === '["rgb(255, 217, 160)",true]'); await shot("group-any-color-tabs");
     await run(await popup(), `document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }))`).catch(() => {}); await menu(); await shotPopup("group-carry"); await choose("Copy to Dev");
     debugPort = other; await until("a copy", async () => (await theirs()).length === 1); same(await theirs(), [["#ffd9a0", 1]], "there"); same(fs.existsSync(path.join(dir, "Profiles", (await state()).profile.id ?? "", "arriving-group.json")), false, "nothing waits");
-    debugPort = own; same((await theirs()).length, 1, "still here"); debugPort = other; await run(await ui(), `document.querySelector('#people [data-person="first"]').click()`); debugPort = own; await until("back", async () => !await hidden(await ui()));
-    await menu(); await choose("Move to Dev"); await until("gone here", async () => !(await theirs()).length && !(await state()).tabs.some(t => t.title === "Link"));
-    debugPort = other; await until("both", async () => (await theirs()).length === 2); debugPort = own; same((await state()).saved.some(g => g.name === "Trip"), false, "not kept here either");
+    debugPort = own; same((await theirs()).length, 1, "still here"); debugPort = other; await run(await ui(), `document.querySelector('#people [data-person="first"]').click()`); debugPort = own; await back();
+    await menu(); await choose("Move to Dev"); await until("gone here", async () => await hidden(await ui()) && !await site("/link"));
+    debugPort = other; await until("both", async () => (await theirs()).length === 2); await run(await ui(), `document.querySelector('#people [data-person="first"]').click()`);
+    debugPort = own; await back(); await until("nothing of it here", async () => { const s = await state(); return !s.groups.some(g => g.name === "Trip") && !s.saved.some(g => g.name === "Trip") && !s.tabs.some(t => t.title === "Link"); });
+    await run(await ui(), `document.querySelector('#people [data-person]:not([data-person="first"])').click()`); await until("aside again", async () => hidden(await ui()));
   });
   await test("closing the window that shows closes the ones behind it, and their tabs come back", async () => {
     const own = debugPort, mine = child; debugPort = own + 50; await until("in front", async () => !await hidden(await ui()));
@@ -2676,6 +2682,14 @@ if (!withKeys && (!wantedPart || wantedPart === 16)) {
     await says("(3) Chats"); await until("the newer one", async () => (await read())[0]?.[2] === "3 new things are waiting for you."); same((await read()).length, 1, "one card"); await sleep(400);
     await press(".notice:not(.leaves)"); await until("its tab", async () => (await state()).active === mine); await gone();
     await send("close_tab", { id: mine }); await until("closed", async () => !(await state()).tabs.some(t => t.id === mine)); await go(base, "Home"); await send("shortcut", { name: "settings" }); await seen("settings", `!!document.querySelector('[data-section="notices"]')`); await run(await ui(), `document.querySelector('[data-section="notices"]').click()`);
+  });
+  // These show on the screen of whoever sits here, so they run only with DUST_TEST_TOASTS=popup.
+  if (process.env.DUST_TEST_TOASTS === "popup") await test("a notification of Windows opens its tab when it is pressed, and its button turns the site off", async () => {
+    const press = (words, button = "") => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "toast.ps1"), "-Words", words, ...(button ? ["-Button", button] : [])]).toString().trim();
+    await go(base, "Home"); const answer = run(await site(base + "/"), "Notification.requestPermission()", { userGesture: true }); await until("question", async () => (await state()).prompt); await send("answer", { id: (await state()).prompt.id, allow: true, always: true }); await answer;
+    const mine = (await state()).active, elsewhere = async () => { await send("new_tab"); await until("another tab", async () => (await state()).active !== mine); };
+    await elsewhere(); await ring("Hello from the test"); same(press("Hello from the test"), "pressed", "the notification"); await until("its tab", async () => (await state()).active === mine);
+    await elsewhere(); await ring("Too many from the test"); same(press("Too many from the test", "Turn off for this site"), "pressed", "its button"); await until("denied", async () => await run(await site(base + "/"), "Notification.permission") === "denied"); same((await state()).active === mine, false, "stays where it was");
   });
   await test("the bell on a card turns the site off, and settings turn it on again", async () => {
     await ring("One too many"); await until("card", async () => (await read()).length === 1); await press(".does button"); await gone(); await until("denied", async () => await run(await site(base + "/"), "Notification.permission") === "denied");

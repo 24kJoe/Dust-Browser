@@ -1,0 +1,1 @@
+The size you give a website is kept, and its other tabs follow, also when you change it while a new tab is still loading.

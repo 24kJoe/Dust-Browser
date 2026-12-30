@@ -3,6 +3,13 @@ export type Words=readonly [en:string,ar:string,es:string];
 export type Scene="themes"|"frame"|"address"|"profiles"|"updates";
 export type Story={version:string;lead:Words;parts:readonly {scene:Scene;title:Words;text:Words}[];more:readonly Words[]};
 export const stories:readonly Story[]=[{
+ version:"0.15.3",
+ lead:["The size you give a website is kept, also from a new tab.","يبقى الحجم الذي تختاره للموقع، حتى من علامة تبويب جديدة.","El tamaño que das a un sitio se conserva, también desde una pestaña nueva."],
+ parts:[
+  {scene:"frame",title:["One size for the whole site","حجم واحد للموقع كله","Un solo tamaño para todo el sitio"],text:["When you zoomed in a new tab before its page had finished arriving, only that tab changed and the size was forgotten. Now it is kept, and the other tabs of the site follow.","عندما كنت تغيّر التكبير في علامة تبويب جديدة قبل اكتمال وصول صفحتها، كانت تتغير وحدها ويُنسى الحجم. أصبح الحجم يُحفظ الآن، وتتبعه بقية علامات تبويب الموقع.","Si cambiabas el zoom en una pestaña nueva antes de que llegara su página, solo cambiaba esa pestaña y el tamaño se olvidaba. Ahora se conserva y las demás pestañas del sitio lo siguen."]},
+ ],
+ more:[],
+},{
  version:"0.15.2",
  lead:["Messages reach you through Windows, groups move between profiles, and broken pages repair themselves.","تصلك الرسائل عبر ويندوز، وتنتقل المجموعات بين الملفات الشخصية، وتصلح الصفحات المعطلة نفسها.","Los mensajes te llegan por Windows, los grupos pasan entre perfiles y las páginas rotas se reparan solas."],
  parts:[

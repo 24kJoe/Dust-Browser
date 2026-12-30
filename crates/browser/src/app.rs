@@ -2195,7 +2195,8 @@ impl App {
         let usual = self.settings.zoom();
         let Some(w) = self.window(window) else { return };
         let private = w.private;
-        let Some((page, controller)) = w.tab().and_then(|t| Some((t.committed.clone(), t.controller.clone()?))) else { return };
+        // In a new tab the size may be changed before its first page is there.
+        let Some((page, controller)) = w.tab().and_then(|t| Some((t.committed.clone().filter(|p| zoomed_as(p).is_some()).or_else(|| t.pending.clone()), t.controller.clone()?))) else { return };
         let mut now = 1.0;
         let _ = unsafe { controller.ZoomFactor(&mut now) };
         let size = step(now, factor, usual);

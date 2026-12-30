@@ -1,5 +1,5 @@
 {
-  "developmentVersion": "0.15.2",
+  "developmentVersion": "0.15.3",
   "platform": "Windows 11",
   "engine": "WebView2",
   "languages": [
@@ -7,5 +7,5 @@
     "ar",
     "es"
   ],
-  "checkedAt": "2026-12-29"
+  "checkedAt": "2026-12-30"
 }

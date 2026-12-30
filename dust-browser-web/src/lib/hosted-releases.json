@@ -1,18 +1,25 @@
 [
  {
-  "version": "0.15.2",
+  "version": "0.15.3",
   "channel": "stable",
-  "publishedAt": "2026-12-29T14:41:10.159Z",
-  "notes": "Messages from Instagram, WhatsApp and other sites arrive as notifications of Windows while their tab is open, and wait in its notification centre.\nA right click on a group moves or copies it to another profile. Groups and profiles can have any color.\nThe assistant reads papers in PDF, frames and more kinds of pages, and keeps your conversations on this computer.\nPlayers that stayed dead behind a hidden link start, and a page that blocking broke repairs itself.\nThe address shows the whole path before you click it.",
+  "publishedAt": "2026-12-30T02:02:42.390Z",
+  "notes": "The size you give a website is kept, and its other tabs follow, also when you change it while a new tab is still loading.",
   "files": [
    {
     "name": "DustSetup-x64.exe",
     "platform": "windows",
     "arch": "x64",
-    "size": 8943104,
-    "sha256": "6e9b86fc2130171bde5953061092059ea7b75696516d3630a6acd6d3e0b7af00"
+    "size": 8940776,
+    "sha256": "c99f9e2eb7b6b425af293502fbcd5db1f2318f3308c211dab3da50814aeb4b8d"
    }
   ]
+ },
+ {
+  "version": "0.15.2",
+  "channel": "stable",
+  "publishedAt": "2026-12-29T14:41:10.159Z",
+  "notes": "Messages from Instagram, WhatsApp and other sites arrive as notifications of Windows while their tab is open, and wait in its notification centre.\nA right click on a group moves or copies it to another profile. Groups and profiles can have any color.\nThe assistant reads papers in PDF, frames and more kinds of pages, and keeps your conversations on this computer.\nPlayers that stayed dead behind a hidden link start, and a page that blocking broke repairs itself.\nThe address shows the whole path before you click it.",
+  "files": []
  },
  {
   "version": "0.15.1",

@@ -110,7 +110,7 @@ pub fn show(id: usize, folder: &Path, words: &Words, only_keep: bool) -> bool {
         introduce(folder);
         let _ = sweep();
     }
-    try_show(id, words, only_keep || crate::window::in_background()).unwrap_or(false)
+    try_show(id, words, only_keep || (crate::window::in_background() && std::env::var("DUST_TEST_TOASTS").as_deref() != Ok("popup"))).unwrap_or(false)
 }
 
 fn try_show(id: usize, words: &Words, only_keep: bool) -> Result<bool> {

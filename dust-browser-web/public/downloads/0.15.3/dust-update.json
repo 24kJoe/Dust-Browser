@@ -1,0 +1,12 @@
+{
+ "version": "0.15.3",
+ "notes": "The size you give a website is kept, and its other tabs follow, also when you change it while a new tab is still loading.",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 8940776,
+   "sha256": "c99f9e2eb7b6b425af293502fbcd5db1f2318f3308c211dab3da50814aeb4b8d"
+  }
+ ]
+}
