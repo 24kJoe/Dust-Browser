@@ -1738,3 +1738,10 @@ This password file is too large. Choose an export smaller than 16 MB. | ملف �
 This file isn't UTF-8 text. Export a new CSV from Google Password Manager and choose that file. | هذا الملف ليس نصًا بترميز UTF-8. صدّر ملف CSV جديدًا من مدير كلمات المرور من Google واختره. | Este archivo no es texto UTF-8. Exporta un CSV nuevo desde el gestor de contraseñas de Google y elígelo.
 Windows couldn't protect these passwords. Nothing was imported. | تعذر على ويندوز حماية كلمات المرور هذه. لم يُستورد شيء. | Windows no pudo proteger estas contraseñas. No se importó nada.
 Imported {0} passwords. Skipped {1} duplicate, unsupported or excess entries. Existing passwords were kept. Delete your exported CSV after importing. | استُوردت {0} كلمة مرور. جرى تخطي {1} من السجلات المكررة أو غير المدعومة أو الزائدة عن الحد. بقيت كلمات المرور الحالية كما هي. احذف ملف CSV المصدّر بعد الاستيراد. | Se importaron {0} contraseñas. Se omitieron {1} entradas duplicadas, no compatibles o que excedían el límite. Se conservaron las contraseñas existentes. Borra el CSV exportado después de importarlo.
+
+# Password website groups
+Import passwords from Google | استيراد كلمات المرور من Google | Importar contraseñas de Google
+Back to websites | الرجوع إلى المواقع | Volver a los sitios
+Search accounts on this website | البحث في حسابات هذا الموقع | Buscar cuentas en este sitio
+Accounts: {0} | الحسابات: {0} | Cuentas: {0}
+Each account keeps its own sign-in address. Choose Show to unlock a password. | يحتفظ كل حساب بعنوان تسجيل دخوله. اضغط عرض لفتح كلمة المرور. | Cada cuenta conserva su dirección de inicio de sesión. Pulsa Mostrar para desbloquear una contraseña.

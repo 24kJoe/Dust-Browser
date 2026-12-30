@@ -164,7 +164,7 @@ impl App {
     pub(super) fn send_passwords(&mut self, window: WindowId) {
         let mut logins: Vec<_> = self.passwords.all().iter().map(|l| {
             let host = Url::parse(&l.site).map(|u| display_host(&u)).unwrap_or_default();
-            json!({ "id": l.id, "host": host, "site": l.site, "user": l.user, "at": l.at, "used": l.used, "icon": self.icon_for(&l.site) })
+            json!({ "id": l.id, "host": host, "group": passwords::website_group(&l.site).unwrap_or_else(|| host.clone()), "site": l.site, "user": l.user, "at": l.at, "used": l.used, "icon": self.icon_for(&l.site) })
         }).collect();
         logins.sort_by_key(|l| l["host"].as_str().unwrap_or_default().trim_start_matches("www.").to_owned());
         let message = json!({ "type": "passwords", "logins": logins, "never": self.passwords.never() });

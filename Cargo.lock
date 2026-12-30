@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "browser"
-version = "0.15.5"
+version = "0.15.6"
 dependencies = [
  "base64",
  "browser-core",
@@ -150,6 +150,7 @@ dependencies = [
  "adblock",
  "base64",
  "percent-encoding",
+ "psl",
  "serde",
  "serde_json",
  "tempfile",
@@ -1087,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "setup"
-version = "0.15.5"
+version = "0.15.6"
 dependencies = [
  "base64",
  "browser-core",

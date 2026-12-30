@@ -1,6 +1,6 @@
 // Saved passwords: the list, what is wrong with some of them, and how Dust deals with them.
 
-let vaultAt = "list", vaultWords = "", vaultEdit = null, logins = [], neverAsked = [], checkup = null, leaks = null, unlocking = false;
+let vaultAt = "list", vaultWords = "", vaultEdit = null, vaultSite = null, vaultSiteWords = "", logins = [], neverAsked = [], checkup = null, leaks = null, unlocking = false;
 const DOTS = "\u2022".repeat(8);
 const vaultParts = { list: ["Passwords", "\uE8D7"], checkup: ["Checkup", "\uEA18"], settings: ["Settings", "\uE713"] };
 
@@ -18,12 +18,15 @@ views.passwords = () => {
 function openVault(name) {
   vaultAt = name;
   vaultEdit = null;
+  vaultSite = null;
+  vaultSiteWords = "";
   drawVault();
   toTop();
   if (byMouse() && $("vault")) play($("vault"), [{ opacity: 0, transform: "translateY(5px)" }, { opacity: 1, transform: "none" }], 150);
 }
 function drawVault() {
   if (!$("vault")) return;
+  if (vaultSite && !logins.some(l => siteKey(l) === vaultSite)) vaultSite = null;
   for (const b of document.querySelectorAll("[data-vault]")) if (b.dataset.vault === vaultAt) b.ariaCurrent = "page"; else b.removeAttribute("aria-current");
   $("vault").replaceChildren(el("h1", { textContent: tr(vaultParts[vaultAt][0]) }), ...{ list: vaultList, checkup: vaultCheckup, settings: vaultSettings }[vaultAt]());
 }
@@ -92,16 +95,72 @@ function googlePasswords() {
     el("p", {}, el("code", { dir: "ltr", textContent: "chrome://password-manager/settings" })),
     option(tr("3. Choose your exported file"), tr("Choose file opens your Windows Downloads folder. Select the CSV you just saved and click Open. If you saved it elsewhere, browse to that folder in the same window. No file is read until you choose it."), button(tr("Choose file"), () => send("passwords_import"))),
     el("p", { textContent: tr("Imported passwords stay in this Dust profile on this computer. Existing passwords are kept. This is a one-time copy, not Google sync. A CSV contains readable passwords: delete it after importing and do not send it to anyone.") }));
-  return card;
+  return el("details", { className: "vault-import", open: !logins.length }, el("summary", { textContent: tr("Import passwords from Google") }), card);
+}
+
+const siteKey = login => login.group || login.host;
+const sortAccounts = accounts => [...accounts].sort((a, b) => a.user.localeCompare(b.user, undefined, { numeric: true, sensitivity: "base" }) || a.host.localeCompare(b.host) || a.id - b.id);
+function openVaultSite(site) {
+  vaultSite = site;
+  vaultSiteWords = "";
+  vaultEdit = null;
+  drawVault();
+  toTop();
+  $("vault-site-back")?.focus();
+}
+function backToVaultSites() {
+  const before = vaultSite;
+  vaultSite = null;
+  vaultSiteWords = "";
+  vaultEdit = null;
+  drawVault();
+  [...document.querySelectorAll(".vault-site")].find(b => b.dataset.site === before)?.focus();
+}
+function websiteRow(site, accounts) {
+  const row = button("", () => openVaultSite(site), "vault-site");
+  row.dataset.site = site;
+  const names = [...new Set(sortAccounts(accounts).map(l => l.user || tr("No name")))];
+  row.append(faceOf({ ...accounts[0], host: site }),
+    el("span", { className: "vault-site-words" }, el("b", { dir: "ltr", textContent: site }), el("small", { dir: "auto", textContent: names.slice(0, 2).join(" · ") })),
+    el("span", { className: "vault-site-count", textContent: tr("Accounts: {0}", accounts.length) }),
+    el("span", { className: "vault-site-arrow", ariaHidden: "true", textContent: "›" }));
+  return row;
+}
+function vaultSiteDetails() {
+  const accounts = sortAccounts(logins.filter(l => siteKey(l) === vaultSite));
+  const back = button(tr("Back to websites"), backToVaultSites, "quiet"); back.id = "vault-site-back";
+  const find = el("input", { id: "vault-site-find", className: "box", type: "search", placeholder: tr("Search accounts on this website"), ariaLabel: tr("Search accounts on this website"), value: vaultSiteWords, autocomplete: "off", spellcheck: false });
+  const rows = el("div", { className: "vault-site-accounts", id: "logins" });
+  const fill = () => {
+    const words = vaultSiteWords.toLowerCase().trim();
+    const found = accounts.filter(l => `${l.host} ${l.user}`.toLowerCase().includes(words));
+    rows.replaceChildren(...found.map(l => loginRow(l)), ...(found.length ? [] : [nothing("\uE721", tr("Nothing found."))]));
+  };
+  find.oninput = () => { vaultSiteWords = find.value; fill(); };
+  fill();
+  const content = el("section", { className: "vault-site-details", ariaLabel: vaultSite },
+    back, el("div", { className: "vault-site-heading" }, faceOf({ ...accounts[0], host: vaultSite }),
+      el("div", {}, el("h2", { dir: "ltr", textContent: vaultSite }), el("p", { textContent: tr("Accounts: {0}", accounts.length) }))),
+    el("p", { className: "vault-site-note", textContent: tr("Each account keeps its own sign-in address. Choose Show to unlock a password.") }),
+    el("div", { className: "vault-tools" }, find), rows);
+  content.onkeydown = e => { if (e.key === "Escape" && vaultEdit === null) { e.stopPropagation(); backToVaultSites(); } };
+  return [content];
 }
 
 function vaultList() {
+  if (vaultSite) return vaultSiteDetails();
   const find = el("input", { id: "vault-find", className: "box", type: "search", placeholder: tr("Search passwords"), ariaLabel: tr("Search passwords"), value: vaultWords, autocomplete: "off", spellcheck: false });
   const add = button(tr("Add"), () => { vaultEdit = "new"; drawVault(); document.querySelector(".login-edit input")?.focus(); }, "primary");
   const rows = el("div", { id: "logins" });
   const fill = () => {
-    const words = vaultWords.toLowerCase().trim(), found = logins.filter(l => `${l.host} ${l.user}`.toLowerCase().includes(words));
-    rows.replaceChildren(...found.map(l => loginRow(l)), ...(found.length ? [] : [nothing(words ? "\uE721" : "\uE72E", words ? tr("Nothing found.") : tr("No passwords yet. Sign in to a site, and Dust offers to remember it."))]));
+    const words = vaultWords.toLowerCase().trim(), groups = new Map();
+    for (const login of logins) {
+      const key = siteKey(login);
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(login);
+    }
+    const found = [...groups].filter(([site, accounts]) => `${site} ${accounts.map(l => `${l.host} ${l.user}`).join(" ")}`.toLowerCase().includes(words)).sort(([a], [b]) => a.localeCompare(b));
+    rows.replaceChildren(...found.map(([site, accounts]) => websiteRow(site, accounts)), ...(found.length ? [] : [nothing(words ? "\uE721" : "\uE72E", words ? tr("Nothing found.") : tr("No passwords yet. Sign in to a site, and Dust offers to remember it."))]));
   };
   find.oninput = () => { vaultWords = find.value; fill(); };
   fill();

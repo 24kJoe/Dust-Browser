@@ -1,0 +1,12 @@
+{
+ "version": "0.15.6",
+ "notes": "Saved passwords are now organized by website. Open google.com to see only its saved accounts, sorted by name, with each original sign-in address preserved. Search websites or their accounts, return to the list without losing your search, and manage passwords from the site details. Google import instructions are collapsible. Website grouping changes only the display, never where passwords can be filled.",
+ "files": [
+  {
+   "arch": "x64",
+   "name": "DustSetup-x64.exe",
+   "size": 9266034,
+   "sha256": "4c77f2e59d8aa72478339de2d20756981818fd5faf44cd8ed8b28c9586f60271"
+  }
+ ]
+}

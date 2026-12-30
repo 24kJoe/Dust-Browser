@@ -36,6 +36,17 @@ pub fn may_keep(site: &str) -> bool {
     Url::parse(site).is_ok_and(|url| site_of(&url).is_some_and(|name| name == site) && (url.scheme() == "https" || is_local(&url)))
 }
 
+/// A display-only group. This must never be used to decide where credentials can be filled.
+pub fn website_group(site: &str) -> Option<String> {
+    let url = Url::parse(site).ok()?;
+    if let Some(host) = url.domain() {
+        let host = host.trim_end_matches('.');
+        return Some(psl::domain_str(host).map(str::to_owned).unwrap_or_else(|| format!("{host}{}", url.port().map(|p| format!(":{p}")).unwrap_or_default())));
+    }
+    // Keep local addresses with different ports apart.
+    Some(format!("{}{}", url.host_str()?, url.port().map(|p| format!(":{p}")).unwrap_or_default()))
+}
+
 impl Passwords {
     pub fn open(dir: &Path) -> io::Result<Self> {
         let path = dir.join("passwords.json");
@@ -401,6 +412,28 @@ mod tests {
         assert_eq!(vault.all().len(), LIMIT);
         assert_eq!(vault.all()[0].sealed, "sealed-0");
         assert_eq!(Passwords::open(dir.path()).unwrap().all().len(), LIMIT);
+    }
+
+    #[test]
+    fn website_groups_follow_public_suffixes_without_changing_login_origins() {
+        for (site, group) in [
+            ("https://accounts.google.com", "google.com"),
+            ("https://www.google.com", "google.com"),
+            ("https://login.example.co.uk", "example.co.uk"),
+            ("https://alice.github.io", "alice.github.io"),
+            ("https://bob.github.io", "bob.github.io"),
+            ("https://google.com.attacker.example", "attacker.example"),
+            ("http://localhost:8080", "localhost:8080"),
+            ("http://127.0.0.1:8080", "127.0.0.1:8080"),
+            ("http://127.0.0.1:9090", "127.0.0.1:9090"),
+            ("https://[::1]:8443", "[::1]:8443"),
+        ] { assert_eq!(website_group(site).as_deref(), Some(group), "{site}"); }
+        assert_eq!(website_group("not a site"), None);
+        let dir = tempfile::tempdir().unwrap();
+        let mut vault = Passwords::open(dir.path()).unwrap();
+        vault.put("https://accounts.google.com", "a", "sealed".into(), 1).unwrap();
+        assert!(vault.of("https://www.google.com").is_empty());
+        assert_eq!(vault.get(1).unwrap().site, "https://accounts.google.com");
     }
 
 }

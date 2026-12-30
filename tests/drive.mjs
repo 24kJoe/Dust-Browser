@@ -1978,16 +1978,25 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
   await test("saved passwords are listed, shown, deleted and brought in from a file", async () => {
     const csv = path.join(dir, "mine.csv"); fs.writeFileSync(csv, "name,url,username,password\nx,https://shop.test/in,bob,pw2\n"); process.env.BROWSER_TEST_PICK = csv; await stop(); await launch();
     await send("show_view", { name: "passwords" }); await until("page", async () => (await state()).view === "passwords");
-    const rows = async () => run(await ui(), `[...document.querySelectorAll(".login")].map(n => n.innerText.replace(/\\s+/g, " "))`); await until("listed", async () => (await rows()).length === 1);
-    await send("passwords_import"); await until("brought in", async () => (await rows()).length === 2); await run(await ui(), `document.querySelector('.login [title="Show"]').click()`); await until("shown", async () => (await rows()).some(r => r.includes("s3cret!") || r.includes("pw2")));
-    const id = await run(await ui(), `Number(document.querySelector(".login").dataset.id)`); send("password_remove", { id }); await popupOpen("Delete the saved password"); await sleep(500); await pick("Delete"); await until("deleted", async () => (await rows()).length === 1); delete process.env.BROWSER_TEST_PICK;
+    const sites = async () => run(await ui(), `document.querySelectorAll(".vault-site").length`);
+    await until("listed sites", async () => await sites() === 1);
+    await send("passwords_import"); await until("brought in", async () => await sites() === 2);
+    await run(await ui(), `document.querySelector(".vault-site").click()`);
+    const rows = async () => run(await ui(), `[...document.querySelectorAll(".login")].map(n => n.textContent)`);
+    await until("site account", async () => (await rows()).length === 1);
+    await run(await ui(), `document.querySelector('.login [title="Show"]').click()`);
+    await until("shown", async () => (await rows()).some(r => r.includes("s3cret!") || r.includes("pw2")));
+    const id = await run(await ui(), `Number(document.querySelector(".login").dataset.id)`); send("password_remove", { id }); await popupOpen("Delete the saved password"); await sleep(500); await pick("Delete");
+    await until("empty site goes back to list", async () => await sites() === 1); delete process.env.BROWSER_TEST_PICK;
   });
   await test("an account is added, changed and found by the page of passwords, with a password that Dust makes", async () => {
     await send("show_view", { name: "passwords" }); await seen("page", `!!$("vault-find")`); await clickText("Add"); await seen("form", `!!document.querySelector(".login-edit")`); await clickText("Make a strong one"); await until("made", async () => run(await ui(), `$("vault-secret").value.length === 18`));
     await run(await ui(), `{ const b = document.querySelectorAll(".login-edit .boxes .box"); b[0].value = "https://bank.test/in"; b[1].value = "nora"; document.querySelector(".login-edit").requestSubmit(); }`);
+    await until("added to site list", async () => run(await ui(), `logins.some(l => l.host === "bank.test" && l.user === "nora")`));
+    await run(await ui(), `[...document.querySelectorAll(".vault-site")].find(b => b.dataset.site === "bank.test").click()`);
     const rows = async () => run(await ui(), `[...document.querySelectorAll(".login")].map(n => n.innerText.replace(/\\s+/g, " "))`); await until("added", async () => (await rows()).some(r => r.includes("bank.test") && r.includes("nora"))); await shot("vault-list");
     const id = await run(await ui(), `logins.find(l => l.user === "nora").id`); await send("password_put", { id, site: "", user: "nora2", secret: null }); await until("changed", async () => (await rows()).some(r => r.includes("nora2")));
-    await run(await ui(), `$("vault-find").value = "nora"; $("vault-find").dispatchEvent(new Event("input"))`); same((await rows()).length, 1, "found"); await run(await ui(), `$("vault-find").value = ""; $("vault-find").dispatchEvent(new Event("input"))`);
+    await run(await ui(), `$("vault-site-find").value = "nora"; $("vault-site-find").dispatchEvent(new Event("input"))`); same((await rows()).length, 1, "found"); await run(await ui(), `$("vault-site-find").value = ""; $("vault-site-find").dispatchEvent(new Event("input"))`);
     await send("password_put", { id: null, site: "http://open.test", user: "x", secret: "y" }); await until("refused", async () => (await state()).notice.includes("https")); await send("password_put", { id: null, site: "bank.test", user: "nora2", secret: "y" }); await until("no second one", async () => (await state()).notice.includes("already"));
   });
   await test("weak, reused and leaked passwords are found, and only the start of a fingerprint is sent", async () => {
@@ -2147,17 +2156,19 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
     const source = Buffer.from("\ufeffname,url,username,password,note\r\n" + records.map(r => r.map(quote).join(",")).join("\r\n") + "\r\n\r\n");
     fs.writeFileSync(csv, source); await sleep(200);
     same(entries().length,before,"export is not imported before choosing it");
-    await run(await ui(), `[...$("google-password-import").querySelectorAll("button")].find(b => b.textContent === "Choose file").click()`);
+    await run(await ui(), `$("google-password-import").closest("details").open = true; [...$("google-password-import").querySelectorAll("button")].find(b => b.textContent === "Choose file").click()`);
     await until("Google records imported", async () => (await state()).notice.includes("Imported 2 passwords. Skipped 6"));
     await until("listed", async () => run(await ui(), `logins.length === ${before+2}`));
     same(fs.readFileSync(csv).equals(source),true,"source export is unchanged");
     same(entries().find(l=>l.id===existing.id).sealed,existing.sealed,"existing password not replaced");
     const imported = await run(await ui(), `logins.find(l => l.user === ${JSON.stringify(user)}).id`);
+    await run(await ui(), `[...document.querySelectorAll(".vault-site")].find(b => b.dataset.site === "google-import.test").click()`);
     await send("password_show",{id:imported});
     await until("exact Unicode and quoted password",async()=>run(await ui(),`document.querySelector('.login[data-id="${imported}"] .secret').textContent === ${JSON.stringify(secret)}`));
     const raw = fs.readFileSync(store,"utf8");
     for(const password of [secret,"replacement-must-not-win","duplicate-must-not-win","  empty-user-fixture!  "]) same(raw.includes(password),false,"no plain password in store");
     const saved = raw;
+    await run(await ui(), `$("vault-site-back").click()`);
     await send("passwords_import"); await until("reimport skips all",async()=>(await state()).notice.includes("Imported 0 passwords. Skipped 8"));
     same(fs.readFileSync(store,"utf8"),saved,"repeat import leaves stored passwords unchanged");
     const reject = async (bytes,notice) => {
@@ -2177,6 +2188,79 @@ if (!withKeys && (!wantedPart || wantedPart === 10)) {
     await send("passwords_import"); await sleep(200);
     same(fs.readFileSync(store,"utf8"),saved,"canceling the file picker changes nothing");
     await shot("google-password-import");
+  });
+  await test("password websites open sorted account details and keep Google isolated from other sites", async () => {
+    const fixtures = [
+      ["https://accounts.google.com", "zara-group", "group-fixture-zara!"],
+      ["https://accounts.google.com", "alice-group", "group-fixture-alice!"],
+      ["https://www.google.com", "bob-group", "group-fixture-bob!"],
+      ["https://login.other-website.test", "other-group", "group-fixture-other!"],
+      ["https://google.com.attacker.example", "unrelated-group", "group-fixture-unrelated!"],
+      ["https://alice.github.io", "tenant-a", "group-fixture-tenant-a!"],
+      ["https://bob.github.io", "tenant-b", "group-fixture-tenant-b!"]
+    ];
+    await go("dust://passwords/list"); await until("vault",async()=>run(await ui(),`!!$("vault-find")`));
+    for(const [site,user,secret] of fixtures) {
+      await send("password_put",{id:null,site,user,secret});
+      await until("saved "+user,async()=>run(await ui(),`logins.some(l=>l.user === ${JSON.stringify(user)})`));
+    }
+    await run(await ui(), `vaultWords = ""; openVault("list")`);
+    const names = async()=>run(await ui(),`[...document.querySelectorAll(".vault-site")].map(b=>b.dataset.site)`);
+    const sites = await names();
+    same(sites.filter(s=>s==="google.com").length,1,"Google appears once");
+    for(const site of ["other-website.test","attacker.example","alice.github.io","bob.github.io"]) same(sites.includes(site),true,"separate website "+site);
+    same(sites,[...sites].sort((a,b)=>a.localeCompare(b)),"websites are alphabetical");
+    same(await run(await ui(),`document.querySelectorAll(".login").length`),0,"accounts and passwords stay inside their website");
+    same(await run(await ui(),`$("google-password-import").closest("details").open`),false,"populated vault keeps import instructions collapsed");
+    const store = path.join(dir,"passwords.json"), before = fs.readFileSync(store,"utf8");
+    const openGoogle = async()=>run(await ui(),`[...document.querySelectorAll(".vault-site")].find(b=>b.dataset.site==="google.com").click()`);
+    await shot("password-websites"); await openGoogle();
+    const users = async()=>run(await ui(),`[...document.querySelectorAll(".login")].map(n=>logins.find(l=>l.id===Number(n.dataset.id)).user)`);
+    same(await users(),["alice-group","bob-group","zara-group"],"only Google accounts, sorted by name");
+    same(await run(await ui(),`[...document.querySelectorAll(".login .words b")].map(n=>n.textContent)`),["accounts.google.com","www.google.com","accounts.google.com"],"exact sign-in hosts remain visible");
+    await shot("password-google-accounts");
+    const alice = await run(await ui(),`logins.find(l=>l.user==="alice-group").id`);
+    await send("password_show",{id:alice});
+    await until("Google password shown only on request",async()=>run(await ui(),`document.querySelector('.login[data-id="${alice}"] .secret').textContent === "group-fixture-alice!"`));
+    await run(await ui(),`$("vault-site-back").click()`);
+    same(await run(await ui(),`document.body.textContent.includes("group-fixture-alice!")`),false,"returning to websites removes revealed passwords");
+    await run(await ui(),`$("vault-find").value="bob-group"; $("vault-find").dispatchEvent(new Event("input"))`);
+    same(await names(),["google.com"],"account search finds its website");
+    await openGoogle();
+    await run(await ui(),`$("vault-site-find").value="bob"; $("vault-site-find").dispatchEvent(new Event("input"))`);
+    same(await users(),["bob-group"],"detail search stays within Google");
+    await run(await ui(),`$("vault-site-back").click()`);
+    same(await run(await ui(),`$("vault-find").value`),"bob-group","back keeps the website search");
+    same(await run(await ui(),`document.activeElement.dataset.site`),"google.com","back restores keyboard focus");
+    await openGoogle();
+    await run(await ui(),`document.querySelector('.login[data-id="${alice}"] button[title="Edit"]').click()`);
+    await run(await ui(),`document.querySelector(".login-edit input").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))`);
+    same(await run(await ui(),`!!$("vault-site-back") && !document.querySelector(".login-edit")`),true,"Escape cancels edit without leaving website");
+    await run(await ui(),`$("vault-site-back").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))`);
+    same(await run(await ui(),`!!$("vault-find") && !$("vault-site-back")`),true,"Escape returns to websites");
+    same(fs.readFileSync(store,"utf8"),before,"grouping and navigation never modify stored credentials");
+    await run(await ui(),`$("vault-find").value=""; $("vault-find").dispatchEvent(new Event("input"))`);
+    for(const width of [1264,520]) {
+      await cdp(await ui(),"Emulation.setDeviceMetricsOverride",{width,height:760,deviceScaleFactor:1,mobile:false});
+      await until("width "+width,async()=>run(await ui(),`innerWidth === ${width}`));
+      same(await run(await ui(),`$("view").scrollWidth <= $("view").clientWidth + 1`),true,"website list fits "+width);
+      await openGoogle();
+      same(await run(await ui(),`document.querySelector(".vault-site-details").scrollWidth <= document.querySelector(".vault-site-details").clientWidth + 1`),true,"account details fit "+width);
+      await shot("password-google-accounts-"+width);
+      await run(await ui(),`$("vault-site-back").click()`);
+    }
+    await send("choose",{choice:{language:"ar"}});
+    await until("Arabic",async()=>run(await ui(),`document.documentElement.lang === "ar" && !!state`));
+    // Wait for a distinct page after the language reload, so a delayed own_at cannot reset an opened group.
+    await go("dust://passwords/settings"); await until("Arabic settings ready",async()=>run(await ui(),`!!$("vault-lock")`));
+    await go("dust://passwords/list"); await until("Arabic groups",async()=>run(await ui(),`!!$("vault-find") && !!document.querySelector(".vault-site")`));
+    await openGoogle(); await until("Arabic site details",async()=>run(await ui(),`!!$("vault-site-back")`));
+    same(await run(await ui(),`$("vault-site-back").textContent`),"الرجوع إلى المواقع","Arabic navigation");
+    same(await users(),["alice-group","bob-group","zara-group"],"Arabic keeps Google isolated");
+    same(await run(await ui(),`document.querySelector(".vault-site-details").scrollWidth <= document.querySelector(".vault-site-details").clientWidth + 1`),true,"Arabic details fit small width");
+    await shot("password-google-accounts-ar");
+    await send("choose",{choice:{language:null}}); await until("English",async()=>run(await ui(),`document.documentElement.lang === "en" && !!state`));
+    await cdp(await ui(),"Emulation.clearDeviceMetricsOverride");
   });
 }
 part = 11;

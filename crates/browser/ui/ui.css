@@ -1138,3 +1138,29 @@ details.folder > :not(summary) { padding-inline-start: 12px; }
 .welcome-dots { display: flex; gap: 7px; }
 .welcome-dots i { width: 7px; height: 7px; border-radius: 50%; background: var(--line); }
 .welcome-dots .now { background: var(--accent); }
+
+/* Website groups in the password vault. Account actions appear only after opening a site. */
+.vault-site { display: flex; align-items: center; gap: 14px; width: 100%; min-height: 70px; height: auto; padding: 12px 10px; border-radius: 0; border-bottom: 1px solid var(--line); background: transparent; text-align: start; }
+.vault-site:hover { background: var(--field); }
+.vault-site .face, .vault-site-heading .face { display: grid; place-items: center; flex: none; width: 36px; height: 36px; border-radius: 10px; background: var(--field); font-size: 15px; font-weight: 600; }
+.vault-site .face img, .vault-site-heading .face img { width: 20px; height: 20px; object-fit: contain; }
+.vault-site-words { display: grid; flex: 1; min-width: 0; gap: 4px; }
+.vault-site-words > * { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.vault-site-words small, .vault-site-count { color: var(--muted); font-size: 12px; font-weight: 400; }
+.vault-site-count { flex: none; }
+.vault-site-arrow { color: var(--muted); font-size: 24px; }
+:dir(rtl) .vault-site-arrow { transform: rotate(180deg); }
+.vault-site-heading { display: flex; align-items: center; gap: 14px; margin: 22px 0 12px; }
+#vault .vault-site-heading h2 { margin: 0 0 3px; font-size: 24px; overflow-wrap: anywhere; }
+.vault-site-heading p, .vault-site-note { margin: 0; color: var(--muted); }
+.vault-site-note { margin-bottom: 18px; }
+.vault-import { margin-bottom: 18px; }
+.vault-import summary { cursor: pointer; padding: 12px 0; color: var(--muted); }
+.vault-site-accounts .login { grid-template-columns: 32px minmax(0, 1fr) repeat(5, 30px); padding-block: 8px; }
+.vault-site-accounts .login .secret { grid-column: 2 / -1; grid-row: 2; max-width: 100%; }
+@media (max-width: 600px) {
+  .vault-site { gap: 8px; padding-inline: 0; }
+  .vault-site-count { max-width: 80px; white-space: normal; }
+  .vault-site-accounts .login { grid-template-columns: 28px minmax(0, 1fr) repeat(5, 26px); gap: 4px; }
+  .vault-site-accounts .login .icon { width: 26px; height: 30px; }
+}
