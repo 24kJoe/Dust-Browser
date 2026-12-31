@@ -388,7 +388,7 @@ impl App {
             let own = look.buttons.iter().filter(|b| b.starts_with("ext:")).cloned();
             let buttons: Vec<String> = theirs.buttons.iter().filter(|b| !b.starts_with("ext:")).cloned().chain(own).collect();
             look = Look { density: theirs.density.clone(), buttons, address_left: theirs.address_left, people_row: theirs.people_row, side_tabs: theirs.side_tabs, tabs_right: theirs.tabs_right, tabs_narrow: theirs.tabs_narrow, full_address: theirs.full_address, bookmarks_bar: theirs.bookmarks_bar,
-                clock: theirs.clock, screen_time: theirs.screen_time, home_bookmarks: theirs.home_bookmarks, ..look };
+                clock: theirs.clock, screen_time: theirs.screen_time, home_bookmarks: theirs.home_bookmarks, home_shortcuts: theirs.home_shortcuts, shortcuts_layout: theirs.shortcuts_layout.clone(), shortcuts_position: theirs.shortcuts_position.clone(), ..look };
         }
         if wants(ProfilePart::Background) {
             (look.motes, look.moving, look.dim) = (theirs.motes, theirs.moving, theirs.dim);

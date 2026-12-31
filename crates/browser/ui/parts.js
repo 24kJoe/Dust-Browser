@@ -46,7 +46,7 @@ function part(id) {
   // Above an assistant stand the others, so that one press changes to them.
   const helper = id === state.helper;
   const line = el("div", { className: `part-line${helper ? " helper" : ""}` }, el("span", { className: "sign icon", ariaHidden: "true" }), el("span", { className: "name", dir: "auto", hidden: helper }),
-    ...(helper ? [whoRow()] : [small("\uE7A0", tr("Side by side, or one below the other"), () => { send("select_tab", { id }); send("parts", { do: "turn" }); }),
+    ...(helper ? [whoRow(), small("\uE8A7", tr("Open assistant as a full page"), () => { send("parts", { do: "leave", tab: id }); send("select_tab", { id }); })] : [small("\uE7A0", tr("Side by side, or one below the other"), () => { send("select_tab", { id }); send("parts", { do: "turn" }); }),
     small("\uE8A7", tr("Take out of split view"), () => send("parts", { do: "leave", tab: id }))]),
     small("\uE711", tr("Close tab"), () => send("close_tab", { id })));
   line.onpointerdown = e => {

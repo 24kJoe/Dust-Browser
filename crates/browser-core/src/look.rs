@@ -105,6 +105,9 @@ pub struct Look {
     /// What is behind the homepage moves, slowly.
     pub moving: bool,
     pub home_bookmarks: bool,
+    pub home_shortcuts: bool,
+    pub shortcuts_layout: String,
+    pub shortcuts_position: String,
     /// Whether the homepage shows the person's own picture, and how much it is darkened.
     pub picture: bool,
     /// The name that this picture is kept under, for themes that have it too.
@@ -125,7 +128,7 @@ impl Default for Look {
     fn default() -> Self {
         Self {
             style: Style::default(), saved: Vec::new(), density: "normal".into(), buttons: BUTTONS_AT_FIRST.map(str::to_owned).to_vec(), address_left: false, people_row: true, side_tabs: false, tabs_right: false, tabs_narrow: false, full_address: true,
-            bookmarks_bar: true, clock: true, screen_time: true, motes: false, moving: false, home_bookmarks: false, picture: false, picture_key: String::new(), scene: String::new(), dim: 30, settled: 2,
+            bookmarks_bar: true, clock: true, screen_time: true, motes: false, moving: false, home_bookmarks: false, home_shortcuts: true, shortcuts_layout: "tiles".into(), shortcuts_position: "under_search".into(), picture: false, picture_key: String::new(), scene: String::new(), dim: 30, settled: 2,
         }
     }
 }
@@ -188,6 +191,8 @@ impl Look {
     /// Drops everything that is not one of the choices.
     pub fn clean(&mut self) {
         self.style.clean();
+        if !["tiles", "menu"].contains(&self.shortcuts_layout.as_str()) { self.shortcuts_layout = "tiles".into(); }
+        if !["under_search", "top_left", "top_right", "bottom_left", "bottom_right"].contains(&self.shortcuts_position.as_str()) { self.shortcuts_position = "under_search".into(); }
         self.saved.truncate(SAVED_LIMIT);
         for saved in &mut self.saved {
             saved.style.clean();

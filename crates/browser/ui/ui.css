@@ -1164,3 +1164,35 @@ details.folder > :not(summary) { padding-inline-start: 12px; }
   .vault-site-accounts .login { grid-template-columns: 28px minmax(0, 1fr) repeat(5, 26px); gap: 4px; }
   .vault-site-accounts .login .icon { width: 26px; height: 30px; }
 }
+
+/* Personal links use Dust's own tiles and icon; corner names refer to physical screen positions. */
+.home-shortcuts { position: absolute; z-index: 4; max-width: min(420px, calc(100% - 32px)); max-height: calc(100% - 130px); overflow: auto; padding: 8px; border-radius: var(--large); background: color-mix(in srgb, var(--page) 92%, transparent); }
+.home-shortcuts[hidden] { display: none; }
+.home-shortcuts[data-position=top_left] { top: 18px; left: 18px; }
+.home-shortcuts[data-position=top_right] { top: 18px; right: 18px; }
+.home-shortcuts[data-position=bottom_left] { bottom: 72px; left: 18px; }
+.home-shortcuts[data-position=bottom_right] { bottom: 72px; right: 18px; }
+.home-shortcuts .tiles { margin: 0; justify-content: start; }
+.home-link-launcher { position: relative; width: max-content; max-width: 100%; margin: 24px auto 0; }
+.home-link-launcher > summary { display: flex; align-items: center; gap: 9px; width: max-content; max-width: 100%; padding: 10px 16px; border: 1px solid var(--line); border-radius: var(--pill); background: var(--field); color: var(--field-text); cursor: pointer; list-style: none; }
+.home-link-launcher > summary::-webkit-details-marker { display: none; }
+.home-link-popup { position: relative; width: 100%; max-height: min(420px, 55vh); overflow: auto; margin-top: 10px; padding: 16px; background: var(--bar); color: var(--bar-text); --muted: var(--bar-muted); box-shadow: var(--rest); }
+.home-link-popup h2 { margin: 0 0 12px; font-size: 15px; }
+.home-link-popup p { margin: 12px 0 0; max-width: 36ch; font-size: 12px; color: var(--muted); }
+.home-link-popup .tiles { margin: 0; justify-content: start; }
+.home-link-popup .tile { flex-basis: 94px; }
+.home-link-popup .tile .remove { opacity: 1; }
+.home-shortcuts .home-link-launcher { margin: 0; }
+.home-shortcuts[data-position^=bottom] .home-link-launcher { display: flex; flex-direction: column-reverse; }
+.home-shortcuts[data-position^=bottom] .home-link-popup { margin-top: 0; margin-bottom: 10px; }
+.home-shortcuts.has-menu { background: transparent; }
+@media (max-width: 600px) { .home-shortcuts { max-width: calc(100% - 24px); } .home-shortcuts[data-position$=left] { left: 12px; } .home-shortcuts[data-position$=right] { right: 12px; } }
+
+.home-link-launcher[open] { width: min(370px, 100%); }
+.home-shortcuts.has-menu:has(details[open]) { width: min(400px, calc(100% - 32px)); }
+
+.home-shortcuts[data-position$=right] .home-link-launcher > summary { margin-left: auto; margin-right: 0; }
+.home-shortcuts[data-position$=left] .home-link-launcher > summary { margin-left: 0; margin-right: auto; }
+.home #sites .home-link-launcher > summary { margin-inline: auto; }
+
+.home-shortcuts .home-link-launcher[open] { width: 100%; }

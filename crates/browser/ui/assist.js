@@ -160,7 +160,7 @@ function whoRow() {
     const names = ["Dust", ...SITES, ...(state.settings.assistant.claude_key ? ["Key"] : []), "Here"], key = names.join();
     if (key !== shown) {
       shown = key;
-      node.replaceChildren(...names.map(name => { const b = signs[name] ? icon(...signs[name], () => pick(name)) : button(name, () => pick(name)); b.dataset.who = name; return b; }));
+      node.replaceChildren(...names.map(name => { const b = signs[name] ? icon(...signs[name], () => pick(name)) : button(name === "Gemini" ? tr("Gemini web") : name, () => pick(name)); b.dataset.who = name; if (name === "Gemini") b.title = tr("Opens Google's Gemini web app. Gemini in Chrome is a separate Chrome feature."); return b; }));
     }
     for (const b of node.children) b.ariaPressed = String(b.dataset.who === now());
     return node;

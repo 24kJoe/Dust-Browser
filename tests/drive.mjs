@@ -1756,6 +1756,63 @@ const setLook = async change => run(await ui(), `setLook(look => { ${change} })`
     const show = how => execFileSync("powershell", ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", path.join(import.meta.dirname, "minimize.ps1"), "-ProcessId", child.pid, "-How", how]);
     show(7); await until("hidden", async () => await seen() === "hidden"); show(4); await until("visible again", async () => await seen() === "visible");
   });
+  await test("personal homepage shortcuts have optional layouts, screen positions and editable links", async () => {
+    await send("shortcut",{name:"home"}); await until("home",async()=>run(await ui(),`!!$("home-search")`));
+    await send("site_put",{old:null,name:"Work shortcut",url:base+"/second"});
+    await send("site_put",{old:null,name:"Study shortcut",url:base+"/link"});
+    await until("personal links",async()=>run(await ui(),`document.querySelectorAll("#own-sites .tile:not(.add)").length >= 2`));
+    const saved = fs.readFileSync(path.join(dir,"sites.json"),"utf8");
+    const set = async(layout,position,visible=true)=>{
+      await run(await ui(),`setLook(l=>{l.home_shortcuts=${visible};l.shortcuts_layout=${JSON.stringify(layout)};l.shortcuts_position=${JSON.stringify(position)};});sendLook()`);
+      await until("shortcuts "+layout+" "+position,async()=>run(await ui(),`state.look.home_shortcuts === ${visible} && $("home-shortcuts")?.dataset.position === ${JSON.stringify(position)} && ${visible ? `!!$("own-sites") && ${layout === "menu" ? '!!document.querySelector(".home-link-launcher")' : '!document.querySelector(".home-link-launcher")'}` : '!$("own-sites")'}`));
+    };
+    for(const layout of ["tiles","menu"]) for(const position of ["under_search","top_left","top_right","bottom_left","bottom_right"]) {
+      await set(layout,position);
+      same(await run(await ui(),`!!$("own-sites").closest(${JSON.stringify(position==="under_search"?"#sites":"#home-shortcuts")})`),true,"links in selected location");
+      if(position!=="under_search") same(await run(await ui(),`(()=>{const a=$("home-shortcuts").getBoundingClientRect(),v=$("view").getBoundingClientRect();return a.left>=v.left && a.right<=v.right+1 && a.top>=v.top && a.bottom<=v.bottom;})()`),true,"dock stays on screen");
+      if(layout==="menu") {
+        same(await run(await ui(),`document.querySelector(".home-link-popup").checkVisibility()`),false,"menu starts closed");
+        const closed = await run(await ui(),`(()=>{const r=document.querySelector(".home-link-launcher summary").getBoundingClientRect();return [r.left,r.right,(r.left+r.right)/2]})()`);
+        await run(await ui(),`document.querySelector(".home-link-launcher summary").click()`);
+        same(await run(await ui(),`document.querySelector(".home-link-popup").checkVisibility()`),true,"menu opens");
+        const opened = await run(await ui(),`(()=>{const r=document.querySelector(".home-link-launcher summary").getBoundingClientRect();return [r.left,r.right,(r.left+r.right)/2]})()`);
+        const edge=position === "under_search" ? 2 : position.endsWith("right") ? 1 : 0;
+        same(Math.abs(closed[edge]-opened[edge])<2,true,"menu trigger stays in chosen position "+position+" "+JSON.stringify([closed,opened]));
+        await run(await ui(),`document.querySelector(".home-link-launcher summary").dispatchEvent(new KeyboardEvent("keydown",{key:"Escape",bubbles:true}))`);
+        same(await run(await ui(),`document.querySelector(".home-link-launcher").open`),false,"Escape closes menu");
+      }
+    }
+    await set("menu","top_right",false);
+    same(fs.readFileSync(path.join(dir,"sites.json"),"utf8"),saved,"hide never deletes links");
+    await set("menu","top_right");
+    await run(await ui(),`document.querySelector(".home-link-launcher summary").click()`);
+    await run(await ui(),`[...document.querySelectorAll("#own-sites .tile")].find(n=>n.dataset.url===${JSON.stringify(base+"/second")}).querySelector(".remove").click()`);
+    await until("edit dialog",async()=>run(await ui(),`$("site").open && $("site-name").value === "Work shortcut"`));
+    await run(await ui(),`$("site-name").value="My edited shortcut";$("site-save").click()`);
+    await until("edited",async()=>run(await ui(),`[...document.querySelectorAll("#own-sites .open")].some(b=>b.textContent.includes("My edited shortcut"))`));
+    await run(await ui(),`[...document.querySelectorAll("#own-sites .tile")].find(n=>n.dataset.url===${JSON.stringify(base+"/second")}).querySelector(".open").dispatchEvent(new KeyboardEvent("keydown",{key:"ArrowRight",shiftKey:true,bubbles:true,cancelable:true}))`);
+    await until("links reorder inside menu",async()=>run(await ui(),`[...document.querySelectorAll("#own-sites .tile:not(.add)")].at(-1)?.dataset.url===${JSON.stringify(base+"/second")}`));
+    same(await run(await ui(),`document.querySelector(".home-link-launcher").open`),true,"menu remains open after link update");
+    await send("panel",{name:"customize"});
+    await until("customize",async()=>run(await ui(),`!!document.querySelector('[data-tab="home"]')`));
+    await run(await ui(),`document.querySelector('[data-tab="home"]').click()`);
+    same(await run(await ui(),`!!document.querySelector('select[aria-label="Shortcut position"]') && document.querySelectorAll('select[aria-label="Shortcut position"] option').length === 5`),true,"settings expose five positions");
+    await send("panel",{name:null});
+    await stop();await launch();await send("shortcut",{name:"home"});
+    await until("preferences survive restart",async()=>run(await ui(),`state.look.shortcuts_layout === "menu" && state.look.shortcuts_position === "top_right" && !!$("own-sites")`));
+    await cdp(await ui(),"Emulation.setDeviceMetricsOverride",{width:520,height:760,deviceScaleFactor:1,mobile:false});
+    await run(await ui(),`document.querySelector(".home-link-launcher summary").click()`);
+    await sleep(100);
+    same(await run(await ui(),`(()=>{const a=document.querySelector(".home-link-popup").getBoundingClientRect(),v=$("view").getBoundingClientRect();return a.left>=v.left && a.right<=v.right+1 && a.top>=v.top && a.bottom<=v.bottom;})()`),true,"menu fits narrow page");
+    await shot("home-links-menu");
+    await send("choose",{choice:{language:"ar"}});await until("Arabic",async()=>run(await ui(),`document.documentElement.lang === "ar" && !!$("own-sites")`));
+    await run(await ui(),`document.querySelector(".home-link-launcher summary").click()`);
+    same(await run(await ui(),`$("home-shortcuts").dataset.position`),"top_right","physical corner stays the same in Arabic");
+    await shot("home-links-menu-ar");
+    await send("choose",{choice:{language:null}});await until("English",async()=>run(await ui(),`document.documentElement.lang === "en" && !!state`));
+    await cdp(await ui(),"Emulation.clearDeviceMetricsOverride");
+    await set("tiles","under_search");
+  });
   part = 8;
   const rows = async () => run(await popup(), `[...document.querySelectorAll(".row > span:nth-child(2)")].map(r => r.textContent)`);
   await test("the search engine's ideas appear while typing, as text, and can be chosen", async () => {
@@ -3575,6 +3632,20 @@ if (!withKeys && (!wantedPart || wantedPart === 25)) {
     await go(base + "/letters", "Letters"); await tool(); await until("open", async () => (await state()).address.endsWith("?Copilot")); await seen("the others above it", `!!document.querySelector('.part-line .who-row [data-who=Copilot][aria-pressed=true]')`); await shot("beside-row");
     await pick("ChatGPT", ".part-line"); await until("changed from above it", async () => { const s = await state(); return s.address.endsWith("?ChatGPT") && s.split?.parts.length === 2 && s.tabs.length === 2; }); await pick("Dust", ".part-line"); await until("back in the panel", async () => { const s = await state(); return s.panel === "assistant" && !s.split && s.tabs.length === 1 && s.settings.assistant.beside === null; });
     await tool("other"); await until("Dust again", async () => { const a = await its(); return a.beside === null && a.who === "Dust"; }); await seen("its own panel", `!!$("ask")?.offsetHeight`); await send("panel", { name: null });
+  });
+  await test("Gemini web identity and full-page control preserve the same assistant tab", async()=>{
+    await go(base+"/letters","Letters");const page=(await state()).active;
+    await assist("on",{on:true});await assist("site",{site:"Gemini"});await assist("beside",{stay:true});
+    await until("Gemini beside",async()=>{const s=await state();return s.split?.parts.length===2 && s.address.endsWith("?Gemini")});
+    await seen("web app identified",`document.querySelector('.part-line [data-who="Gemini"]').textContent === "Gemini web" && document.querySelector('.part-line [data-who="Gemini"]').title.includes("separate Chrome feature")`);
+    const tab=(await state()).active, target=await until("Gemini web document",()=>site("?Gemini")), askedBefore=asked.length;
+    await run(target,`window.keepGeminiSession="same-tab-fixture"`);
+    await run(await ui(),`document.querySelector('.part-line.helper button[title="Open assistant as a full page"]').click()`);
+    await until("same tab full width",async()=>{const s=await state();return !s.split && s.active===tab && s.tabs.some(t=>t.id===page)});
+    same(await run(target,`window.keepGeminiSession`),"same-tab-fixture","no reload or replacement session");
+    same(asked.length,askedBefore,"no page contents submitted to a model");
+    await shot("gemini-web-full-page");
+    await assist("on",{on:false});
   });
   await test("nobody is asked for a key, and one from before goes on working until it is forgotten", async () => {
     const at = async name => { await send("shortcut", { name: "settings" }); await seen("settings", `!!$("options")`); await run(await ui(), `openSection("${name}")`); };

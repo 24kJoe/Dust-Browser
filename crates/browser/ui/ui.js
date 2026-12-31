@@ -681,7 +681,7 @@ const views = {
     today.id = "today";
     today.hidden = true;
     if (state.private) return [air, home];
-    return [air, home, today, customize];
+    return [air, home, el("div", { id: "home-shortcuts", className: "home-shortcuts", hidden: true }), today, customize];
   },
   insecure() {
     const actions = el("div", { className: "actions" }, button(tr("Go back"), () => send("insecure_back"), "primary"),
@@ -910,6 +910,18 @@ const letGo = e => {
 addEventListener("pointerup", letGo);
 addEventListener("pointercancel", letGo);
 
+function shortcutView(mine) {
+  if (state.look.shortcuts_layout !== "menu") return mine;
+  const summary = el("summary", {}, el("span", { className: "icon", ariaHidden: "true", textContent: "\uE80A" }), tr("Quick links"));
+  const menu = el("details", { className: "home-link-launcher" }, summary,
+    el("div", { className: "home-link-popup card" }, el("h2", { textContent: tr("Your shortcuts") }), mine,
+      el("p", { textContent: tr("Use Add for a new link. The pencil changes a link; Shift and arrow keys reorder it.") })));
+  menu.onkeydown = e => { if (e.key === "Escape" && menu.open) { e.preventDefault(); e.stopPropagation(); menu.open = false; summary.focus(); } };
+  return menu;
+}
+addEventListener("pointerdown", e => {
+  for (const menu of document.querySelectorAll(".home-link-launcher[open]")) if (!menu.contains(e.target)) menu.open = false;
+});
 let shownSites = null;
 function showHome({ sites: own, room, favorites, frequent, ideas, looked }) {
   if ($("today")) {
@@ -926,10 +938,20 @@ function showHome({ sites: own, room, favorites, frequent, ideas, looked }) {
   else if ($("site").open) $("site").close();
   const tiles = (items, removable) => el("div", { className: "tiles" }, ...items.map(i => tile(i, removable)));
   const urls = new Set(own.map(s => s.entry.url));
+  const menuOpen = !!document.querySelector(".home-link-launcher[open]");
   const mine = el("div", { className: "tiles", id: "own-sites" }, ...own.map(siteTile), ...(room ? [addTile()] : []));
-  sites.replaceChildren(mine, ...(!state.look.home_bookmarks || state.private ? [] : [el("h2", { textContent: tr("Bookmarks") }),
+  const visible = !state.private && state.look.home_shortcuts !== false;
+  const position = state.look.shortcuts_position || "under_search", dock = $("home-shortcuts");
+  if (dock) {
+    dock.dataset.position = position;
+    dock.hidden = !visible || position === "under_search";
+    dock.classList.toggle("has-menu", state.look.shortcuts_layout === "menu");
+    dock.replaceChildren(...(dock.hidden ? [] : [shortcutView(mine)]));
+  }
+  sites.replaceChildren(...(visible && position === "under_search" ? [shortcutView(mine)] : []), ...(!state.look.home_bookmarks || state.private ? [] : [el("h2", { textContent: tr("Bookmarks") }),
     favorites.length ? tiles(favorites, true) : el("div", { className: "bring-hint" }, el("p", { textContent: tr("Open a site you like and click the star in the address bar to keep it here.") }), ...(state.private || state.profile?.id === "guest" ? [] : [button(tr("Bring them from another browser"), openBringing)]))]),
     ...(frequent.length ? [el("h2", { textContent: tr("Frequently visited") }), tiles(frequent, false)] : []));
+  if (menuOpen && document.querySelector(".home-link-launcher")) document.querySelector(".home-link-launcher").open = true;
   // Only a site that has just been added comes in with a movement.
   if (shownSites) own.forEach((s, i) => { if (!shownSites.has(s.entry.url)) play(mine.children[i], [{ opacity: 0, transform: "scale(.9)" }, { opacity: 1, transform: "none" }], 180); });
   shownSites = urls;
@@ -1034,7 +1056,7 @@ function showView() {
   // Rebuild only when something this view shows has changed, so typing in it is not lost.
   const { look } = state;
   const key = JSON.stringify([state.active, state.view, state.private,
-    { start: [state.welcome, state.favorites, state.favorites_mark, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes && !state.bare, look.moving && !state.light, look.home_bookmarks, look.screen_time, look.picture, look.scene, look.dim],
+    { start: [state.welcome, state.favorites, state.favorites_mark, state.settings.used, state.settings.frequent, state.colors.mote, look.clock, look.motes && !state.bare, look.moving && !state.light, look.home_bookmarks, look.home_shortcuts, look.shortcuts_layout, look.shortcuts_position, look.screen_time, look.picture, look.scene, look.dim],
       insecure: state.address, failed: [state.failed, state.address], enough: state.enough, extensions: [state.extensions, state.updating, look.buttons], profiles: [state.profiles, state.start] }[state.view]]);
   if (key === shownView) { if (state.view === "downloads") showFiles(); if (state.view === "settings") followSettings(); return; }
   shownView = key;

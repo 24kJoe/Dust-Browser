@@ -1,18 +1,25 @@
 [
  {
-  "version": "0.15.6",
+  "version": "0.15.7",
   "channel": "stable",
-  "publishedAt": "2026-12-30T04:44:09.232Z",
-  "notes": "Saved passwords are now organized by website. Open google.com to see only its saved accounts, sorted by name, with each original sign-in address preserved. Search websites or their accounts, return to the list without losing your search, and manage passwords from the site details. Google import instructions are collapsible. Website grouping changes only the display, never where passwords can be filled.",
+  "publishedAt": "2026-12-31T01:31:53.146Z",
+  "notes": "Personal homepage shortcuts can be shown or hidden, displayed as tiles or a links menu, and placed below search or in any of four screen corners. Names, addresses, pictures and ordering remain editable, and hiding shortcuts keeps them saved. Gemini is identified as its web app, with a full-page button that keeps the same tab and session. Gemini in Chrome is a separate Google Chrome feature.",
   "files": [
    {
     "name": "DustSetup-x64.exe",
     "platform": "windows",
     "arch": "x64",
-    "size": 9266034,
-    "sha256": "4c77f2e59d8aa72478339de2d20756981818fd5faf44cd8ed8b28c9586f60271"
+    "size": 9283504,
+    "sha256": "2e7f7f9fa7ac98b6b750f473b6f71a6b59d7796ab9826698c93d7c06817fc086"
    }
   ]
+ },
+ {
+  "version": "0.15.6",
+  "channel": "stable",
+  "publishedAt": "2026-12-30T04:44:09.232Z",
+  "notes": "Saved passwords are now organized by website. Open google.com to see only its saved accounts, sorted by name, with each original sign-in address preserved. Search websites or their accounts, return to the list without losing your search, and manage passwords from the site details. Google import instructions are collapsible. Website grouping changes only the display, never where passwords can be filled.",
+  "files": []
  },
  {
   "version": "0.15.5",

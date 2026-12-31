@@ -127,7 +127,7 @@ dependencies = [
 
 [[package]]
 name = "browser"
-version = "0.15.6"
+version = "0.15.7"
 dependencies = [
  "base64",
  "browser-core",
@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "setup"
-version = "0.15.6"
+version = "0.15.7"
 dependencies = [
  "base64",
  "browser-core",

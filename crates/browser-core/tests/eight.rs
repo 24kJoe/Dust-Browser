@@ -110,3 +110,23 @@ fn buttons_and_extensions_can_be_pinned_moved_and_unpinned() {
     look.clean();
     assert_eq!(look.buttons, ["history", own.as_str(), "print"]);
 }
+
+#[test]
+fn homepage_shortcuts_keep_old_defaults_and_validate_new_choices() {
+    let old: Look = serde_json::from_str("{}").unwrap();
+    assert!(old.home_shortcuts);
+    assert_eq!((old.shortcuts_layout.as_str(), old.shortcuts_position.as_str()), ("tiles", "under_search"));
+    let mut look = old;
+    look.home_shortcuts = false;
+    look.shortcuts_layout = "menu".into();
+    look.shortcuts_position = "bottom_right".into();
+    let dir = tempfile::tempdir().unwrap();
+    look.save(dir.path()).unwrap();
+    let loaded = Look::load(dir.path()).unwrap();
+    assert!(!loaded.home_shortcuts);
+    assert_eq!((loaded.shortcuts_layout.as_str(), loaded.shortcuts_position.as_str()), ("menu", "bottom_right"));
+    look.shortcuts_layout = "untrusted".into();
+    look.shortcuts_position = "outside-screen".into();
+    look.clean();
+    assert_eq!((look.shortcuts_layout.as_str(), look.shortcuts_position.as_str()), ("tiles", "under_search"));
+}

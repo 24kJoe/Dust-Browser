@@ -1745,3 +1745,23 @@ Back to websites | الرجوع إلى المواقع | Volver a los sitios
 Search accounts on this website | البحث في حسابات هذا الموقع | Buscar cuentas en este sitio
 Accounts: {0} | الحسابات: {0} | Cuentas: {0}
 Each account keeps its own sign-in address. Choose Show to unlock a password. | يحتفظ كل حساب بعنوان تسجيل دخوله. اضغط عرض لفتح كلمة المرور. | Cada cuenta conserva su dirección de inicio de sesión. Pulsa Mostrar para desbloquear una contraseña.
+
+# Personal links and external assistant identity
+Personal shortcuts | الاختصارات الشخصية | Accesos personales
+Show personal shortcuts | إظهار الاختصارات الشخصية | Mostrar accesos personales
+Shortcut appearance | شكل الاختصارات | Aspecto de los accesos
+Tiles | مربعات | Mosaicos
+Links menu | قائمة روابط | Menú de enlaces
+Shortcut position | مكان الاختصارات | Posición de los accesos
+Below search | أسفل البحث | Debajo de la búsqueda
+Top left | أعلى اليسار | Arriba a la izquierda
+Top right | أعلى اليمين | Arriba a la derecha
+Bottom left | أسفل اليسار | Abajo a la izquierda
+Bottom right | أسفل اليمين | Abajo a la derecha
+Quick links | روابط سريعة | Enlaces rápidos
+Your shortcuts | اختصاراتك | Tus accesos
+Use Add for a new link. The pencil changes a link; Shift and arrow keys reorder it. | استخدم إضافة لرابط جديد. القلم يعدّل الرابط؛ ويمكن تغيير الترتيب بمفتاح Shift والأسهم. | Usa Añadir para un enlace nuevo. El lápiz lo modifica; Mayús y las flechas cambian el orden.
+Add your own names and links from the homepage. Hiding shortcuts keeps them saved. | أضف الأسماء والروابط التي تختارها من الصفحة الرئيسية. إخفاء الاختصارات لا يحذفها. | Añade tus nombres y enlaces desde la página principal. Ocultarlos no los borra.
+Gemini web | Gemini على الويب | Gemini web
+Opens Google's Gemini web app. Gemini in Chrome is a separate Chrome feature. | يفتح تطبيق Gemini الرسمي على الويب. أما Gemini المدمج في Chrome فهو ميزة مستقلة خاصة بمتصفح Chrome. | Abre la aplicación web de Gemini de Google. Gemini en Chrome es una función independiente de Chrome.
+Open assistant as a full page | فتح المساعد بصفحة كاملة | Abrir el asistente a página completa
